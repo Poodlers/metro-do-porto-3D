@@ -52,3 +52,7 @@ A live bus reports about every 12 seconds, some 30 seconds after the fact. In be
 - UNIR live positions and timetable: Transportes Metropolitanos do Porto, through the [TML GO Hub](https://go.tmlmobilidade.pt) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)); timetable file built by bquelhas/gtfs-pt.
 - CP timetable: cp-gtfs-enhanced by joaodcp, from CP's published data. Delays: the GTFS-RT exporters at rt.gtfs.baguette.pirnet.si, with joaodcp's cp-gtfsrt as backup.
 - The vehicle models are our own, built in Blender from photographs and published dimensions.
+
+## Rust server
+
+`npm run build`, then `cargo run --release --manifest-path server/Cargo.toml` serves the site on http://localhost:5190. Build again each day for fresh timetables.
