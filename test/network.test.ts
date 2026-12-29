@@ -119,6 +119,19 @@ describe('Metro routes on real track', () => {
     expect(under(new Path(shape.pts).project([-8.609444, 41.13995]).m)).toBe(false);
   });
 
+  it('turns line E round on platform 3 at Trindade', () => {
+    const e: LonLat[] = [d[3], [-8.616, 41.1557], [-8.6284, 41.1605]];
+    for (const turns of ['start', 'end'] as const) {
+      const { shape, at } = tracer.trace('E', turns === 'start' ? e : [...e].reverse(), turns);
+      const path = new Path(shape.pts);
+      const [here, end] = turns === 'start' ? [at[0], 0] : [at[2], path.length];
+      expect(distance(path.at(end), [-8.609348, 41.152228])).toBeLessThan(3);
+      expect(Math.abs(here - end)).toBe(35);
+      for (let i = 2; i < shape.pts.length; i++)
+        expect(turn(bearing(shape.pts[i - 2], shape.pts[i - 1]), bearing(shape.pts[i - 1], shape.pts[i]))).toBeLessThan(70);
+    }
+  });
+
   it('uses a different track in each direction', () => {
     const out = new Path(tracer.trace('D', d).shape.pts);
     const back = tracer.trace('D', [...d].reverse()).shape.pts;

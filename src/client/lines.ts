@@ -76,7 +76,33 @@ function metroStripes(day: Day, paths: Path[], shown: Shown): Feature<LineString
   });
   const lines = (way: Map<string, number>) => [...way].sort(([a], [b]) => a.localeCompare(b)).map(([name, i]) => ({ name, p: day.patterns[i], path: paths[day.patterns[i].shape] }));
   const [out, home] = [lines(there), lines(back)];
-  return [...oneWay(day, out, home, false), ...oneWay(day, home, out, true)];
+  return [...oneWay(day, out, home, false), ...oneWay(day, home, out, true), ...branches(day, paths, shown, [...out, ...home])];
+}
+
+/** Track that only a line's shorter trips use, such as a platform of their own. */
+function branches(day: Day, paths: Path[], shown: Shown, drawn: Traced[]): Feature<LineString>[] {
+  const out: Feature<LineString>[] = [];
+  const STEP = 5;
+  const seen = new Set(drawn.map((l) => l.path));
+  for (const p of day.patterns) {
+    const path = paths[p.shape];
+    if (p.network !== 'metro' || p.line === 'Bx' || !shown(p) || seen.has(path)) continue;
+    seen.add(path);
+    const covered = drawn.filter((l) => l.name === p.line).map((l) => l.path);
+    let start: number | null = null;
+    for (let m = 0; m <= path.length + STEP; m += STEP) {
+      const off = m <= path.length && !covered.some((c) => c.near(path.at(m), SAME));
+      if (off) start ??= m;
+      else if (start !== null) {
+        const end = Math.min(m, path.length);
+        if (end - start > 25)
+          for (const s of stretches(path, day.shapes[p.shape].tunnels, start, end)) out.push(line(s.pts, { network: 'metro', color: p.color, slot: 0, sharing: 1, both: false, tunnel: s.tunnel }));
+        start = null;
+      }
+    }
+    drawn = [...drawn, { name: p.line, p, path }];
+  }
+  return out;
 }
 
 /** Metres to look ahead and behind, to tell a line on the same track from one that crosses it. */

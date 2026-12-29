@@ -37,6 +37,17 @@ it('changes the stripes of all lines at the same spot where one of them parts', 
   expect(drawn.filter((f) => f.properties!.sharing === 1)).toHaveLength(4);
 });
 
+it('colours a platform that only shorter trips use', () => {
+  const { day, paths } = metro({ A: tracks([[-8.6, 41.15], [-8.62, 41.15]]) });
+  day.shapes.push({ pts: [[-8.609, 41.1502], [-8.61, 41.15], [-8.62, 41.15]], tunnels: [] });
+  paths.push(new Path(day.shapes[2].pts));
+  day.patterns.push({ ...day.patterns[0], shape: 2 });
+  const drawn = stripes(day, paths, () => true).features;
+  expect(drawn).toHaveLength(3);
+  expect(drawn[2].geometry.coordinates[0]).toEqual([-8.609, 41.1502]);
+  expect(new Path(drawn[2].geometry.coordinates as LonLat[]).length).toBeLessThan(100);
+});
+
 it('does not mistake a line that crosses another for one on its track', () => {
   const { day, paths } = metro({ A: tracks([[-8.6, 41.15], [-8.62, 41.15]]), B: tracks([[-8.61, 41.14], [-8.6099, 41.16]]) });
   expect(stripes(day, paths, () => true).features.map((f) => f.properties!.sharing)).toEqual([1, 1, 1, 1]);

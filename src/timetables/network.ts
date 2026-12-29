@@ -153,11 +153,29 @@ interface OsmMetro {
   relations: { ref: string; ways: number[]; stops: LonLat[] }[];
 }
 
+/** Line E trips that only go as far as Trindade use platform 3, a track of its own that ends in buffers: its ways, the last one ending there. */
+const TRINDADE = 'Trindade';
+const PLATFORM_3 = [198514008, 286786967, 349671235];
+/** It joins the track of trains coming in, which these ways lead out along, as far as the tunnel. */
+const [YARD_OUT, TUNNEL_IN, TUNNEL_OUT] = [198514005, 33140620, 332568555];
+/** Metres from those buffers to the middle of the platform. */
+const FROM_BUFFERS = 35;
+
 /** Traces Metro routes along real track, using the track mapped for that line and direction. */
 export class MetroTracer {
-  private tracks = new Map<number, Track>();
+  private tracks = new Map<string, Track>();
+  private buffers: LonLat;
+  /** Where trains from platform 3 cross to the track going out. The map shows no crossover for 1.7 km, so this one, just inside the tunnel, is made up. */
+  private crossover: Way;
 
-  constructor(private osm: OsmMetro = load('metro.json')) {}
+  constructor(private osm: OsmMetro = load('metro.json')) {
+    const way = (id: number) => osm.ways.find((w) => w.id === id)!.pts;
+    this.buffers = way(PLATFORM_3[2]).at(-1)!;
+    const from = way(TUNNEL_IN).at(-2)!;
+    // The way out starts at the station too, and this is far enough on for a gentle bend.
+    const to = way(TUNNEL_OUT).find((p, i, all) => distance(all[0], p) > distance(all[0], from) + 25)!;
+    this.crossover = { id: -1, tunnel: true, pts: [from, to] };
+  }
 
   /** How well a mapped route serves these stops in this order. */
   private fit(relation: OsmMetro['relations'][number], stops: LonLat[]): number {
@@ -179,18 +197,26 @@ export class MetroTracer {
     return score;
   }
 
-  trace(line: string, stops: LonLat[]): { shape: Shape; at: number[] } {
+  /** `turns` says whether the trip starts or ends on platform 3 of Trindade. */
+  trace(line: string, stops: LonLat[], turns?: 'start' | 'end'): { shape: Shape; at: number[] } {
     const ranked = this.osm.relations
       .map((r, i) => ({ i, score: this.fit(r, stops) + (r.ref === line ? 0.5 : 0) }))
       .sort((a, b) => b.score - a.score);
     const chosen = ranked[0].i;
-    let track = this.tracks.get(chosen);
+    const key = `${chosen} ${turns}`;
+    let track = this.tracks.get(key);
     if (!track) {
-      const own = new Set(this.osm.relations[chosen].ways);
-      track = new Track(this.osm.ways.map((w): Way => ({ ...w, cost: own.has(w.id) ? 1 : 12 })));
-      this.tracks.set(chosen, track);
+      const own = new Set([...this.osm.relations[chosen].ways, ...(turns ? PLATFORM_3 : []), ...(turns === 'start' ? [YARD_OUT, TUNNEL_IN, this.crossover.id] : [])]);
+      const ways: Way[] = turns === 'start' ? [...this.osm.ways, this.crossover] : this.osm.ways;
+      track = new Track(ways.map((w): Way => ({ ...w, cost: own.has(w.id) ? 1 : 12 })));
+      this.tracks.set(key, track);
     }
-    return track.trace(stops, 200);
+    if (!turns) return track.trace(stops, 200);
+    const last = stops.length - 1;
+    const traced = track.trace(stops.map((s, i) => (i === (turns === 'start' ? 0 : last) ? this.buffers : s)), 200);
+    if (turns === 'start') traced.at[0] += FROM_BUFFERS;
+    else traced.at[last] -= FROM_BUFFERS;
+    return traced;
   }
 }
 
@@ -199,10 +225,11 @@ const METRO_NAMES: Record<string, string> = { Bx: 'B expresso' };
 function addMetro(b: Builder, g: Gtfs, tracer: MetroTracer): void {
   addGtfs(b, 'metro', 'Metro', g, (t, stops) => {
     const route = g.routes.get(t.route)!;
+    const turns = route.name !== 'E' ? undefined : stops[0].name === TRINDADE ? 'start' : stops[stops.length - 1].name === TRINDADE ? 'end' : undefined;
     return {
       info: { line: route.name, name: `Line ${METRO_NAMES[route.name] ?? route.name}`, color: route.color, network: 'metro', model: 'eurotram' },
       stops,
-      placed: tracer.trace(route.name, stops.map((s) => s.at)),
+      placed: tracer.trace(route.name, stops.map((s) => s.at), turns),
     };
   });
 }
