@@ -31,22 +31,25 @@ const metres = (width: number, least = 0): ExpressionSpecification => [
 /** Lines that can share one track. */
 const MOST_SHARING = 6;
 /**
- * Width of one of `sharing` stripes on a track, or its distance from the middle, being `slot` widths.
- * Readable from afar; from street level all of them together fit on the track bed.
+ * Width of one of `sharing` stripes, or its distance from the middle, being `scale` widths.
+ * Readable from afar; from street level all of them together fit on the track bed, or on `both`.
  */
-const stripe = (sharing: number, scale = 1): ExpressionSpecification => {
-  const ground = Math.min(1.5, 2.7 / sharing);
+const stripe = (sharing: number, both: boolean, scale = 1): ExpressionSpecification => {
+  const ground = both ? 6.2 / sharing : Math.min(1.5, 2.7 / sharing);
   const widths = [[10, 2], [13, 3.2], [17, 3.4], ...[18.5, 20, 22, 24].map((z) => [z, ground * pixelsPerMetre(z)])];
   return ['interpolate', ['exponential', 2], ['zoom'], ...widths.flatMap(([z, w]) => [z, scale * w])] as unknown as ExpressionSpecification;
 };
 /** A layer for each place a stripe can have. In one layer for all, their sizes would be worked out tile by tile, and jump from one tile to the next. */
 const STRIPES = [
-  { id: 'stripes-other', sharing: 0, slot: 0, width: stripe(1, 0.75) },
-  ...Array.from({ length: MOST_SHARING }, (_, i) => i + 1).flatMap((sharing) =>
-    Array.from({ length: sharing }, (_, i) => ({ id: `stripes-${sharing}-${i}`, sharing, slot: i - (sharing - 1) / 2, width: stripe(sharing) })),
+  { id: 'stripes-other', sharing: 0, both: false, slot: 0, width: stripe(1, false, 0.75) },
+  ...[false, true].flatMap((both) =>
+    Array.from({ length: MOST_SHARING }, (_, i) => i + 1).filter((sharing) => sharing > 1 || !both).flatMap((sharing) =>
+      Array.from({ length: sharing }, (_, i) => ({ id: `stripes-${both ? 'both' : 'each'}-${sharing}-${i}`, sharing, both, slot: i - (sharing - 1) / 2, width: stripe(sharing, both) })),
+    ),
   ),
 ];
-const inPlace = (s: { sharing: number; slot: number }): ExpressionSpecification => ['all', ['==', ['get', 'sharing'], s.sharing], ['==', ['get', 'slot'], s.slot]];
+const inPlace = (s: { sharing: number; both: boolean; slot: number }): ExpressionSpecification =>
+  ['all', ['==', ['get', 'sharing'], s.sharing], ['==', ['get', 'both'], s.both], ['==', ['get', 'slot'], s.slot]];
 
 /** Thin and readable from afar, true to size from street level. */
 const roadWidth = (width: number): ExpressionSpecification =>
@@ -110,10 +113,12 @@ export function addLayers(map: MapLibre, vehicles: VehicleLayer): void {
     id: 'route', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' },
     paint: { 'line-color': ['get', 'color'], 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 3.5, 17, 7], 'line-opacity': 0.75 },
   });
+  // Paler in tunnels. Not see-through, or it would darken where the stripes of two tracks meet.
+  const pale: ExpressionSpecification = ['interpolate', ['linear'], ['case', ['get', 'tunnel'], 0.4, 0], 0, ['to-color', ['get', 'color']], 1, '#e2e0dc'];
   for (const s of STRIPES)
     add({
       id: s.id, type: 'line', source: 'stripes', filter: inPlace(s), layout: { 'line-join': 'round' },
-      paint: { 'line-color': ['get', 'color'], 'line-width': s.width, 'line-offset': s.slot ? stripe(s.sharing, s.slot) : 0, 'line-opacity': ['case', ['get', 'tunnel'], 0.6, 1] },
+      paint: { 'line-color': pale, 'line-width': s.width, 'line-offset': s.slot ? stripe(s.sharing, s.both, s.slot) : 0 },
     });
   // Two rails, drawn as the edges of a gauge-wide line.
   add({

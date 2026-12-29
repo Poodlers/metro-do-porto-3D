@@ -48,46 +48,77 @@ export function stripes(day: Day, paths: Path[], shown: Shown): Lines {
     if (seen.has(key)) continue;
     seen.add(key);
     const color = p.network === 'cp' ? COLORS.cp : p.color;
-    for (const s of stretches(paths[p.shape], day.shapes[p.shape].tunnels, ...p.visible)) out.push(line(s.pts, { network: p.network, color, slot: 0, sharing: 0, tunnel: s.tunnel }));
+    for (const s of stretches(paths[p.shape], day.shapes[p.shape].tunnels, ...p.visible)) out.push(line(s.pts, { network: p.network, color, slot: 0, sharing: 0, both: false, tunnel: s.tunnel }));
   }
   return collect(out);
 }
 
-/** Metro lines that share track run side by side: `slot` is each one's place across, and `sharing` how many there are, or 0 on other railways. */
+/** Metres between the two tracks of a line, up to which its stripes can cover both as one. They part further around some platforms. */
+const PAIRED = 6.5;
+
+/**
+ * Metro lines that share track run side by side: `slot` is each one's place across, and `sharing` how many there are, or 0 on other railways.
+ * Together they cover `both` tracks, from the middle; a line alone, or tracks far apart, have each track coloured by itself.
+ */
 function metroStripes(day: Day, paths: Path[], shown: Shown): Feature<LineString>[] {
-  const out: Feature<LineString>[] = [];
-  const metro = new Map<string, number>();
+  // The longest shape of every line, there and back.
+  const [there, back] = [new Map<string, number>(), new Map<string, number>()];
   day.patterns.forEach((p, i) => {
     if (p.network !== 'metro' || p.line === 'Bx' || !shown(p)) return;
     const pts = day.shapes[p.shape].pts;
-    // Trace every line the same way (away from the centre-east), so that shared track lies under the same rails.
-    if (p.line !== 'D' && pts[0][0] < pts[pts.length - 1][0]) return;
-    if (p.line === 'D' && pts[0][1] < pts[pts.length - 1][1]) return;
-    const best = metro.get(p.line);
-    if (best === undefined || paths[p.shape].length > paths[day.patterns[best].shape].length) metro.set(p.line, i);
+    // Every line is traced the same way (away from the centre-east), so that shared track lies under the same rails.
+    const axis = p.line === 'D' ? 1 : 0;
+    const way = pts[0][axis] < pts[pts.length - 1][axis] ? back : there;
+    const best = way.get(p.line);
+    if (best === undefined || paths[p.shape].length > paths[day.patterns[best].shape].length) way.set(p.line, i);
   });
-  const lines = [...metro].sort(([a], [b]) => a.localeCompare(b)).map(([name, i]) => ({ name, p: day.patterns[i], path: paths[day.patterns[i].shape] }));
+  const lines = (way: Map<string, number>) => [...way].sort(([a], [b]) => a.localeCompare(b)).map(([name, i]) => ({ name, p: day.patterns[i], path: paths[day.patterns[i].shape] }));
+  const [out, home] = [lines(there), lines(back)];
+  return [...oneWay(day, out, home, false), ...oneWay(day, home, out, true)];
+}
+
+type Traced = { name: string; p: Pattern; path: Path };
+
+/** The stripes along one track. Those over both tracks come with the way there. */
+function oneWay(day: Day, lines: Traced[], opposite: Traced[], returning: boolean): Feature<LineString>[] {
+  const out: Feature<LineString>[] = [];
   const STEP = 25;
   for (const own of lines) {
+    const other = opposite.find((l) => l.name === own.name)?.path;
     let start = 0;
-    let slot = NaN;
-    let among = 0;
+    let now = { slot: NaN, sharing: 0, both: false };
     const flush = (m: number) => {
-      if (m - start < 1 || Number.isNaN(slot)) return;
-      for (const s of stretches(own.path, day.shapes[own.p.shape].tunnels, start, m)) out.push(line(s.pts, { network: 'metro', color: own.p.color, slot, sharing: among, tunnel: s.tunnel }));
+      if (m - start < 1 || Number.isNaN(now.slot) || (now.both && returning)) return;
+      for (const s of stretches(own.path, day.shapes[own.p.shape].tunnels, start, m))
+        out.push(line(now.both ? between(s.pts, other!) : s.pts, { network: 'metro', color: own.p.color, ...now, tunnel: s.tunnel }));
     };
     for (let m = 0; m <= own.path.length; m += STEP) {
       const here = own.path.at(m);
       const sharing = lines.filter((l) => l === own || l.path.near(here, 7));
-      const place = sharing.indexOf(own) - (sharing.length - 1) / 2;
-      if (place !== slot || sharing.length !== among) {
+      // Coming back, left and right trade places.
+      const slot = (sharing.indexOf(own) - (sharing.length - 1) / 2) * (returning ? -1 : 1) || 0;
+      const both = sharing.length > 1 && !!other?.near(here, PAIRED);
+      if (slot !== now.slot || sharing.length !== now.sharing || both !== now.both) {
         flush(m);
-        [start, slot, among] = [m, place, sharing.length];
+        start = m;
+        now = { slot, sharing: sharing.length, both };
       }
     }
     flush(own.path.length);
   }
   return out;
+}
+
+/** The middle of two tracks, along one of them. */
+function between(pts: LonLat[], other: Path): LonLat[] {
+  const path = new Path(pts);
+  const places = [...path.cum];
+  for (let m = 10; m < path.length; m += 10) places.push(m);
+  return places.sort((a, b) => a - b).map((m) => {
+    const a = path.at(m);
+    const b = other.closest(a, PAIRED * 2) ?? a;
+    return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  });
 }
 
 export function stopPoints(day: Day, shown: Shown): FeatureCollection {

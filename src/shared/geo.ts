@@ -97,8 +97,14 @@ export class Path {
   /** For each run of segments, the box they lie in: west, south, east, north. */
   private boxes: [number, number, number, number][] | null = null;
 
-  /** Does the path come closer than `reach` metres to `p`? The same as `project(p).off < reach`, but much faster. */
+  /** Does the path come closer than `reach` metres to `p`? */
   near(p: LonLat, reach: number): boolean {
+    return this.closest(p, reach) !== null;
+  }
+
+  /** The place on the path nearest to `p`, if closer than `reach` metres. Much faster than `project`. */
+  closest(p: LonLat, reach: number): LonLat | null {
+    let best: LonLat | null = null;
     const { pts, cum } = this;
     if (!this.boxes) {
       this.boxes = [];
@@ -120,10 +126,13 @@ export class Path {
         const dx = (pts[i + 1][0] - pts[i][0]) * kx;
         const dy = (pts[i + 1][1] - pts[i][1]) * ky;
         const f = Math.min(1, Math.max(0, -(ax * dx + ay * dy) / (dx * dx + dy * dy)));
-        if (Math.hypot(ax + dx * f, ay + dy * f) < reach) return true;
+        const off = Math.hypot(ax + dx * f, ay + dy * f);
+        if (off >= reach) continue;
+        reach = off;
+        best = [pts[i][0] + (pts[i + 1][0] - pts[i][0]) * f, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * f];
       }
     }
-    return false;
+    return best;
   }
 
   slice(from: number, to: number): LonLat[] {
