@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { standsOf } from '../src/client/stands.ts';
+import { standsOf } from '../src/shared/stands.ts';
 import { distance, Path } from '../src/shared/geo.ts';
 import type { Day, LonLat, Network, Pattern } from '../src/shared/types.ts';
 

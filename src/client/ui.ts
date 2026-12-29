@@ -74,9 +74,16 @@ export class Ui {
   private frame: (() => void) | null = null;
   private ticked = 0;
   private stopTurn = 0;
+  /** The Trip Planner has taken the menu's place, with a fold of its own. */
+  private planning = false;
+  private planClosed = false;
 
   constructor(private act: Actions) {
     this.folder.addEventListener('click', () => {
+      if (this.planning) {
+        this.planClosed = !this.planClosed;
+        return this.fold();
+      }
       this.closed = !this.folded;
       this.peeking = false;
       remember('folded', this.closed);
@@ -89,7 +96,7 @@ export class Ui {
       if (e.key === 'Escape') act.home();
     });
     addEventListener('keydown', (e) => {
-      if (e.key === '/' && !(e.target instanceof HTMLInputElement)) {
+      if (e.key === '/' && !this.planning && !(e.target instanceof HTMLInputElement)) {
         e.preventDefault();
         if (this.folded) this.folder.click();
         this.search.focus();
@@ -230,7 +237,14 @@ export class Ui {
   }
 
   get folded(): boolean {
-    return this.closed && !this.peeking;
+    return this.planning ? this.planClosed : this.closed && !this.peeking;
+  }
+
+  /** Makes way for the Trip Planner, or takes over again. */
+  plan(on: boolean): void {
+    this.planning = on;
+    this.planClosed = false;
+    this.fold();
   }
 
   private fold(): void {

@@ -98,6 +98,14 @@ export async function createMap(): Promise<MapLibre> {
 
 /** Pixels from a stop to its logo, where names are 11 pixels tall. */
 const LABEL_FROM = 9;
+const NETWORKS: Network[] = ['metro', 'cp', 'metrobus', 'stcp', 'unir', 'tram'];
+const each = (value: (n: Network) => unknown, last: Network): ExpressionSpecification =>
+  ['match', ['get', 'network'], ...NETWORKS.filter((n) => n !== last).flatMap((n) => [n, value(n)]), value(last)] as unknown as ExpressionSpecification;
+/** The operator's logo and then the name, to the right of the stop's dot. */
+export const labelled = {
+  'icon-image': each(logoImage, 'metro'), 'icon-anchor': 'left', 'icon-offset': [LABEL_FROM, 0] as [number, number],
+  'text-anchor': 'left', 'text-justify': 'left', 'text-offset': each((n) => ['literal', [(LABEL_FROM + LOGO_HIGH * logoRatio(n) + 4) / 11, 0]], 'metro'),
+} as const;
 
 export function addLayers(map: MapLibre, vehicles: VehicleLayer): void {
   const labels = map.getStyle().layers.find((l) => l.type === 'symbol')?.id;
@@ -167,14 +175,6 @@ export function addLayers(map: MapLibre, vehicles: VehicleLayer): void {
   });
   add({ id: 'buildings-apart', type: 'fill-extrusion', source: 'apart', minzoom: 13.5, filter: ['!', ['get', 'roof']], paint: solid(['get', 'height']) });
   const font = ['Noto Sans Bold'];
-  const NETWORKS: Network[] = ['metro', 'cp', 'metrobus', 'stcp', 'unir', 'tram'];
-  const each = (value: (n: Network) => unknown, last: Network): ExpressionSpecification =>
-    ['match', ['get', 'network'], ...NETWORKS.filter((n) => n !== last).flatMap((n) => [n, value(n)]), value(last)] as unknown as ExpressionSpecification;
-  /** The operator's logo and then the name, to the right of the stop's dot. */
-  const labelled = {
-    'icon-image': each(logoImage, 'metro'), 'icon-anchor': 'left', 'icon-offset': [LABEL_FROM, 0] as [number, number],
-    'text-anchor': 'left', 'text-justify': 'left', 'text-offset': each((n) => ['literal', [(LABEL_FROM + LOGO_HIGH * logoRatio(n) + 4) / 11, 0]], 'metro'),
-  } as const;
   for (const [id, network, minzoom, ink] of [['names-unir', 'unir', 16.8, '#a03c1c'], ['names-bus', 'stcp', 16.4, '#14598a'], ['names-tram', 'tram', 15.2, '#6f3f0c']] as const)
     map.addLayer({
       id, type: 'symbol', source: 'stops', minzoom, filter: ['==', ['get', 'network'], network],

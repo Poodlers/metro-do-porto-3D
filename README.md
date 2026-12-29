@@ -44,6 +44,10 @@ Search for a stop or click one. Click an arrival to follow the vehicle that will
 
 ![Arrivals at the Av. Aliados stop](media/stop.jpg)
 
+### Plan a trip
+
+The Trip Planner tab finds the way from one place to another. Type a place, an address or a stop, or drop pins on the map, and compare up to five ways to get there, with every walk, wait and ride. Delays known now are counted in. Everything is worked out in the browser, so nobody else learns where you are going.
+
 ### On a phone
 
 <img src="media/phone.jpg" width="300" alt="The map on a phone">
@@ -93,6 +97,7 @@ A live bus reports about every 10 seconds, some 15 seconds after the fact. Where
 | `npx tsx scripts/fetch-rails.ts` | Refreshes the railway tracks and platforms from OpenStreetMap |
 | `npx tsx scripts/fetch-platforms.ts` | Works out each train's usual platform from two months of CP timetables |
 | `npx tsx scripts/fetch-roads.ts` | Refreshes the streets around STCP routes; run it when STCP changes its routes |
+| `npx tsx scripts/fetch-planner.ts` | Refreshes the places and footpaths of the Trip Planner from OpenStreetMap |
 | `blender --background --factory-startup --python models/build.py` | Rebuilds the vehicle models |
 
 ## Credits

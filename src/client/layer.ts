@@ -7,7 +7,8 @@ import { CONSISTS, lengthOf, SIGNS } from './consist.ts';
 import type { LookName } from './dots.ts';
 import { sight } from './fog.ts';
 import { standOn, type Fleet, type Vehicle } from './fleet.ts';
-import { facing, standMeshes, type Stand, type StandMeshes } from './stands.ts';
+import type { Stand } from '../shared/stands.ts';
+import { facing, standMeshes, type StandMeshes } from './stands.ts';
 import { signPanel, SignSheet, signText } from './signs.ts';
 
 const CAPACITY: Record<Model, number> = {
