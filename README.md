@@ -1,6 +1,46 @@
+![Gliding from the city down to a Metro train, and following it along its track](media/hero.gif)
+
 # Transportes do Porto 3D
 
-A live 3D map of Porto's transport: Metro, STCP and UNIR buses, metroBus and CP trains. It is in Portuguese and English, and is not official.
+Porto's public transport, moving through a 3D map of the city: Metro, STCP and UNIR buses, metroBus and CP trains. STCP and UNIR buses are placed by their live positions, and the rest by the timetable, with the delays CP trains report. Pick any vehicle and ride along.
+
+**[Open the map](https://transportes-do-porto.vercel.app)**, in Portuguese or English. It is not official.
+
+## A look around
+
+### The whole network
+
+Every vehicle running now, on its real route. From afar they are dots; closer in, the city rises in 3D and they become models of the real trains and buses. Switch networks and lines on or off, or pick another day and time.
+
+<p>
+  <img src="media/city.jpg" width="49%" alt="The centre of Porto in 3D, with the menu of lines">
+  <img src="media/region.jpg" width="49%" alt="The whole city seen from above">
+</p>
+
+### Follow a bus
+
+Its next stop, how late it is, and which type of bus it is.
+
+![Following an STCP bus, with its delay in a popup](media/bus.gif)
+
+### Ride the Metro, or a train
+
+The camera stays with the vehicle, with the stations ahead and the minutes to each. Lines that share track run side by side.
+
+<p>
+  <img src="media/metro.jpg" width="49%" alt="Following a Metro train">
+  <img src="media/train.jpg" width="49%" alt="A CP train at São Bento station">
+</p>
+
+### See what is coming to a stop
+
+Search for a stop or click one. Click an arrival to follow the vehicle that will make it, and keep the stops you use as favourites.
+
+![Arrivals at the Av. Aliados stop](media/stop.jpg)
+
+### On a phone
+
+<img src="media/phone.jpg" width="300" alt="The map on a phone">
 
 ## Run it
 

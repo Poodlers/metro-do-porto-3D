@@ -1,6 +1,7 @@
 {
   "name": "metro-do-porto-3d",
   "private": true,
+  "description": "Porto's metro, buses and trains, moving live through a 3D map of the city",
   "type": "module",
   "scripts": {
     "start": "vite",
