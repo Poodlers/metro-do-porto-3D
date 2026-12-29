@@ -3,7 +3,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import { COLORS } from '../shared/names.ts';
 import type { Day, LonLat, Network } from '../shared/types.ts';
 import type { Path } from '../shared/geo.ts';
-import { stopPoints, stripes, trackBeds } from './lines.ts';
+import { stopPoints, stripes, trackBeds, type Shown } from './lines.ts';
 import type { Roofs } from './roofs.ts';
 import type { VehicleLayer } from './layer.ts';
 
@@ -162,12 +162,19 @@ export function addLayers(map: MapLibre, vehicles: VehicleLayer): void {
 
 type Setter = { setData(data: unknown): void };
 
-export function showDay(map: MapLibre, day: Day, paths: Path[], construction: LonLat[]): void {
-  const set = (id: string, data: unknown) => (map.getSource(id) as unknown as Setter).setData(data);
-  set('beds', trackBeds(day, paths));
-  set('stripes', stripes(day, paths));
-  set('stops', stopPoints(day));
-  set('construction', { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: construction } });
+const set = (map: MapLibre, id: string, data: unknown) => (map.getSource(id) as unknown as Setter).setData(data);
+
+/** Draws the routes to show, and returns the stops they call at. */
+export function showRoutes(map: MapLibre, day: Day, paths: Path[], shown: Shown): Set<string> {
+  const stops = stopPoints(day, shown);
+  set(map, 'beds', trackBeds(day, paths, shown));
+  set(map, 'stripes', stripes(day, paths, shown));
+  set(map, 'stops', stops);
+  return new Set(stops.features.map((f) => String(f.properties!.id)));
+}
+
+export function showConstruction(map: MapLibre, construction: LonLat[]): void {
+  set(map, 'construction', { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: construction } });
 }
 
 /** Draws station roofs as canopies, and the buildings the map data had joined to them as before. */

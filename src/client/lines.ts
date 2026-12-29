@@ -1,7 +1,10 @@
 import type { Feature, FeatureCollection, LineString } from 'geojson';
 import { inTunnel, Path } from '../shared/geo.ts';
 import { COLORS } from '../shared/names.ts';
-import { isBus, type Day, type LonLat, type Network } from '../shared/types.ts';
+import { isBus, type Day, type LonLat, type Network, type Pattern } from '../shared/types.ts';
+
+/** Says which routes to draw. */
+export type Shown = (p: Pattern) => boolean;
 
 type Lines = FeatureCollection<LineString>;
 const line = (coordinates: LonLat[], properties: object): Feature<LineString> => ({ type: 'Feature', properties, geometry: { type: 'LineString', coordinates } });
@@ -20,20 +23,42 @@ function stretches(path: Path, tunnels: [number, number][], from: number, to: nu
 }
 
 /** Track beds for everything on rails, and metroBus lanes. */
-export function trackBeds(day: Day, paths: Path[]): Lines {
+export function trackBeds(day: Day, paths: Path[], shown: Shown): Lines {
   return collect(
     day.patterns
-      .filter((p) => !isBus(p.network))
+      .filter((p) => !isBus(p.network) && shown(p))
       .flatMap((p) => stretches(paths[p.shape], day.shapes[p.shape].tunnels, ...p.visible).map((s) => line(s.pts, { network: p.network, tunnel: s.tunnel }))),
   );
 }
 
-/** One coloured stripe per line. Metro lines that share track run side by side: `slot` is each one's place across. */
-export function stripes(day: Day, paths: Path[]): Lines {
+/** Metro stripes take long to work out, so each selection of lines is kept with its day. */
+const known = new WeakMap<Day, Map<string, Feature<LineString>[]>>();
+
+/** One coloured stripe per line. */
+export function stripes(day: Day, paths: Path[], shown: Shown): Lines {
+  if (!known.has(day)) known.set(day, new Map());
+  const key = [...new Set(day.patterns.filter((p) => p.network === 'metro' && shown(p)).map((p) => p.line))].sort().join();
+  let metro = known.get(day)!.get(key);
+  if (!metro) known.get(day)!.set(key, (metro = metroStripes(day, paths, shown)));
+  const out = [...metro];
+  const seen = new Set<string>();
+  for (const p of day.patterns) {
+    if ((p.network !== 'cp' && p.network !== 'metrobus') || !shown(p)) continue;
+    const key = `${p.shape}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const color = p.network === 'cp' ? COLORS.cp : p.color;
+    for (const s of stretches(paths[p.shape], day.shapes[p.shape].tunnels, ...p.visible)) out.push(line(s.pts, { network: p.network, color, slot: 0, tunnel: s.tunnel }));
+  }
+  return collect(out);
+}
+
+/** Metro lines that share track run side by side: `slot` is each one's place across. */
+function metroStripes(day: Day, paths: Path[], shown: Shown): Feature<LineString>[] {
   const out: Feature<LineString>[] = [];
   const metro = new Map<string, number>();
   day.patterns.forEach((p, i) => {
-    if (p.network !== 'metro' || p.line === 'Bx') return;
+    if (p.network !== 'metro' || p.line === 'Bx' || !shown(p)) return;
     const pts = day.shapes[p.shape].pts;
     // Trace every line the same way (away from the centre-east), so that shared track lies under the same rails.
     if (p.line !== 'D' && pts[0][0] < pts[pts.length - 1][0]) return;
@@ -61,21 +86,12 @@ export function stripes(day: Day, paths: Path[]): Lines {
     }
     flush(own.path.length);
   }
-  const seen = new Set<string>();
-  for (const p of day.patterns) {
-    if (p.network !== 'cp' && p.network !== 'metrobus') continue;
-    const key = `${p.shape}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    const color = p.network === 'cp' ? COLORS.cp : p.color;
-    for (const s of stretches(paths[p.shape], day.shapes[p.shape].tunnels, ...p.visible)) out.push(line(s.pts, { network: p.network, color, slot: 0, tunnel: s.tunnel }));
-  }
-  return collect(out);
+  return out;
 }
 
-export function stopPoints(day: Day): FeatureCollection {
+export function stopPoints(day: Day, shown: Shown): FeatureCollection {
   const colors = new Map<string, Set<string>>();
-  for (const p of day.patterns)
+  for (const p of day.patterns.filter(shown))
     p.stops.forEach((s, i) => {
       if (p.at[i] < p.visible[0] - 150 || p.at[i] > p.visible[1] + 150) return;
       if (!colors.has(s)) colors.set(s, new Set());

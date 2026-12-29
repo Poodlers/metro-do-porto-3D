@@ -89,6 +89,29 @@ h3 { font-size: 13px; font-weight: 600; color: var(--mute); margin: 16px 0 4px; 
 .rows b { font-weight: 600; }
 .rows .grow { flex: 1; min-width: 0; }
 .rows small { display: block; color: var(--mute); font-size: 13px; }
+.rows li.with-star { display: flex; align-items: center; gap: 4px; }
+.rows li.with-star > button:first-child { flex: 1; min-width: 0; }
+.rows li.with-star > .star { width: 36px; padding: 0; justify-content: center; }
+.rows button:disabled { opacity: 0.55; cursor: default; }
+.icon.star svg { stroke-width: 1.6; }
+.icon.star { color: var(--mute); }
+.icon.star[aria-pressed='true'] { background: none; color: #a86a00; }
+.icon.star[aria-pressed='true']:hover { background: var(--fill); }
+.icon.star[aria-pressed='true'] svg { fill: #ffbe1a; }
+
+.tabs { display: flex; gap: 4px; margin: 12px 0 0; padding: 3px; border-radius: 10px; background: var(--fill); }
+.tabs button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; height: 32px; border-radius: 8px; font-size: 14px; font-weight: 600; color: var(--mute); }
+.tabs button[aria-pressed='true'] { background: #fff; color: var(--ink); box-shadow: 0 1px 3px rgb(0 0 0 / 0.14); }
+.tabs svg { width: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+.filters { display: flex; align-items: center; justify-content: space-between; min-height: 40px; margin: 5px -16px 0; padding: 0 16px; position: sticky; top: 0; z-index: 1; background: #efefed; }
+.filters h3 { margin: 0; }
+.clear { height: 28px; padding: 0 11px; border-radius: 8px; background: var(--ink); color: #fff; font-size: 13px; font-weight: 600; }
+.filters + .rows { margin-top: 0; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 0 12px 23px; }
+.chips.lines { width: 100%; padding: 8px 0 0; border-top: 1px dashed rgb(22 25 29 / 0.2); }
+.chips button { height: 28px; min-width: 34px; padding: 0 9px; border-radius: 14px; font-size: 13px; font-weight: 600; text-align: center; background: #fff; box-shadow: inset 0 0 0 1.5px var(--c); }
+.chips button:hover { background: var(--fill); }
+.chips button[aria-pressed='true'] { background: var(--c); color: var(--on); }
 .switch { width: 38px; height: 22px; border-radius: 11px; background: #b9bdc2; position: relative; flex: none; transition: background 0.15s; }
 .switch::after { content: ''; position: absolute; left: 2px; top: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: transform 0.15s; }
 [aria-checked='true'] .switch { background: var(--ink); }

@@ -3,11 +3,12 @@ import { addDays } from '../shared/dates.ts';
 import { COLORS } from '../shared/names.ts';
 import { isBus, type Day, type Live, type LonLat, type Network, type Stop } from '../shared/types.ts';
 import { Clock, clockText } from './clock.ts';
+import { LineFilter } from './filter.ts';
 import { Fleet, progress, type Vehicle } from './fleet.ts';
 import { VehicleLayer } from './layer.ts';
 import { language, rememberedLanguage, setLanguage, t, type Language } from './i18n.ts';
 import { NETWORKS } from './lines.ts';
-import { addLayers, createMap, showDay, showNetworks, showRoofs, showRoute } from './map.ts';
+import { addLayers, createMap, showConstruction, showNetworks, showRoofs, showRoute, showRoutes } from './map.ts';
 import { Roofs } from './roofs.ts';
 import { Overlay } from './overlay.ts';
 import { metresText, Ui } from './ui.ts';
@@ -16,6 +17,9 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const loading = $('loading');
 const clock = new Clock();
 const on = new Set<Network>(NETWORKS.map((n) => n.id));
+const filter = new LineFilter();
+/** Stops the routes on the map call at. */
+let served = new Set<string>();
 
 async function getJson<T>(url: string): Promise<T> {
   const res = await fetch(url);
@@ -64,9 +68,23 @@ const ui = new Ui({
     showNetworks(map, on);
     layer.stops = busStops();
   },
+  pick(n, id) {
+    filter.toggle(n, id);
+    drawRoutes();
+  },
+  clearFilters() {
+    filter.clear();
+    drawRoutes();
+  },
 });
 
-const busStops = () => Object.values(day?.stops ?? {}).filter((s) => isBus(s.network) && on.has(s.network));
+function drawRoutes(): void {
+  if (!day || !fleet) return;
+  served = showRoutes(map, day, fleet.paths, (p) => filter.route(p));
+  layer.stops = busStops();
+}
+
+const busStops = () => Object.values(day?.stops ?? {}).filter((s) => isBus(s.network) && on.has(s.network) && served.has(s.id));
 
 function clearSelection(): void {
   selected = null;
@@ -80,6 +98,7 @@ function home(): void {
   const counts = () => {
     const c = new Map<Network, { all: number; live: number }>();
     for (const v of running) {
+      if (!filter.vehicle(v.pattern, v.at)) continue;
       const n = c.get(v.network) ?? { all: 0, live: 0 };
       n.all++;
       if (v.live) n.live++;
@@ -87,7 +106,7 @@ function home(): void {
     }
     return c;
   };
-  ui.home(on, counts, day?.notices ?? []);
+  ui.home(on, filter, counts, day?.notices ?? []);
 }
 
 function glide(v: Vehicle): void {
@@ -143,7 +162,7 @@ function place(): boolean {
   const now = day && secondsInto(day);
   if (!fleet || now === null) return false;
   running = fleet.update(now, Date.now());
-  vehicles = running.filter((v) => on.has(v.network));
+  vehicles = running.filter((v) => on.has(v.network) && filter.vehicle(v.pattern, v.at));
   layer.vehicles = vehicles;
   return true;
 }
@@ -158,8 +177,9 @@ async function useDate(date: string): Promise<void> {
     day = next;
     fleet = new Fleet(next);
     layer.fleet = fleet;
-    layer.stops = busStops();
-    showDay(map, next, fleet.paths, next.construction);
+    filter.useDay(next);
+    drawRoutes();
+    showConstruction(map, next.construction);
     roofs = null;
     const found = new Roofs(next, fleet.paths);
     void found.prepare().then(() => {
@@ -167,7 +187,7 @@ async function useDate(date: string): Promise<void> {
       roofs = found;
       findRoofs();
     });
-    ui.useDay(next, (s) => on.has(s.network));
+    ui.useDay(next, (s) => on.has(s.network) && (!filter.active(s.network) || served.has(s.id)));
     applyLive();
     // At midnight, keep open what was open.
     place();

@@ -18,6 +18,7 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Props = 
 
 const PATHS = {
   back: 'M12 4 6 10l6 6',
+  star: 'm10 2.6 2.25 4.6 5.05.7-3.65 3.55.88 5.03L10 14.1l-4.53 2.38.88-5.03L2.7 7.9l5.05-.7z',
   target: 'M10 3v3m0 8v3M3 10h3m8 0h3M10 5.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9',
 };
 

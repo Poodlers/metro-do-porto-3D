@@ -4,6 +4,8 @@ import { busType } from '../shared/buses.ts';
 import { clockText } from './clock.ts';
 import { h, icon } from './dom.ts';
 import { badgeText, progress, type Vehicle } from './fleet.ts';
+import { favourites, isFavourite, toggleFavourite, type Favourite } from './favourites.ts';
+import { canFilter, type Choice, type Filtered, type LineFilter } from './filter.ts';
 import { language, t } from './i18n.ts';
 import { NETWORKS } from './lines.ts';
 import { inkOn } from './overlay.ts';
@@ -14,6 +16,9 @@ export interface Actions {
   openStop(id: string): void;
   home(): void;
   toggle(network: Network): void;
+  /** Picks a line, or lets it go. */
+  pick(network: Filtered, id: string): void;
+  clearFilters(): void;
 }
 
 interface Arrival {
@@ -70,6 +75,8 @@ export class Ui {
     });
   }
 
+  /** The tab open on the first screen. */
+  private tab: 'lines' | 'favourites' = 'lines';
   private day: Day | null = null;
   private results: (query: string) => Stop[] = () => [];
 
@@ -103,20 +110,76 @@ export class Ui {
     this.refresh?.();
   }
 
-  home(on: Set<Network>, counts: () => Map<Network, { all: number; live: number }>, notices: Notice[]): void {
+  private tabs(): HTMLElement {
+    return h('div', { class: 'tabs', role: 'group' }, ...(['lines', 'favourites'] as const).map((id) =>
+      h('button', { 'aria-pressed': this.tab === id, onclick: () => { this.tab = id; this.act.home(); } }, id === 'favourites' && icon('star'), t.tabs[id])));
+  }
+
+  private star(stop: Favourite, changed?: () => void): HTMLElement {
+    const paint = () => {
+      const on = isFavourite(stop.id);
+      const label = on ? t.unstar : t.star;
+      for (const [k, v] of [['aria-pressed', String(on)], ['aria-label', `${label}: ${stop.name}`], ['title', label]]) button.setAttribute(k, v);
+    };
+    const button = h('button', { class: 'icon star', onclick: () => { toggleFavourite(stop); paint(); changed?.(); } }, icon('star'));
+    paint();
+    return button;
+  }
+
+  /** A stop in a list, with its star. */
+  private stopRow(s: Favourite, changed?: () => void): HTMLElement {
+    const gone = !this.day?.stops[s.id];
+    const kind = s.network === 'stcp' ? t.stcpStop(s.id.split(':')[1]) : t.networks[s.network];
+    return h('li', { class: 'with-star' },
+      h('button', { disabled: gone, onclick: () => { this.search.blur(); this.act.openStop(s.id); } },
+        h('span', { class: 'dot', style: `background:${NETWORKS.find((n) => n.id === s.network)?.color}` }),
+        h('span', { class: 'grow' }, h('b', {}, s.name), h('small', {}, gone ? `${kind} · ${t.notToday}` : kind))),
+      this.star(s, changed));
+  }
+
+  private favourites(): void {
+    const list = favourites();
+    this.show(null, null, this.tabs(),
+      list.length ? h('ul', { class: 'rows' }, ...list.map((s) => this.stopRow(s, () => this.act.home()))) : h('p', { class: 'note' }, t.noFavourites));
+  }
+
+  home(on: Set<Network>, filter: LineFilter, counts: () => Map<Network, { all: number; live: number }>, notices: Notice[]): void {
     this.ride.hidden = true;
     if (document.activeElement !== this.search) this.search.value = '';
+    if (this.tab === 'favourites') return this.favourites();
+    const clear = h('button', { class: 'clear', onclick: () => { this.act.clearFilters(); draw(); } }, t.clear);
     const rows = NETWORKS.map((n) => {
+      const chips = h('div', { class: 'chips', role: 'group', 'aria-label': t.linesOf(t.networks[n.id]) });
       const status = h('small');
       const row = h(
         'button',
-        { role: 'switch', 'aria-checked': on.has(n.id), onclick: () => { this.act.toggle(n.id); row.setAttribute('aria-checked', String(on.has(n.id))); } },
+        { role: 'switch', 'aria-checked': on.has(n.id), onclick: () => { this.act.toggle(n.id); row.setAttribute('aria-checked', String(on.has(n.id))); draw(); } },
         h('span', { class: 'dot', style: `background:${n.color};width:12px;height:12px` }),
         h('span', { class: 'grow' }, h('b', {}, t.networks[n.id]), status),
         h('span', { class: 'switch' }),
       );
-      return { n, row, status };
+      return { n, row, status, chips };
     });
+    const chip = (n: Filtered, c: Choice) =>
+      h('button', { '--c': c.color, '--on': inkOn(c.color), 'data-id': c.id, 'aria-pressed': filter.has(n, c.id), onclick: () => { this.act.pick(n, c.id); draw(); } }, n === 'stcp' && c.id === 'M' ? t.night : c.id);
+    const draw = () => {
+      // Not `hidden`, so that nothing moves under the pointer.
+      clear.style.visibility = filter.active() ? '' : 'hidden';
+      for (const { n, chips } of rows) {
+        chips.hidden = !canFilter(n.id) || !on.has(n.id);
+        if (chips.hidden || !canFilter(n.id)) continue;
+        const network = n.id;
+        const focused = chips.contains(document.activeElement) && (document.activeElement as HTMLElement).dataset.id;
+        const lines = network === 'stcp' ? filter.lines() : [];
+        chips.replaceChildren(
+          ...filter.choices(network).map((c) => chip(network, c)),
+          ...(lines.length ? [h('div', { class: 'chips lines' }, ...lines.map((c) => chip(network, c)))] : []),
+        );
+        if (focused) chips.querySelector<HTMLElement>(`[data-id="${CSS.escape(focused)}"]`)?.focus();
+      }
+      this.ticked = 0;
+    };
+    draw();
     this.show(
       () => {
         const c = counts();
@@ -126,7 +189,9 @@ export class Ui {
         }
       },
       null,
-      h('ul', { class: 'rows' }, ...rows.map((r) => h('li', {}, r.row))),
+      this.tabs(),
+      h('div', { class: 'filters' }, h('h3', {}, t.shown), clear),
+      h('ul', { class: 'rows' }, ...rows.map((r) => h('li', {}, r.row, r.chips))),
       ...notices.map((n) => h('p', { class: 'notice' }, t.notice(n))),
       h('p', { class: 'note' }, t.hint),
     );
@@ -147,17 +212,12 @@ export class Ui {
     if (!this.day) return;
     if (!this.search.value.trim()) return this.act.home();
     const found = this.results(this.search.value);
-    const color = (n: Network) => NETWORKS.find((x) => x.id === n)!;
     this.ride.hidden = true;
     this.show(
       null,
       null,
       found.length
-        ? h('ul', { class: 'rows' }, ...found.map((s) =>
-            h('li', {}, h('button', { onclick: () => { this.search.blur(); this.act.openStop(s.id); } },
-              h('span', { class: 'dot', style: `background:${color(s.network).color}` }),
-              h('span', { class: 'grow' }, h('b', {}, s.name), h('small', {}, s.network === 'stcp' ? t.stcpStop(s.id.split(':')[1]) : t.networks[s.network])))),
-          ))
+        ? h('ul', { class: 'rows' }, ...found.map((s) => this.stopRow(s)))
         : h('p', { class: 'note' }, t.noMatch),
     );
   }
@@ -199,7 +259,7 @@ export class Ui {
         } else if (!ask || failed || fromStcp) scheduled();
       },
       null,
-      h('div', { class: 'head' }, this.back(), h('h2', {}, stop.name)),
+      h('div', { class: 'head' }, this.back(), h('h2', {}, stop.name), this.star(stop)),
       list,
       note,
     );
