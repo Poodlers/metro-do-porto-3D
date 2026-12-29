@@ -1,12 +1,15 @@
+import { busType } from '../shared/buses.ts';
 import { inTunnel, Path } from '../shared/geo.ts';
 import { LiveBus, locate } from '../shared/live.ts';
 import { motionAt, timeAt, type Motion } from '../shared/motion.ts';
-import type { BusReport, Day, Live, LonLat, Network, Pattern, Trip } from '../shared/types.ts';
+import type { BusReport, Day, Live, LonLat, Model, Network, Pattern, Trip } from '../shared/types.ts';
 
 export interface Vehicle {
   key: string;
   network: Network;
   pattern: Pattern;
+  /** What it looks like. */
+  model: Model;
   path: Path;
   trip: Trip;
   /** Its own place in the timetable, seconds after midnight; subtract from a stop's time for how long it will take. */
@@ -207,7 +210,8 @@ export class Fleet {
   }
 
   private vehicle(key: string, trip: Trip, pattern: Pattern, path: Path, motion: Motion, clock: number, rest: Pick<Vehicle, 'live' | 'age' | 'late' | 'fleetNumber'>): Vehicle {
-    return { key, network: pattern.network, pattern, path, trip, clock, now: this.last, motion, at: path.at(motion.m), ...rest };
+    const type = pattern.network === 'stcp' && rest.fleetNumber ? busType(rest.fleetNumber) : null;
+    return { key, network: pattern.network, pattern, model: type?.model ?? pattern.model, path, trip, clock, now: this.last, motion, at: path.at(motion.m), ...rest };
   }
 
   /** Is a place along this shape underground? */

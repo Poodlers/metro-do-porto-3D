@@ -74,7 +74,7 @@ describe('the bus stream', () => {
   });
 
   it('knows bus types by fleet number', () => {
-    expect(busType('3519')).toBe('MAN CityGold CBN070g');
+    expect(busType('3519')?.name).toBe('MAN CityGold CBN070g');
     expect(busType('9999')).toBeNull();
   });
 });

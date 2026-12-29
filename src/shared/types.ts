@@ -1,5 +1,7 @@
 export type Network = 'metro' | 'stcp' | 'metrobus' | 'cp';
-export type Model = 'bus' | 'eurotram' | 'metrobus' | 'cp3400' | 'alfa' | 'intercidades';
+/** `bus` is the most common type, and stands for a bus whose type is not known. */
+export type BusModel = 'bus' | 'citybus' | 'articulated' | 'doubledecker' | 'ecity' | 'zhongtong' | 'mini';
+export type Model = BusModel | 'eurotram' | 'metrobus' | 'cp3400' | 'alfa' | 'intercidades';
 export type LonLat = [number, number];
 
 export interface Stop {
@@ -21,6 +23,7 @@ export interface Pattern {
   name: string;
   color: string;
   network: Network;
+  /** What runs on it, unless a Live report says exactly. */
   model: Model;
   shape: number;
   stops: string[];

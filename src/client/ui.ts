@@ -209,7 +209,7 @@ export class Ui {
       h('header', { '--on': inkOn(color) }, h('b', {}, line), h('span', {}, to)),
       h('p', {}, next),
       h('p', { class: `late ${mood}` }, late),
-      ...(v.fleetNumber ? [h('p', { class: 'type' }, `${busType(v.fleetNumber) || 'Type unknown'} · no. ${v.fleetNumber}`)] : []),
+      ...(v.fleetNumber ? [h('p', { class: 'type' }, `${busType(v.fleetNumber)?.name ?? 'Type unknown'} · no. ${v.fleetNumber}`)] : []),
     );
   }
 

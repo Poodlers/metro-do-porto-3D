@@ -6,7 +6,10 @@ import { CONSISTS, lengthOf, SIGNS } from './consist.ts';
 import { standOn, type Fleet, type Vehicle } from './fleet.ts';
 import { signPanel, SignSheet, signText } from './signs.ts';
 
-const CAPACITY: Record<Model, number> = { bus: 700, eurotram: 700, metrobus: 60, cp3400: 260, alfa: 80, intercidades: 60 };
+const CAPACITY: Record<Model, number> = {
+  bus: 700, citybus: 60, articulated: 60, doubledecker: 60, ecity: 60, zhongtong: 60, mini: 60,
+  eurotram: 700, metrobus: 60, cp3400: 260, alfa: 80, intercidades: 60,
+};
 /** Vehicles are drawn from this zoom up; below it the overlay shows dots. */
 export const MODELS_FROM = 13.6;
 /** Destination signs are legible, and drawn, from this zoom up. */
@@ -29,9 +32,9 @@ interface Batch {
 }
 
 /** How many times larger than life vehicles are drawn, so that they stay visible when zoomed out. */
-export function enlarge(zoom: number, model: Model): number {
+export function enlarge(zoom: number, { network, model }: Pick<Vehicle, 'network' | 'model'>): number {
   // Buses stay close to life size, or they would not fit between the buildings.
-  const k = Math.min(model === 'bus' ? 2 : 4.5, Math.max(1, 2 ** ((16.7 - zoom) * 0.85)));
+  const k = Math.min(network === 'stcp' ? 2 : 4.5, Math.max(1, 2 ** ((16.7 - zoom) * 0.85)));
   return lengthOf(model) > 60 ? k ** 0.6 : k;
 }
 
@@ -148,7 +151,7 @@ export class VehicleLayer implements CustomLayerInterface {
     for (const b of this.batches.values()) {
       for (const [list, count] of [[b.solid, b.solids], [b.ghost, b.ghosts]] as const)
         for (const m of list) {
-          m.count = count;
+          m.count = Math.min(count, m.instanceMatrix.count);
           m.visible = count > 0;
           m.instanceMatrix.needsUpdate = true;
           if (m.instanceColor) m.instanceColor.needsUpdate = true;
@@ -171,15 +174,15 @@ export class VehicleLayer implements CustomLayerInterface {
   }
 
   private place(v: Vehicle, zoom: number, local: (p: LonLat) => [number, number], reach: number): void {
-    const k = enlarge(zoom, v.pattern.model);
+    const k = enlarge(zoom, v);
     const [cx, cy] = local(v.at);
     if (Math.hypot(cx, cy) > reach + 200) return;
     // Buses share a road line in both directions: keep to the right.
     const aside = v.network === 'stcp' ? 1.7 * k : 0;
     color.set(v.pattern.color);
-    const text = zoom >= SIGNS_FROM && SIGNS[v.pattern.model] ? this.sheet.place(...signText(v)) : null;
-    for (const s of CONSISTS[v.pattern.model]) {
-      const batch = this.batches.get(`${v.pattern.model}/${s.node}`);
+    const text = zoom >= SIGNS_FROM && SIGNS[v.model] ? this.sheet.place(...signText(v)) : null;
+    for (const s of CONSISTS[v.model]) {
+      const batch = this.batches.get(`${v.model}/${s.node}`);
       if (!batch) continue;
       const m = v.motion.m + s.offset * k;
       const [fx, fy] = local(standOn(v.path, m + s.length * 0.36 * k));
@@ -197,7 +200,7 @@ export class VehicleLayer implements CustomLayerInterface {
         if (batch.tinted.has(mesh)) mesh.setColorAt(index, color);
       }
       if (!text) continue;
-      for (const panel of this.panels.get(`${v.pattern.model}/${s.node}`) ?? []) {
+      for (const panel of this.panels.get(`${v.model}/${s.node}`) ?? []) {
         const sign = under ? panel.ghost : panel.solid;
         if (sign.count >= SIGN_CAPACITY) continue;
         sign.setMatrixAt(sign.count, matrix);

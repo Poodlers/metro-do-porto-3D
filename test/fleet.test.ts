@@ -50,6 +50,16 @@ describe('what is on the map', () => {
     expect(f.update(1200, EPOCH).find((v) => v.live)!.trip.id).toBe('200_0_1|350|D1|T1|N3');
   });
 
+  it('gives a Live bus the model of its own type, and any other the usual one', () => {
+    const f = new Fleet(day);
+    const model = (id: string) => {
+      f.report(live([bus({ id })]), 1200, EPOCH);
+      return f.update(1200, EPOCH).find((v) => v.fleetNumber === id)!.model;
+    };
+    expect(['2965', '1105', '1832', '1392', '3518', '9999'].map(model)).toEqual(['doubledecker', 'articulated', 'mini', 'ecity', 'bus', 'bus']);
+    expect(new Fleet(day).update(1200, EPOCH).find((v) => v.network === 'stcp')!.model).toBe('bus');
+  });
+
   it('matches an unknown trip by direction and time', () => {
     const f = new Fleet(day);
     f.report(live([bus({ trip: '200_1_9|355|D6|T8|N8', direction: '1', heading: 270 })]), 1200, EPOCH);

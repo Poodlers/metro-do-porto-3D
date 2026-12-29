@@ -58,12 +58,12 @@ export class Overlay {
       const small = !models && v.network === 'stcp' && zoom < 12.8;
       if (small) this.dot(p.x, p.y, 3.2, color);
       else {
-        const lift = models ? 13 + 3.6 * enlarge(zoom, v.pattern.model) * pixelsPerMetre(zoom) * Math.sin((map.getPitch() * Math.PI) / 180) : 0;
+        const lift = models ? 13 + 3.6 * enlarge(zoom, v) * pixelsPerMetre(zoom) * Math.sin((map.getPitch() * Math.PI) / 180) : 0;
         const y = p.y - lift;
         this.badge(p.x, y, badgeText(v.pattern), color, models);
         pts.push([p.x, y]);
         if (models) {
-          const half = (lengthOf(v.pattern.model) / 2) * enlarge(zoom, v.pattern.model);
+          const half = (lengthOf(v.model) / 2) * enlarge(zoom, v);
           for (const f of [-0.9, -0.45, 0.45, 0.9]) {
             const q = map.project(v.path.at(v.motion.m + half * f));
             pts.push([q.x, q.y]);

@@ -19,6 +19,7 @@ COLORS = {
     "white": "#eef0f0", "silver": "#c3c7ca", "grey": "#85898d", "dark": "#4a4e53", "roofbox": "#6a6e73",
     "metroyellow": "#f3b61c", "stcpblue": "#1479b8", "cpyellow": "#f2a31b", "cpnavy": "#39424f", "cpred": "#b3223a",
     "lime": "#b9d532", "red": "#c9252c", "mbyellow": "#f2e21b", "amber": "#c98a2b",
+    "teal": "#4fc9b0", "stcpgreen": "#2fae7a",
     "light_head": "#fff3d0", "light_tail": "#d4161c",
 }
 
@@ -168,16 +169,33 @@ def door(s, x, y, z, width, sides=(1, -1), frame="black", leaves=2):
 # ---------------------------------------------------------------- vehicles
 
 
-def bus():
+def face_lights(s, x, z=(0.62, 0.80), y=0.86):
+    for side in (y, -y):
+        s.box((x - 0.10, x + 0.035), (side - 0.2, side + 0.2), z, "light_head")
+        s.box((-x - 0.03, -x + 0.05), (side - 0.1, side + 0.1), (0.75, 1.15), "light_tail")
+
+
+def axle(s, x, z=(0.32, 1.06)):
+    s.both((x - 0.62, x + 0.62), (1.15, 1.281), z, "black")
+    s.wheel(x, 1.288, 0.48, 0.28)
+
+
+def mirrors(s, x):
+    s.both((x - 0.38, x - 0.20), (1.30, 1.50), (1.75, 2.25), "black")
+
+
+STCP_LEVELS = [
+    (0.30, 1.20, "grey"), (0.52, 1.265, "white"), (1.22, 1.275, "glass"), (2.46, 1.262, "stcpblue"),
+    (2.78, 1.235, "stcpblue"), (2.95, 1.10, "stcpblue"), (3.02, 0.80, "stcpblue"),
+]
+
+
+def citybus(gas=False):
     s = Section("body")
-    levels = [
-        (0.30, 1.20, "grey"), (0.52, 1.265, "white"), (1.22, 1.275, "glass"), (2.46, 1.262, "stcpblue"),
-        (2.78, 1.235, "stcpblue"), (2.95, 1.10, "stcpblue"), (3.02, 0.80, "stcpblue"),
-    ]
     lean = rake(0.9, 3.0, 0.34)
     tail = rake(0.9, 3.0, -0.10)
     s.hull(
-        levels,
+        STCP_LEVELS,
         [(-6.0, 0.955, tail), (-5.86, 0.99, tail), (-5.6, 1, None), (0, 1, None), (5.45, 1, None), (5.78, 0.985, lean), (5.93, 0.94, lean), (6.0, 0.88, lean)],
         front=lambda j: {0: "grey", 1: "white", 2: "glass", 3: "stcpblue"}.get(j),
         back=lambda j: {0: "grey", 1: "white", 2: "glass"}.get(j),
@@ -186,18 +204,160 @@ def bus():
     for x, w in ((4.85, 1.2), (0.55, 1.3), (-3.25, 1.3)):
         door(s, x, 1.272, (0.36, 2.44), w, sides=(-1,))
     for x in (3.35, -2.35):
-        s.both((x - 0.62, x + 0.62), (1.15, 1.281), (0.32, 1.06), "black")
-        s.wheel(x, 1.288, 0.48, 0.28)
+        axle(s, x)
     s.both((-5.4, 5.2), (1.2, 1.281), (0.56, 0.62), "amber")
     s.box((5.5, 5.75), (-0.92, 0.92), (2.38, 2.86), "black")  # sign housing; the map writes the text
-    for y in (0.86, -0.86):
-        s.box((5.93, 6.035), (y - 0.2, y + 0.2), (0.62, 0.80), "light_head")
-        s.box((-6.03, -5.95), (y - 0.1, y + 0.1), (0.75, 1.15), "light_tail")
+    face_lights(s, 6.0)
     s.box((5.95, 6.03), (-0.55, 0.55), (0.60, 0.78), "grey")
-    s.box((-4.6, -1.0), (-0.78, 0.78), (3.0, 3.24), "white", 0.1)  # gas tanks
-    s.box((1.6, 3.4), (-0.7, 0.7), (3.0, 3.18), "white", 0.08)
-    s.both((5.62, 5.80), (1.30, 1.50), (1.75, 2.25), "black")  # mirrors
+    if gas:
+        s.box((-4.6, -1.0), (-0.78, 0.78), (3.0, 3.24), "white", 0.1)  # gas tanks
+        s.box((1.6, 3.4), (-0.7, 0.7), (3.0, 3.18), "white", 0.08)
+    else:
+        s.box((-1.2, 1.2), (-0.8, 0.8), (3.0, 3.16), "roofbox", 0.08)  # air conditioning
+    mirrors(s, 6.0)
     return [s.finish()]
+
+
+def bus():
+    return citybus(gas=True)
+
+
+def bellows(s, x, top=2.92):
+    """Folds reaching forward from the front of a rear section into the gap."""
+    for k in range(6):
+        a = x + k * 0.095
+        s.box((a, a + 0.06), (-1.2, 1.2), (0.35, top), "steel")
+        s.box((a + 0.06, a + 0.095), (-1.12, 1.12), (0.42, top - 0.08), "dark")
+
+
+def articulated():
+    f = Section("front")
+    lean = rake(0.9, 3.0, 0.34)
+    end = lambda j: {0: "grey", 1: "white", 2: "glass", 3: "black"}.get(j)
+    f.hull(STCP_LEVELS, [(-5.05, 1, None), (4.5, 1, None), (4.83, 0.985, lean), (4.98, 0.94, lean), (5.05, 0.88, lean)], front=end)
+    glazing(f, -4.9, 4.35, 1.268, (1.22, 2.46), 1.45)
+    for x, w in ((3.9, 1.2), (-0.1, 1.3), (-4.0, 1.3)):
+        door(f, x, 1.272, (0.36, 2.44), w, sides=(-1,))
+    for x in (2.4, -2.55):
+        axle(f, x)
+    f.box((4.55, 4.80), (-0.92, 0.92), (2.38, 2.86), "black")
+    f.box((-3.4, -0.4), (-0.78, 0.78), (3.0, 3.24), "white", 0.1)
+    for y in (0.86, -0.86):
+        f.box((4.95, 5.085), (y - 0.2, y + 0.2), (0.62, 0.80), "light_head")
+    mirrors(f, 5.05)
+    r = Section("rear")
+    tail = rake(0.9, 3.0, -0.10)
+    r.hull(STCP_LEVELS, [(-3.7, 0.955, tail), (-3.56, 0.99, tail), (-3.3, 1, None), (3.7, 1, None)], back=lambda j: {0: "grey", 1: "white", 2: "glass"}.get(j))
+    glazing(r, -3.2, 3.5, 1.268, (1.22, 2.46), 1.45)
+    door(r, 1.6, 1.272, (0.36, 2.44), 1.3, sides=(-1,))
+    axle(r, -0.6)
+    bellows(r, 3.7)
+    for y in (0.88, -0.88):
+        r.box((-3.74, -3.62), (y - 0.1, y + 0.1), (0.75, 1.15), "light_tail")
+    for sec, x0, x1 in ((f, -4.95, 4.3), (r, -3.2, 3.6)):
+        sec.both((x0, x1), (1.2, 1.281), (0.56, 0.62), "amber")
+    return [f.finish(), r.finish()]
+
+
+def doubledecker():
+    s = Section("body")
+    levels = [
+        (0.30, 1.20, "grey"), (0.62, 1.265, "white"), (1.12, 1.275, "glass"), (2.05, 1.275, "stcpblue"), (2.55, 1.272, "glass"),
+        (3.62, 1.245, "black"), (3.92, 1.16, "black"), (4.06, 0.90, "white"),
+    ]
+    lean = rake(1.0, 4.06, 0.55, 1.3)
+    tail = rake(1.0, 4.06, -0.15)
+    s.hull(
+        levels,
+        [(-6.85, 0.955, tail), (-6.7, 0.99, tail), (-6.45, 1, None), (0, 1, None), (6.05, 1, None), (6.5, 0.99, lean), (6.76, 0.95, lean), (6.85, 0.90, lean)],
+        paint=lambda x, j: "stcpblue" if x > 6.05 and x < 6.5 and j in (1, 2, 4) else None,
+        front=lambda j: {0: "grey", 1: "white", 2: "glass", 3: "black", 4: "glass"}.get(j),
+        back=lambda j: {0: "grey", 1: "white", 2: "white", 3: "stcpblue"}.get(j),
+    )
+    glazing(s, -6.3, 5.9, 1.268, (1.12, 2.05), 1.5)
+    glazing(s, -6.3, 5.9, 1.262, (2.55, 3.6), 1.5)
+    for x in (5.55, 1.0):
+        door(s, x, 1.272, (0.36, 2.04), 1.25, sides=(-1,))
+    for x in (4.05, -3.35, -4.75):
+        axle(s, x)
+    s.both((-6.4, 5.9), (1.2, 1.281), (0.64, 0.69), "stcpgreen")
+    for x, w, h in ((-5.9, 0.7, 0.30), (-1.6, 0.9, 0.36), (0.0, 0.6, 0.24), (2.6, 0.8, 0.30)):
+        s.both((x - w / 2, x + w / 2), (1.2, 1.283), (0.66, 0.66 + h), "stcpgreen")
+    s.box((6.35, 6.62), (-0.95, 0.95), (2.05, 2.52), "black")
+    face_lights(s, 6.85)
+    mirrors(s, 6.85)
+    return [s.finish()]
+
+
+def ecity():
+    # Black flanks framed by a thin teal line; the blue wraps the white face.
+    s = Section("body")
+    levels = [
+        (0.28, 1.20, "white"), (0.44, 1.265, "black"), (1.02, 1.275, "glass"), (2.52, 1.265, "black"),
+        (2.92, 1.245, "stcpblue"), (3.10, 1.14, "stcpblue"), (3.20, 0.90, "dark"),
+    ]
+    lean = rake(0.9, 3.2, 0.26)
+    tail = rake(0.9, 3.2, -0.06)
+    s.hull(
+        levels,
+        [(-6.0, 0.965, tail), (-5.88, 0.99, tail), (-5.65, 1, None), (0, 1, None), (5.5, 1, None), (5.76, 0.99, lean), (5.93, 0.95, lean), (6.0, 0.89, lean)],
+        paint=lambda x, j: "stcpblue" if 5.5 < x < 5.9 and j < 5 else None,
+        front=lambda j: {0: "stcpblue", 1: "white", 2: "glass", 3: "black", 4: "black", 5: "black"}.get(j),
+        back=lambda j: {0: "stcpblue", 1: "white", 2: "black"}.get(j),
+    )
+    glazing(s, -5.5, 4.3, 1.268, (1.10, 2.45), 1.6)
+    for x, w in ((4.75, 1.2), (0.55, 1.3), (-3.6, 1.3)):
+        door(s, x, 1.272, (0.34, 2.5), w, sides=(-1,))
+    for x in (3.3, -2.45):
+        axle(s, x)
+    s.both((-5.4, 5.3), (1.2, 1.272), (2.74, 2.78), "teal")
+    for x0, x1 in ((-5.4, -3.2), (-1.7, 2.5), (4.05, 5.3)):
+        s.both((x0, x1), (1.2, 1.279), (0.52, 0.56), "teal")
+    s.both((5.26, 5.30), (1.2, 1.279), (0.52, 2.78), "teal")
+    s.box((5.55, 5.80), (-0.95, 0.95), (2.48, 2.94), "black")
+    face_lights(s, 6.0, (0.78, 0.92))
+    s.box((-4.8, 3.2), (-0.95, 0.95), (3.18, 3.36), "dark", 0.08)  # batteries
+    mirrors(s, 6.0)
+    return [s.finish()]
+
+
+def chinese(length, doors, wheels):
+    """The electric Zhongtong buses, long and short: a blue arch around a black windscreen, and a dark grille."""
+    s = Section("body")
+    h = length / 2
+    levels = [
+        (0.28, 1.20, "grey"), (0.50, 1.255, "white"), (1.00, 1.265, "glass"), (2.50, 1.255, "stcpblue"),
+        (2.84, 1.235, "stcpblue"), (3.02, 1.12, "stcpblue"), (3.10, 0.85, "white"),
+    ]
+    lean = rake(0.9, 3.1, 0.30)
+    tail = rake(0.9, 3.1, -0.08)
+    s.hull(
+        levels,
+        [(-h, 0.96, tail), (-h + 0.13, 0.99, tail), (-h + 0.4, 1, None), (0, 1, None), (h - 0.55, 1, None), (h - 0.24, 0.985, lean), (h - 0.07, 0.94, lean), (h, 0.88, lean)],
+        paint=lambda x, j: "stcpblue" if h - 0.55 < x < h - 0.1 and j in (1, 2) else None,
+        front=lambda j: {0: "grey", 1: "white", 2: "glass", 3: "glass"}.get(j),
+        back=lambda j: {0: "grey", 1: "white", 2: "stcpblue"}.get(j),
+    )
+    glazing(s, -h + 0.5, h - 0.7, 1.258, (1.00, 2.50), 1.5)
+    for x, w in doors:
+        door(s, x, 1.262, (0.34, 2.46), w, sides=(-1,))
+    for x in wheels:
+        axle(s, x, (0.30, 1.02))
+    s.box((h - 0.05, h + 0.03), (-0.62, 0.62), (0.56, 0.88), "black")
+    s.box((h, h + 0.04), (-0.5, 0.5), (0.70, 0.74), "silver")
+    s.box((h - 0.45, h - 0.20), (-0.95, 0.95), (2.44, 2.90), "black")
+    face_lights(s, h, (0.60, 0.76), 0.92)
+    s.box((-h * 0.7, h * 0.25), (-0.85, 0.85), (3.08, 3.28), "white", 0.08)  # batteries
+    mirrors(s, h)
+    return [s.finish()]
+
+
+def zhongtong():
+    return chinese(12.0, ((4.8, 1.2), (0.4, 1.3), (-3.5, 1.3)), (3.3, -2.45))
+
+
+def mini():
+    return chinese(8.5, ((3.1, 1.0), (-0.3, 1.3)), (1.85, -2.3))
 
 
 def metrobus():
@@ -219,11 +379,7 @@ def metrobus():
     r.hull(levels, [(-3.7, 0.94, tail), (-3.55, 0.99, tail), (-3.2, 1, None), (3.7, 1, None)], back=end)
     glazing(r, -3.1, 3.5, 1.268, (0.80, 2.55), 1.55)
     door(r, 0.9, 1.272, (0.34, 2.5), 1.3)
-    # Bellows reach forward into the gap between the two halves.
-    for k in range(6):
-        x = 3.7 + k * 0.095
-        r.box((x, x + 0.06), (-1.2, 1.2), (0.35, 3.18), "steel")
-        r.box((x + 0.06, x + 0.095), (-1.12, 1.12), (0.42, 3.1), "dark")
+    bellows(r, 3.7, 3.18)
     for sec, xs in ((f, (2.0, -2.2)), (r, (-1.4,))):
         for x in xs:
             sec.both((x - 0.62, x + 0.62), (1.15, 1.281), (0.30, 1.04), "black")
@@ -428,7 +584,7 @@ def intercidades():
     return out
 
 
-BUILDERS = {f.__name__: f for f in (bus, metrobus, eurotram, cp3400, alfa, intercidades)}
+BUILDERS = {f.__name__: f for f in (bus, citybus, articulated, doubledecker, ecity, zhongtong, mini, metrobus, eurotram, cp3400, alfa, intercidades)}
 
 
 def preview(objects, folder, name):
