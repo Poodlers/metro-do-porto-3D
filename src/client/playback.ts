@@ -217,7 +217,8 @@ export class Playback {
     const ride = this.rides.get(beat.leg);
     const here = (call: Call, footing: Partial<Footing>): Footing => ({ at: call.spot, up: 0, heading: call.look + 180, size: SIZE, mood: 'stand', ...footing });
     /** The camera in front of him, with the sign beside him. */
-    const tower = ride && (ride.leg.pattern.network === 'metro' || ride.leg.pattern.network === 'cp') ? 0.6 : 0;
+    // Signs of stations are tall.
+    const tower = ride && ['metro', 'metrobus', 'cp'].includes(ride.leg.pattern.network) ? 0.65 : 0;
     const beside = (call: Call): View => ({ center: between(call.spot, call.sign, 0.4), bearing: call.look, pitch: 74, zoom: 22.7 - tower + tall, haste: 2.6 });
     const atDoor = (call: Call, by: number): View => ({ center: between(call.door, call.before, 0.5), bearing: call.out + 180 + by, pitch: 71, zoom: 21.4 + tall, haste: 2.6 });
 
