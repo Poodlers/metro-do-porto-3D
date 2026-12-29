@@ -1,8 +1,9 @@
+import { plain } from '../shared/names.ts';
 import type { Day, Network, Stop } from '../shared/types.ts';
 import { busType } from '../shared/buses.ts';
 import { clockText } from './clock.ts';
 import { h, icon } from './dom.ts';
-import { progress, type Vehicle } from './fleet.ts';
+import { badgeText, progress, type Vehicle } from './fleet.ts';
 import { NETWORKS } from './lines.ts';
 import { inkOn } from './overlay.ts';
 
@@ -23,8 +24,10 @@ interface Arrival {
 }
 
 const $ = (id: string) => document.getElementById(id)!;
-const plain = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-const minutes = (s: number) => (s < 45 ? 'now' : s < 3570 ? `${Math.max(1, Math.round(s / 60))} min` : `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`);
+function minutes(s: number): string {
+  const m = Math.max(1, Math.round(s / 60));
+  return s < 45 ? 'now' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
+}
 export const metresText = (m: number) => (m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1)} km`);
 const badge = (text: string, color: string) => h('span', { class: 'badge', '--c': color, '--on': inkOn(color) }, text);
 /** How late a Vehicle is, to the second. */
@@ -34,7 +37,6 @@ export function lateText(late: number | undefined): string {
   if (s < 30) return 'On time';
   return `${s >= 60 ? `${Math.floor(s / 60)} min ` : ''}${s % 60} s ${late > 0 ? 'late' : 'early'}`;
 }
-const short = (v: Vehicle) => (v.network === 'stcp' ? v.pattern.name : v.network === 'metrobus' ? 'mB' : v.pattern.line);
 
 /** The panels. Each view replaces the last; `tick` keeps the open one up to date. */
 export class Ui {
@@ -148,7 +150,7 @@ export class Ui {
     const note = h('p', { class: 'note' }, ask ? 'Asking STCP for live arrivals…' : '');
     const fill = (items: Arrival[]) =>
       list.replaceChildren(
-        ...(items.length ? items : []).map((a) =>
+        ...items.map((a) =>
           h('li', {}, h('div', {}, badge(a.line, a.color), h('span', { class: 'grow' }, a.headsign), a.live && h('i', { class: 'dot live', title: 'Live' }), h('time', {}, minutes(a.in)))),
         ),
         ...(items.length ? [] : [h('li', {}, h('div', {}, 'Nothing in the next three hours.'))]),
@@ -170,11 +172,12 @@ export class Ui {
             () => { if (turn === this.stopTurn) { fromStcp = null; failed = true; } },
           );
         }
-        if (fromStcp) {
+        // An empty answer is not proof that nothing comes, so the timetable gets a say.
+        if (fromStcp?.items.length) {
           const gone = (performance.now() - fromStcp.at) / 1000;
           fill(fromStcp.items.map((a) => ({ ...a, in: a.in - gone })).filter((a) => a.in > -20));
           note.textContent = 'Live arrivals from STCP.';
-        } else if (!ask || failed) scheduled();
+        } else if (!ask || failed || fromStcp) scheduled();
       },
       null,
       h('div', { class: 'head' }, this.back(), h('h2', {}, stop.name)),
@@ -194,17 +197,19 @@ export class Ui {
     const p = progress(v, day);
     const stop = day.stops[v.pattern.stops[v.motion.stop]].name;
     const mood = !v.live || v.late === undefined ? '' : v.late > 180 ? 'bad' : v.late > 60 ? 'fair' : 'good';
-    const rows = [v.pattern.name, v.pattern.color, v.trip.headsign, p.atStop ? `At: ${stop}` : `Next: ${p.to}`, v.live ? lateText(v.late) : 'Scheduled, not live', mood, (v.unit && busType(v.unit)) || (v.unit ? 'Type unknown' : ''), v.unit ?? ''];
-    const key = rows.join('|');
+    const { name: line, color } = v.pattern;
+    const to = v.trip.headsign;
+    const next = p.atStop ? `At: ${stop}` : `Next: ${p.to} · ${metresText(p.left)}`;
+    const late = v.live ? lateText(v.late) : 'Scheduled, not live';
+    const key = [v.key, line, to, next, late].join('|');
     if (key === this.bubbled) return;
     this.bubbled = key;
-    const [line, color, to, next, late, , type, unit] = rows;
     el.style.setProperty('--tint', color);
     el.replaceChildren(
       h('header', { '--on': inkOn(color) }, h('b', {}, line), h('span', {}, to)),
       h('p', {}, next),
       h('p', { class: `late ${mood}` }, late),
-      ...(unit ? [h('p', { class: 'type' }, `${type} · no. ${unit}`)] : []),
+      ...(v.fleetNumber ? [h('p', { class: 'type' }, `${busType(v.fleetNumber) || 'Type unknown'} · no. ${v.fleetNumber}`)] : []),
     );
   }
 
@@ -234,7 +239,7 @@ export class Ui {
     this.view.style.setProperty('--tint', color);
     this.ride.style.setProperty('--tint', color);
     this.ride.replaceChildren(
-      h('div', { class: 'head' }, badge(short(first), color), h('h2', {}, title), stopRide),
+      h('div', { class: 'head' }, badge(badgeText(first.pattern), color), h('h2', {}, title), stopRide),
       h('p', {}, next),
       h('div', { class: 'track' }, bar2),
       h('div', { class: 'ends' }, from2, to2),
@@ -260,7 +265,7 @@ export class Ui {
       const key = JSON.stringify(rows);
       if (key !== drawn) {
         drawn = key;
-        list.replaceChildren(...shown.map((s) => h('li', {}, h('button', { onclick: () => this.act.openStop(s.id) }, s.name), h('time', { title: clockText(v.clock + s.in) }, minutes(s.in)))));
+        list.replaceChildren(...shown.map((s) => h('li', {}, h('button', { onclick: () => this.act.openStop(s.id) }, s.name), h('time', { title: clockText(v.now + s.in) }, minutes(s.in)))));
       }
       const rest = p.ahead.length - shown.length;
       more.hidden = !rest;
@@ -276,7 +281,7 @@ export class Ui {
         const v = current();
         if (v) bar1.style.transform = bar2.style.transform = `scaleX(${progress(v, day).share})`;
       },
-      h('div', { class: 'head' }, this.back(), badge(short(first), color), h('h2', {}, title), target),
+      h('div', { class: 'head' }, this.back(), badge(badgeText(first.pattern), color), h('h2', {}, title), target),
       h('p', { class: 'status' }, h('i', { class: 'dot' }), status),
       h('div', { class: 'track' }, bar1),
       h('div', { class: 'ends' }, from1, to1),

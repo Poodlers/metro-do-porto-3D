@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { addDays } from '../shared/dates.ts';
 import { distance, Path, placeStops } from '../shared/geo.ts';
+import { calmName, COLORS, plain } from '../shared/names.ts';
 import type { Day, LonLat, Model, Network, Pattern, Shape, Stop, Trip } from '../shared/types.ts';
 import { servicesOn, usableDate, type Gtfs, type GtfsTrip } from './gtfs.ts';
 import { Streets } from './streets.ts';
@@ -55,25 +56,29 @@ class Builder {
     const [a, b] = known.keep ?? [0, trip.arr.length - 1];
     const arr = trip.arr.slice(a, b + 1);
     const dep = trip.dep.slice(a, b + 1);
-    ease(arr, dep, this.day.patterns[known.index].at);
+    const { at, network } = this.day.patterns[known.index];
+    ease(arr, dep, at, TOO_FAST[network]);
     this.day.trips.push({ ...trip, pattern: known.index, arr, dep });
   }
 }
 
-/** Metres per second no trip here can average between two stops. */
-const TOO_FAST = 45;
+/** Metres per second no trip can average between two stops. */
+const TOO_FAST: Record<Network, number> = { stcp: 18, metrobus: 18, metro: 45, cp: 45 };
 
 /** Some timetables give neighbouring stops the same time. Leaves earlier where that would mean an impossible speed. */
-export function ease(arr: number[], dep: number[], at: number[]): void {
+function ease(arr: number[], dep: number[], at: number[], tooFast: number): void {
   for (let i = at.length - 1; i > 0; i--) {
     const d = at[i] - at[i - 1];
-    if (d <= TOO_FAST * (arr[i] - dep[i - 1])) continue;
+    if (d <= tooFast * (arr[i] - dep[i - 1])) continue;
     dep[i - 1] = arr[i] - Math.round(d / 10);
     arr[i - 1] = Math.min(arr[i - 1], dep[i - 1]);
   }
 }
 
-/** Every trip of a timetable that runs at some point during `date`, after-midnight ones from the day before included. */
+/** Yesterday's trips due in this long before midnight are kept, since they may be running late. */
+const LATE = 2 * 3600;
+
+/** Every trip of a timetable that may run at some point during `date`, those from the day before included. */
 function tripsOn(g: Gtfs, date: string): { trip: GtfsTrip; shift: number; reused: string | null }[] {
   const out: { trip: GtfsTrip; shift: number; reused: string | null }[] = [];
   for (const shift of [0, DAY]) {
@@ -83,25 +88,28 @@ function tripsOn(g: Gtfs, date: string): { trip: GtfsTrip; shift: number; reused
     const services = servicesOn(g, used);
     for (const trip of g.trips) {
       if (!services.has(trip.service)) continue;
-      if (shift && trip.arr[trip.arr.length - 1] <= DAY) continue;
+      if (shift && trip.arr[trip.arr.length - 1] <= DAY - LATE) continue;
       out.push({ trip, shift, reused: used === wanted ? null : used });
     }
   }
   return out;
 }
 
-const shifted = (t: GtfsTrip, shift: number): Omit<Trip, 'pattern'> => ({
+const shifted = (t: GtfsTrip, headsign: string, shift: number): Omit<Trip, 'pattern'> => ({
   id: t.id,
-  headsign: t.headsign,
+  headsign,
   arr: t.arr.map((x) => x - shift),
   dep: t.dep.map((x) => x - shift),
 });
 
 function addGtfs(b: Builder, network: Network, label: string, g: Gtfs, make: (t: GtfsTrip, stops: Stop[]) => ReturnType<Parameters<Builder['add']>[2]>): void {
+  // CP writes destinations without accents. Where one is a stop, use the stop's own name.
+  const names = new Map([...g.stops.values()].map((s) => [plain(s.name), s.name]));
+  const destination = (h: string) => (network === 'stcp' ? calmName(h) : (names.get(plain(h)) ?? h));
   let reused: string | null = null;
   for (const { trip, shift, reused: r } of tripsOn(g, b.day.date)) {
     if (!shift) reused ??= r;
-    b.add([network, trip.route, trip.shape, ...trip.stops].join('|'), shifted(trip, shift), () => {
+    b.add([network, trip.route, trip.shape, ...trip.stops].join('|'), shifted(trip, destination(trip.headsign), shift), () => {
       const stops = trip.stops.map((id): Stop => {
         const s = g.stops.get(id)!;
         return { id: `${network}:${id}`, name: s.name, network, at: s.at };
@@ -116,7 +124,7 @@ function addGtfs(b: Builder, network: Network, label: string, g: Gtfs, make: (t:
 
 interface OsmMetro {
   ways: { id: number; tunnel: boolean; pts: LonLat[] }[];
-  relations: { ref: string; name: string; ways: number[]; stops: LonLat[] }[];
+  relations: { ref: string; ways: number[]; stops: LonLat[] }[];
 }
 
 /** Traces Metro routes along real track, using the track mapped for that line and direction. */
@@ -175,20 +183,6 @@ function addMetro(b: Builder, g: Gtfs, tracer: MetroTracer): void {
 
 // ---------- STCP ----------
 
-const SMALL = new Set(['a', 'as', 'à', 'às', 'ao', 'da', 'das', 'de', 'do', 'dos', 'e', 'em', 'o', 'os']);
-const KEPT = /^(?:[IVX]+|IPO|ISEP|ISCAP|ISMAI|FEUP|CTT|EDP|EN\d*|STCP|RTP|GNR|PSP|ISLA|ESE|CGD|IC\d+|A\d+)$/;
-
-/** "PR. DA LIBERDADE" as "Pr. da Liberdade". Names already in mixed case are left alone. */
-export function calmName(name: string): string {
-  if (name !== name.toUpperCase()) return name;
-  return name.replace(/[\p{L}\d]+/gu, (word, at: number) => {
-    const low = word.toLowerCase();
-    if (KEPT.test(word)) return word;
-    if (at > 0 && SMALL.has(low) && name[at + word.length] !== '.') return low;
-    return low.charAt(0).toUpperCase() + low.slice(1);
-  });
-}
-
 function addStcp(b: Builder, g: Gtfs, onStreets: (pts: LonLat[]) => Shape): void {
   addGtfs(b, 'stcp', 'STCP', g, (t, stops) => {
     const route = g.routes.get(t.route)!;
@@ -197,7 +191,7 @@ function addStcp(b: Builder, g: Gtfs, onStreets: (pts: LonLat[]) => Shape): void
     const shape = onStreets(pts);
     for (const s of stops) s.name = calmName(s.name);
     return {
-      info: { line: t.route, name: route.name, color: route.color || '#187EC2', network: 'stcp', model: 'bus' },
+      info: { line: t.route, name: route.name, color: route.color || COLORS.stcp, network: 'stcp', model: 'bus' },
       stops,
       placed: { shape, at: placeStops(new Path(shape.pts), stops.map((s) => s.at)) },
     };
@@ -221,10 +215,9 @@ const CP_NAMES: Record<string, [string, Model, string]> = {
   R: ['Regional', 'cp3400', '#4a7d3a'],
   U: ['Urbano', 'cp3400', '#1f9e55'],
 };
-const plain = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
 /** The part of a CP route inside the Coverage Area, or null when it never comes near Porto. */
-export function coverage(path: Path, cuts: { at: LonLat; name: string; unless?: string }[]): [number, number] | null {
+function coverage(path: Path, cuts: { at: LonLat; name: string; unless?: string }[]): [number, number] | null {
   const core = path.project(CAMPANHA);
   const near = cuts.map((c) => ({ ...c, p: path.project(c.at) })).filter((c) => c.p.off < 400);
   const passes = (name: string) => near.some((c) => c.name === name);
@@ -281,7 +274,7 @@ function addCp(b: Builder, g: Gtfs, tunnels: LonLat[][]): void {
 // ---------- metroBus ----------
 
 interface OsmMetrobus {
-  ways: { id: number; name: string; busway: boolean; oneway: boolean; pts: LonLat[] }[];
+  ways: { id: number; busway: boolean; oneway: boolean; pts: LonLat[] }[];
   stops: { name: string; at: LonLat }[];
 }
 
@@ -351,7 +344,7 @@ function addMetrobus(b: Builder, route: MetrobusRoute, holiday: boolean): void {
       b.add(
         `metrobus|${d.key}`,
         { id: `metrobus-${d.key}-${start}`, headsign: d.stops[d.stops.length - 1].name, arr: times, dep: times },
-        () => ({ info: { line: 'metroBus', name: 'metroBus', color: '#c2187a', network: 'metrobus', model: 'metrobus' }, stops: d.stops, placed }),
+        () => ({ info: { line: 'metroBus', name: 'metroBus', color: COLORS.metrobus, network: 'metrobus', model: 'metrobus' }, stops: d.stops, placed }),
       );
     }
   }

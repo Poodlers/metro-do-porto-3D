@@ -1,4 +1,6 @@
 import gtfsRt from 'gtfs-realtime-bindings';
+import { nearPorto } from '../shared/geo.ts';
+import { calmName } from '../shared/names.ts';
 import type { BusReport, Live, TrainReport } from '../shared/types.ts';
 import { politeFetch, type Fetch } from './timetables.ts';
 
@@ -17,7 +19,7 @@ export function readBuses(payload: unknown): BusReport[] {
     const at = e?.location?.value?.coordinates;
     const time = Date.parse(e?.observationDateTime?.value);
     const line = note('route');
-    if (!line || !Array.isArray(at) || !(Math.abs(at[0] + 8.6) < 0.5) || !(Math.abs(at[1] - 41.15) < 0.5) || Number.isNaN(time)) continue;
+    if (!line || !Array.isArray(at) || !nearPorto(at[0], at[1]) || Number.isNaN(time)) continue;
     out.push({
       id: String(e.fleetVehicleId?.value ?? e.id),
       line,
@@ -84,7 +86,7 @@ export function readArrivals(payload: { arrivals: { route_short_name: string; tr
   const DAY = 86_400_000;
   return payload.arrivals.map((a) => {
     const time = Date.parse(a.estimated_arrival_time);
-    return { line: a.route_short_name, headsign: a.trip_headsign, time: time - now > DAY / 2 ? time - DAY : time };
+    return { line: a.route_short_name, headsign: calmName(a.trip_headsign), time: time - now > DAY / 2 ? time - DAY : time };
   });
 }
 

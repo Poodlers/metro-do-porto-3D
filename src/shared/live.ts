@@ -10,13 +10,16 @@ const REACH = 150;
 const JUMP_SECONDS = 240;
 const JUMP_METRES = 900;
 
-/** How far along its route a report puts a bus, or null when it is off the route. */
-export function locate(path: Path, report: BusReport, near?: number): number | null {
+/**
+ * How far along its route a report puts a bus, or null when it is off the route.
+ * Where the route passes twice, `near` is where the bus was last, or with `guess` only where it is due.
+ */
+export function locate(path: Path, report: BusReport, near?: number, guess = false): number | null {
   let best: number | null = null;
   let least = Infinity;
   for (const p of path.passes(report.at, 0, Infinity, OFF_ROUTE)) {
     const wrongWay = report.speed > 1.5 && turn(p.bearing, report.heading) > 100 ? 150 : 0;
-    const jump = near === undefined ? 0 : Math.min(200, Math.abs(p.m - near) / 20);
+    const jump = near === undefined ? 0 : Math.min(guess ? 60 : 200, Math.abs(p.m - near) / (guess ? 50 : 20));
     const cost = p.off + wrongWay + jump;
     if (cost < least) [best, least] = [p.m, cost];
   }
@@ -32,6 +35,8 @@ export class LiveBus {
   private seen = NaN;
   private anchor = { time: NaN, trip: NaN };
   private waitsUntil = -Infinity;
+  /** Once at its last stop: how late it got there, or undefined when that was not seen. */
+  private ended: { late: number | undefined } | null = null;
 
   constructor(
     readonly trip: Trip,
@@ -42,13 +47,18 @@ export class LiveBus {
   /** `time` and `now` are seconds after midnight. Returns false when the bus is not on this route. */
   report(r: BusReport, time: number, now: number): boolean {
     if (time <= this.anchor.time) return true;
-    const m = locate(this.path, r, Number.isNaN(this.clock) ? undefined : this.motion().m);
+    const first = Number.isNaN(this.clock);
+    const m = first ? locate(this.path, r, motionAt(this.trip, this.pattern, time).m, true) : locate(this.path, r, this.motion().m);
     if (m === null) return false;
     const atStart = m <= this.pattern.at[0] + 60;
-    const trip = atStart && r.speed < 1 ? this.trip.dep[0] : timeAt(this.trip, this.pattern, m, r.speed > 1);
+    const atEnd = !atStart && r.speed < 1 && m >= this.pattern.at[this.pattern.at.length - 1] - 60;
+    const due = this.trip.arr[this.trip.arr.length - 1];
+    if (!atEnd) this.ended = null;
+    else this.ended ??= { late: first ? undefined : time - due };
+    const trip = atStart && r.speed < 1 ? this.trip.dep[0] : atEnd ? due : timeAt(this.trip, this.pattern, m, r.speed > 1);
     this.anchor = { time, trip };
     this.waitsUntil = atStart && r.speed < 1 ? this.trip.dep[0] : -Infinity;
-    if (Number.isNaN(this.clock)) {
+    if (first) {
       this.clock = this.target(now);
       this.seen = now;
     }
@@ -88,8 +98,12 @@ export class LiveBus {
     return this.clock;
   }
 
-  /** Seconds this bus is running behind its trip's timetable; negative is early. Waiting to start is not early. */
-  lateness(now: number): number {
+  /**
+   * Seconds this bus is running behind its trip's timetable; negative is early, undefined is unknown.
+   * Waiting to start is not early, and standing at the last stop is not late.
+   */
+  lateness(now: number): number | undefined {
+    if (this.ended) return this.ended.late;
     return this.waitsUntil > now ? 0 : now - this.clock;
   }
 }

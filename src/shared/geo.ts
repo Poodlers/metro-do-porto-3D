@@ -10,6 +10,12 @@ export function distance(a: LonLat, b: LonLat): number {
   return Math.hypot(x, y) * R;
 }
 
+/** Is this a believable place for a bus of Porto? Broken GPS reports often are not. */
+export const nearPorto = (lon: number, lat: number) => Math.abs(lon + 8.6) < 0.5 && Math.abs(lat - 41.15) < 0.5;
+
+/** Is a place, in metres along a shape, inside one of its tunnels? */
+export const inTunnel = (tunnels: [number, number][], m: number) => tunnels.some(([a, b]) => a <= m && m <= b);
+
 /** Degrees clockwise from north. */
 export function bearing(a: LonLat, b: LonLat): number {
   const x = (b[0] - a[0]) * Math.cos(((a[1] + b[1]) / 2) * RAD);

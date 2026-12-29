@@ -1,4 +1,6 @@
 import { LngLat, LngLatBounds, type Map as MapLibre } from 'maplibre-gl';
+import { addDays } from '../shared/dates.ts';
+import { COLORS } from '../shared/names.ts';
 import type { Day, Live, LonLat, Network, Stop } from '../shared/types.ts';
 import { Clock, clockText } from './clock.ts';
 import { Fleet, progress, type Vehicle } from './fleet.ts';
@@ -30,6 +32,8 @@ let fetching = '';
 let live: Live | null = null;
 let vehicles: Vehicle[] = [];
 let selected: string | null = null;
+/** The stop whose arrivals are open. */
+let opened: Stop | null = null;
 let following = false;
 /** When the camera started moving towards the followed vehicle, and how long that takes, in milliseconds. */
 let approach = 0;
@@ -65,6 +69,7 @@ const busStops = (): LonLat[] => (day && on.has('stcp') ? Object.values(day.stop
 
 function clearSelection(): void {
   selected = null;
+  opened = null;
   following = false;
   showRoute(map, null);
 }
@@ -92,8 +97,13 @@ function glide(v: Vehicle): void {
 function select(v: Vehicle): void {
   selected = v.key;
   following = true;
-  showRoute(map, v.network === 'stcp' ? v.path.slice(...v.pattern.visible) : null, v.pattern.color);
+  opened = null;
   glide(v);
+  showVehicle(v);
+}
+
+function showVehicle(v: Vehicle): void {
+  showRoute(map, v.network === 'stcp' ? v.path.slice(...v.pattern.visible) : null, v.pattern.color);
   ui.vehicle(current, day!, () => following);
 }
 
@@ -102,16 +112,39 @@ function openStop(id: string): void {
   if (!stop || !fleet) return;
   clearSelection();
   map.easeTo({ center: stop.at, zoom: Math.max(map.getZoom(), 16.2), duration: 900 });
+  showStop(stop);
+}
+
+function showStop(stop: Stop): void {
+  opened = stop;
+  const { id } = stop;
   const code = id.split(':')[1];
   const colors = new Map(day!.patterns.map((p) => [p.name, p.color]));
   const ask =
     stop.network === 'stcp' && clock.present
       ? async () => {
           const list = await getJson<{ line: string; headsign: string; time: number }[]>(`/api/arrivals?stop=${encodeURIComponent(code)}`);
-          return list.map((a) => ({ line: a.line, color: colors.get(a.line) ?? '#187ec2', headsign: a.headsign, in: (a.time - Date.now()) / 1000, live: true }));
+          return list.map((a) => ({ line: a.line, color: colors.get(a.line) ?? COLORS.stcp, headsign: a.headsign, in: (a.time - Date.now()) / 1000, live: true }));
         }
       : null;
-  ui.stop(stop, () => fleet!.departures(id, clock.now().sec, 10), ask);
+  ui.stop(stop, () => fleet!.departures(id, secondsInto(day!) ?? 0, 10), ask);
+}
+
+/** The time shown, in seconds after midnight of `d`; null when that is another day. Just after midnight, `d` carries on until the next is loaded. */
+function secondsInto(d: Day): number | null {
+  const now = clock.now();
+  if (now.date === d.date) return now.sec;
+  return now.sec < 600 && now.date === addDays(d.date, 1) ? now.sec + 86400 : null;
+}
+
+/** Works out where every Vehicle is. False when the day shown is not loaded. */
+function place(): boolean {
+  const now = day && secondsInto(day);
+  if (!fleet || now === null) return false;
+  running = fleet.update(now, Date.now());
+  vehicles = running.filter((v) => on.has(v.network));
+  layer.vehicles = vehicles;
+  return true;
 }
 
 /** Loads the timetable of a date and, once it is there, switches to it. */
@@ -130,12 +163,19 @@ async function useDate(date: string): Promise<void> {
     findRoofs();
     ui.useDay(next, (s) => on.has(s.network));
     applyLive();
-    home();
+    // At midnight, keep open what was open.
+    place();
+    const v = current();
+    const stop = opened && next.stops[opened.id];
+    if (v) showVehicle(v);
+    else if (stop) showStop(stop);
+    else home();
     loading.hidden = true;
   } catch (e) {
+    if (fetching !== date) return;
     loading.textContent = `The timetables could not be loaded: ${(e as Error).message}. Trying again shortly.`;
     loading.hidden = false;
-    setTimeout(() => (fetching = ''), 5000);
+    setTimeout(() => { if (fetching === date) fetching = ''; }, 5000);
   }
 }
 
@@ -144,7 +184,8 @@ function findRoofs(): void {
 }
 
 function applyLive(): void {
-  fleet?.report(clock.present ? live : null, clock.now().sec, Date.now());
+  const now = day && secondsInto(day);
+  if (now !== null) fleet?.report(clock.present ? live : null, now, Date.now());
 }
 
 async function poll(): Promise<void> {
@@ -170,10 +211,12 @@ function frame(at: number): void {
   const text = clockText(now.sec);
   if (text !== shownTime) $('time').textContent = shownTime = text;
   if (now.date !== day?.date) void useDate(now.date);
-  if (!fleet || now.date !== day?.date) return;
-  running = fleet.update(now.sec, Date.now());
-  vehicles = running.filter((v) => on.has(v.network));
-  layer.vehicles = vehicles;
+  else if (fetching !== day.date) {
+    // Back from a day that was still loading, or could not be.
+    fetching = day.date;
+    loading.hidden = true;
+  }
+  if (!place() || !day) return;
   const v = current();
   if (v && following && !map.isMoving()) map.jumpTo({ center: v.at });
   let caption: [string, string] | null = null;

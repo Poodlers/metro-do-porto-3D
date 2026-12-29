@@ -15,7 +15,7 @@ export interface GtfsTrip {
 }
 
 export interface Gtfs {
-  routes: Map<string, { name: string; long: string; color: string }>;
+  routes: Map<string, { name: string; color: string }>;
   stops: Map<string, { name: string; at: LonLat }>;
   shapes: Map<string, LonLat[]>;
   trips: GtfsTrip[];
@@ -53,8 +53,8 @@ export function parseGtfs(zip: Uint8Array): Gtfs {
     calendar: [],
     exceptions: new Map(),
   };
-  readCsv(text('routes.txt'), ['route_id', 'route_short_name', 'route_long_name', 'route_color'], ([id, name, long, color]) =>
-    g.routes.set(id, { name, long, color: color ? `#${color}` : '' }),
+  readCsv(text('routes.txt'), ['route_id', 'route_short_name', 'route_color'], ([id, name, color]) =>
+    g.routes.set(id, { name, color: color ? `#${color}` : '' }),
   );
   readCsv(text('stops.txt'), ['stop_id', 'stop_name', 'stop_lat', 'stop_lon'], ([id, name, lat, lon]) =>
     g.stops.set(id, { name, at: [+lon, +lat] }),
@@ -121,7 +121,7 @@ export function parseGtfs(zip: Uint8Array): Gtfs {
   return g;
 }
 
-export const compact = (date: string) => date.replaceAll('-', '');
+const compact = (date: string) => date.replaceAll('-', '');
 
 /** Services running on a date (YYYY-MM-DD). */
 export function servicesOn(g: Gtfs, date: string): Set<string> {

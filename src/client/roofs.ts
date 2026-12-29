@@ -1,5 +1,5 @@
 import type { Map as MapLibre } from 'maplibre-gl';
-import type { Path } from '../shared/geo.ts';
+import { inTunnel, type Path } from '../shared/geo.ts';
 import type { Day, LonLat } from '../shared/types.ts';
 
 const CELL = 0.001;
@@ -36,7 +36,7 @@ export class Roofs {
     paths.forEach((path, i) => {
       const { tunnels } = day.shapes[i];
       for (let m = 0; m < path.length; m += STEP) {
-        if (tunnels.some(([a, b]) => a <= m && m <= b)) continue;
+        if (inTunnel(tunnels, m)) continue;
         const p = path.at(m);
         const key = p.map((v) => Math.floor(v / CELL)).join();
         const list = this.grid.get(key);

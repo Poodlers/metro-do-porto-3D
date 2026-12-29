@@ -1,4 +1,4 @@
-import { Path } from '../shared/geo.ts';
+import { inTunnel, Path } from '../shared/geo.ts';
 import { LiveBus, locate } from '../shared/live.ts';
 import { motionAt, timeAt, type Motion } from '../shared/motion.ts';
 import type { BusReport, Day, Live, LonLat, Network, Pattern, Trip } from '../shared/types.ts';
@@ -11,6 +11,8 @@ export interface Vehicle {
   trip: Trip;
   /** Its own place in the timetable, seconds after midnight; subtract from a stop's time for how long it will take. */
   clock: number;
+  /** The moment it was placed for, seconds after midnight. */
+  now: number;
   motion: Motion;
   live: boolean;
   /** Seconds since its last report, when Live. */
@@ -18,11 +20,11 @@ export interface Vehicle {
   /** Seconds late, when known; negative is early. */
   late?: number;
   /** Fleet number, when Live. */
-  unit?: string;
+  fleetNumber?: string;
   at: LonLat;
 }
 
-interface Tracked {
+interface LiveEntry {
   bus: LiveBus;
   /** Is this the very trip it is running, so that its lateness means something? */
   exact: boolean;
@@ -44,14 +46,23 @@ const tripKey = (id: string) => {
   return p.length >= 5 ? [p[0], p[p.length - 2], p[p.length - 1]].join('|') : id;
 };
 
+/** The trip starting closest to a time, if any does within six hours. */
+const nearest = (trips: Trip[] | undefined, time: number): Trip | undefined => {
+  const away = (t: Trip) => Math.abs(t.dep[0] - time);
+  return trips?.filter((t) => away(t) < DAY / 4).sort((a, b) => away(a) - away(b))[0];
+};
+
+/** What a line is called on a badge. */
+export const badgeText = (p: Pattern) => (p.network === 'stcp' ? p.name : p.line);
+
 /** Every Vehicle on the map at a given moment, from the timetable and whatever is Live. */
 export class Fleet {
   readonly paths: Path[];
-  private tracked = new Map<string, Tracked>();
+  private buses = new Map<string, LiveEntry>();
   private delays = new Map<string, { shown: number; wanted: number; time: number }>();
   private byLine = new Map<string, number[]>();
   private byPattern: Trip[][];
-  private byKey = new Map<string, Trip>();
+  private byKey = new Map<string, Trip[]>();
   private byRoute = new Map<string, Trip[]>();
   private active: Trip[] = [];
   private scanned = NaN;
@@ -68,21 +79,21 @@ export class Fleet {
     for (const t of day.trips) {
       this.byPattern[t.pattern].push(t);
       if (day.patterns[t.pattern].network !== 'stcp') continue;
-      this.byKey.set(tripKey(t.id), t);
-      const route = t.id.split('|')[0];
-      const list = this.byRoute.get(route);
-      if (list) list.push(t);
-      else this.byRoute.set(route, [t]);
+      for (const [index, key] of [[this.byKey, tripKey(t.id)], [this.byRoute, t.id.split('|')[0]]] as const) {
+        const list = index.get(key);
+        if (list) list.push(t);
+        else index.set(key, [t]);
+      }
     }
   }
 
   /** Takes in live reports. `now` is seconds after midnight of the day shown; `epoch` the same moment in milliseconds. */
   report(live: Live | null, now: number, epoch: number): void {
     this.stcpLive = !!live?.stcp.ok;
-    if (!live?.stcp.ok) this.tracked.clear();
+    if (!live?.stcp.ok) this.buses.clear();
     for (const r of live?.stcp.reports ?? []) {
       const time = now - (epoch - r.time) / 1000;
-      const known = this.tracked.get(r.id);
+      const known = this.buses.get(r.id);
       if (known && known.report.time === r.time) continue;
       const same = known && known.report.trip === r.trip && known.report.line === r.line && known.report.direction === r.direction && known.report.start === r.start;
       if (same && known.bus.report(r, time, now)) {
@@ -91,8 +102,8 @@ export class Fleet {
         continue;
       }
       const found = this.match(r, time);
-      if (found?.bus.report(r, time, now)) this.tracked.set(r.id, { ...found, report: r, time });
-      else this.tracked.delete(r.id);
+      if (found?.bus.report(r, time, now)) this.buses.set(r.id, { ...found, report: r, time });
+      else this.buses.delete(r.id);
     }
     const heard = new Set<string>();
     if (live?.cp.ok)
@@ -108,10 +119,9 @@ export class Fleet {
 
   /** Finds the timetabled trip a bus is running, or the most similar one. */
   private match(r: BusReport, time: number): { bus: LiveBus; exact: boolean } | null {
-    const named = this.byKey.get(tripKey(r.trip));
-    const exact = this.starting(r, time) ?? named;
-    // The same trip name may belong to another time of day on another kind of day.
-    if (exact && Math.abs(exact.dep[0] - time) < DAY / 4) {
+    // The same trip name may belong to another time of day on another kind of day, so a start time decides if there is one.
+    const exact = r.start === undefined ? nearest(this.byKey.get(tripKey(r.trip)), time) : this.starting(r, time);
+    if (exact) {
       const path = this.paths[this.day.patterns[exact.pattern].shape];
       if (locate(path, r) !== null) return { bus: new LiveBus(exact, this.day.patterns[exact.pattern], path), exact: true };
     }
@@ -143,10 +153,7 @@ export class Fleet {
   private starting(r: BusReport, time: number): Trip | undefined {
     if (r.start === undefined) return undefined;
     const same = (t: Trip) => Math.abs(((((t.dep[0] - r.start!) % DAY) + DAY + 60) % DAY) - 60) < 60;
-    return this.byRoute
-      .get(r.trip.split('|')[0])
-      ?.filter((t) => same(t) && Math.abs(t.dep[0] - time) < DAY / 4)
-      .sort((a, b) => Math.abs(a.dep[0] - time) - Math.abs(b.dep[0] - time))[0];
+    return nearest(this.byRoute.get(r.trip.split('|')[0])?.filter(same), time);
   }
 
   /** Moves everything to `now` and returns every Vehicle inside the Coverage Area. */
@@ -155,17 +162,17 @@ export class Fleet {
     this.last = now;
     const out: Vehicle[] = [];
     let metrobusLive = false;
-    for (const [id, t] of this.tracked) {
+    for (const [id, t] of this.buses) {
       const age = now - t.time;
       if (age > SILENT) {
-        this.tracked.delete(id);
+        this.buses.delete(id);
         continue;
       }
       const { bus } = t;
       bus.advance(now);
       const motion = bus.motion();
       if (bus.pattern.network === 'metrobus') metrobusLive = true;
-      out.push(this.vehicle(`live:${id}`, bus.trip, bus.pattern, bus.path, motion, bus.time, { live: true, age, unit: id, ...(t.exact && { late: bus.lateness(now) }) }));
+      out.push(this.vehicle(`live:${id}`, bus.trip, bus.pattern, bus.path, motion, bus.time, { live: true, age, fleetNumber: id, ...(t.exact && { late: bus.lateness(now) }) }));
     }
     for (const d of this.delays.values()) {
       const step = dt > 0 && dt < 30 ? DELAY_RATE * dt : Infinity;
@@ -190,7 +197,7 @@ export class Fleet {
       if (motion.m < pattern.visible[0] || motion.m > pattern.visible[1]) continue;
       const path = this.paths[pattern.shape];
       out.push(
-        this.vehicle(`${pattern.network}:${trip.id}:${trip.dep[0]}`, trip, pattern, path, motion, clock, {
+        this.vehicle(`${pattern.network}:${trip.id}:${(trip.dep[0] + DAY) % DAY}`, trip, pattern, path, motion, clock, {
           live: !!delay,
           ...(delay && { age: (epoch - delay.time) / 1000, late: delay.shown }),
         }),
@@ -199,13 +206,13 @@ export class Fleet {
     return out;
   }
 
-  private vehicle(key: string, trip: Trip, pattern: Pattern, path: Path, motion: Motion, clock: number, rest: Pick<Vehicle, 'live' | 'age' | 'late' | 'unit'>): Vehicle {
-    return { key, network: pattern.network, pattern, path, trip, clock, motion, at: path.at(motion.m), ...rest };
+  private vehicle(key: string, trip: Trip, pattern: Pattern, path: Path, motion: Motion, clock: number, rest: Pick<Vehicle, 'live' | 'age' | 'late' | 'fleetNumber'>): Vehicle {
+    return { key, network: pattern.network, pattern, path, trip, clock, now: this.last, motion, at: path.at(motion.m), ...rest };
   }
 
   /** Is a place along this shape underground? */
   underground(pattern: Pattern, m: number): boolean {
-    return this.day.shapes[pattern.shape].tunnels.some(([a, b]) => a <= m && m <= b);
+    return inTunnel(this.day.shapes[pattern.shape].tunnels, m);
   }
 
   /** The next departures from a stop, from the timetable and known delays. */

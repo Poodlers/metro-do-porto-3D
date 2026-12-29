@@ -1,5 +1,6 @@
 import { AttributionControl, Map as MapLibre, NavigationControl, type ExpressionSpecification, type FillExtrusionLayerSpecification, type LayerSpecification, type StyleSpecification } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
+import { COLORS } from '../shared/names.ts';
 import type { Day, LonLat, Network } from '../shared/types.ts';
 import type { Path } from '../shared/geo.ts';
 import { stopPoints, stripes, trackBeds } from './lines.ts';
@@ -92,13 +93,13 @@ export function addLayers(map: MapLibre, vehicles: VehicleLayer): void {
   });
   add({
     id: 'construction', type: 'line', source: 'construction',
-    paint: { 'line-color': '#c2187a', 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 2, 17, 5], 'line-dasharray': [1.6, 1.4], 'line-opacity': 0.75 },
+    paint: { 'line-color': COLORS.metrobus, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 2, 17, 5], 'line-dasharray': [1.6, 1.4], 'line-opacity': 0.75 },
   });
   add({
     id: 'stops-bus', type: 'circle', source: 'stops', minzoom: 13, filter: ['==', ['get', 'network'], 'stcp'],
     paint: {
       'circle-radius': ['interpolate', ['linear'], ['zoom'], 13, 1.6, 15, 3.4, 18, 7],
-      'circle-color': '#ffffff', 'circle-stroke-color': '#187ec2',
+      'circle-color': '#ffffff', 'circle-stroke-color': COLORS.stcp,
       'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 13, 0.9, 16, 2],
       'circle-pitch-alignment': 'map',
     },

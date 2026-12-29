@@ -60,10 +60,23 @@ describe('what is on the map', () => {
     const f = new Fleet(day);
     f.report(live([bus({ trip: '200_0_1|355|D6|T8|N9', start: 3000 + 86400 })]), 3400, EPOCH);
     const v = f.update(3400, EPOCH).find((x) => x.live)!;
-    expect(v).toMatchObject({ unit: '3518', trip: { id: '200_0_1|350|D1|T1|N3' } });
+    expect(v).toMatchObject({ fleetNumber: '3518', trip: { id: '200_0_1|350|D1|T1|N3' } });
     // A quarter of the way to B, which is 75 s into the trip, 400 s after it started.
     expect(v.late).toBeGreaterThan(300);
     expect(v.late).toBeLessThan(350);
+  });
+
+  it('does not take a trip name for certain when the start time contradicts it', () => {
+    const f = new Fleet(day);
+    f.report(live([bus({ start: 2100 })]), 1200, EPOCH);
+    expect(f.update(1200, EPOCH).find((v) => v.live)!.late).toBeUndefined();
+  });
+
+  it("finds tonight's trip although last night's has the same name", () => {
+    const again = { ...day.trips[0], arr: times(1000 - 86400), dep: times(1000 - 86400) };
+    const f = new Fleet({ ...day, trips: [...day.trips, again] });
+    f.report(live([bus()]), 1200, EPOCH);
+    expect(f.update(1200, EPOCH).find((v) => v.live)!.trip.dep[0]).toBe(1000);
   });
 
   it('does not claim to know the delay of a bus whose trip it had to guess', () => {

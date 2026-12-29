@@ -1,6 +1,6 @@
 import type { Map as MapLibre } from 'maplibre-gl';
 import { lengthOf } from './consist.ts';
-import type { Vehicle } from './fleet.ts';
+import { badgeText, type Vehicle } from './fleet.ts';
 import { enlarge, MODELS_FROM } from './layer.ts';
 import { pixelsPerMetre } from './map.ts';
 
@@ -60,7 +60,7 @@ export class Overlay {
       else {
         const lift = models ? 13 + 3.6 * enlarge(zoom, v.pattern.model) * pixelsPerMetre(zoom) * Math.sin((map.getPitch() * Math.PI) / 180) : 0;
         const y = p.y - lift;
-        this.badge(p.x, y, v.pattern.name.length > 4 ? v.pattern.line : v.network === 'stcp' ? v.pattern.name : v.pattern.line, color, models);
+        this.badge(p.x, y, badgeText(v.pattern), color, models);
         pts.push([p.x, y]);
         if (models) {
           const half = (lengthOf(v.pattern.model) / 2) * enlarge(zoom, v.pattern.model);

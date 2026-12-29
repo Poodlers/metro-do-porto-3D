@@ -1,5 +1,6 @@
 import type { Feature, FeatureCollection, LineString } from 'geojson';
-import { Path } from '../shared/geo.ts';
+import { inTunnel, Path } from '../shared/geo.ts';
+import { COLORS } from '../shared/names.ts';
 import type { Day, LonLat, Network } from '../shared/types.ts';
 
 type Lines = FeatureCollection<LineString>;
@@ -13,7 +14,7 @@ function stretches(path: Path, tunnels: [number, number][], from: number, to: nu
   for (let i = 1; i < cuts.length; i++) {
     if (cuts[i] - cuts[i - 1] < 1) continue;
     const mid = (cuts[i] + cuts[i - 1]) / 2;
-    out.push({ pts: path.slice(cuts[i - 1], cuts[i]), tunnel: tunnels.some(([a, b]) => a <= mid && mid <= b) });
+    out.push({ pts: path.slice(cuts[i - 1], cuts[i]), tunnel: inTunnel(tunnels, mid) });
   }
   return out;
 }
@@ -66,7 +67,7 @@ export function stripes(day: Day, paths: Path[]): Lines {
     const key = `${p.shape}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    const color = p.network === 'cp' ? '#2c7a55' : p.color;
+    const color = p.network === 'cp' ? COLORS.cp : p.color;
     for (const s of stretches(paths[p.shape], day.shapes[p.shape].tunnels, ...p.visible)) out.push(line(s.pts, { network: p.network, color, slot: 0, tunnel: s.tunnel }));
   }
   return collect(out);
@@ -86,14 +87,14 @@ export function stopPoints(day: Day): FeatureCollection {
       .filter((s) => colors.has(s.id))
       .map((s) => {
         const c = [...colors.get(s.id)!];
-        return { type: 'Feature', geometry: { type: 'Point', coordinates: s.at }, properties: { id: s.id, name: s.name, network: s.network, color: s.network === 'cp' ? '#2c7a55' : c.length === 1 ? c[0] : '#16191d' } };
+        return { type: 'Feature', geometry: { type: 'Point', coordinates: s.at }, properties: { id: s.id, name: s.name, network: s.network, color: s.network === 'cp' ? COLORS.cp : c.length === 1 ? c[0] : '#16191d' } };
       }),
   };
 }
 
 export const NETWORKS: { id: Network; name: string; color: string }[] = [
-  { id: 'metro', name: 'Metro', color: '#ebbc14' },
-  { id: 'stcp', name: 'STCP buses', color: '#187ec2' },
-  { id: 'metrobus', name: 'metroBus', color: '#c2187a' },
-  { id: 'cp', name: 'CP trains', color: '#2c7a55' },
+  { id: 'metro', name: 'Metro', color: COLORS.metro },
+  { id: 'stcp', name: 'STCP buses', color: COLORS.stcp },
+  { id: 'metrobus', name: 'metroBus', color: COLORS.metrobus },
+  { id: 'cp', name: 'CP Trains', color: COLORS.cp },
 ];

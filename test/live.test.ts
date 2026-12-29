@@ -74,6 +74,37 @@ describe('a Live bus', () => {
     expect(bus.motion().m).toBeGreaterThan(20);
   });
 
+  it('does not get later while it stands at the last stop', () => {
+    const bus = new LiveBus(trip, pattern, path);
+    const end = path.length;
+    bus.report(say(end - 200), 1735, 1735);
+    for (let t = 1735; t <= 2400; t++) {
+      if (t % 12 === 0) bus.report(say(t < 1770 ? end - 100 : end - 5, { speed: t < 1770 ? 6 : 0 }), t, t);
+      bus.advance(t);
+    }
+    // Due at 1750, first seen standing there at 1776.
+    expect(bus.lateness(2400)).toBe(26);
+  });
+
+  it('does not guess how late a bus was that was already standing at the last stop', () => {
+    const bus = new LiveBus(trip, pattern, path);
+    bus.report(say(path.length, { speed: 0 }), 2000, 2000);
+    expect(bus.lateness(2000)).toBeUndefined();
+  });
+
+  it('is at the start of a circular line before it leaves, not at the end', () => {
+    const side = Array.from({ length: 11 }, (_, i) => i * 0.001);
+    const ring = new Path([
+      ...side.map((d): LonLat => [-8.65 + d, 41.15]), ...side.map((d): LonLat => [-8.64, 41.15 + d]),
+      ...side.map((d): LonLat => [-8.64 - d, 41.16]), ...side.map((d): LonLat => [-8.65, 41.16 - d]),
+    ]);
+    const stops = [0, ring.length / 2, ring.length];
+    const round = new LiveBus({ ...trip, arr: [1000, 1300, 1600], dep: [1000, 1300, 1600] }, { ...pattern, at: stops }, ring);
+    round.report(say(0, { at: [-8.65, 41.15], speed: 0, heading: 0 }), 880, 880);
+    expect(round.motion().m).toBe(0);
+    expect(round.lateness(880)).toBe(0);
+  });
+
   it('is refused when far from the route', () => {
     const bus = new LiveBus(trip, pattern, path);
     expect(bus.report(say(0, { at: [-8.65, 41.16] }), 5000, 5000)).toBe(false);

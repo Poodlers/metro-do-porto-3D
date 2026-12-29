@@ -1,5 +1,6 @@
 import gtfsRt from 'gtfs-realtime-bindings';
 import mqtt from 'mqtt';
+import { nearPorto } from '../shared/geo.ts';
 import type { BusReport } from '../shared/types.ts';
 
 /** The city's own message broker: open, no login, every bus about every 12 seconds. */
@@ -19,7 +20,7 @@ export function readBusMessage(topic: string, bytes: Uint8Array): BusReport | nu
     const p = v?.position;
     const time = Number(v?.timestamp ?? 0) * 1000;
     const [line, direction, trip, start, id] = [part[7], part[8], part[10], part[12], part[13]].map((x) => decodeURIComponent(x ?? ''));
-    if (!line || !id || !time || !p || !(Math.abs(p.longitude + 8.6) < 0.5) || !(Math.abs(p.latitude - 41.15) < 0.5)) return null;
+    if (!line || !id || !time || !p || !nearPorto(p.longitude, p.latitude)) return null;
     const clock = /^(\d\d?):(\d\d)$/.exec(start);
     return {
       id,
