@@ -11,7 +11,7 @@ import { Timetables, type Key } from '../src/timetables/timetables.ts';
  */
 const [folder, only] = process.argv.slice(2);
 const timetables = new Timetables('data/cache');
-await timetables.refresh();
+await timetables.insist(only ? [] : [15_000, 60_000, 180_000]);
 const today = inPorto(Date.now()).date;
 // Two more than can be picked, so that a day or two without a new build goes unnoticed.
 const dates = only ? [only] : Array.from({ length: DAYS_BACK + DAYS_AHEAD + 3 }, (_, i) => addDays(today, i - DAYS_BACK));

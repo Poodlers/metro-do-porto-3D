@@ -206,6 +206,26 @@ describe('timetables on disk', () => {
     expect(await t.refresh()).toBe(false);
   });
 
+  it('takes the mirror when the first source does not answer', async () => {
+    const good = get(timetable('Mirror'));
+    const t = new Timetables(dir, async (url) => { if (url.includes('raw.githubusercontent')) throw new Error('timeout'); return good(url); }, () => {});
+    await t.refresh();
+    expect(t.load('unir', '2026-12-29')!.stops.get('1')!.name).toBe('Mirror');
+  });
+
+  it('tries again for a timetable it has no copy of, but not for ever', async () => {
+    const good = get(timetable('Late'));
+    let down = 3;
+    const flaky = async (url: string) => { if (/unir/.test(url) && down-- > 0) throw new Error('timeout'); return good(url); };
+    const t = new Timetables(dir, flaky, () => {});
+    await t.insist([1]);
+    expect(t.load('unir', '2026-12-29')!.stops.get('1')!.name).toBe('Late');
+    rmSync(join(dir, 'unir.zip'));
+    down = Infinity;
+    await t.insist([1, 1]);
+    expect(t.load('unir')).toBeUndefined();
+  });
+
   it.each([
     ['the download fails', null],
     ['the new file is broken', strToU8('<html>not a zip</html>')],
