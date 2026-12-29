@@ -8,6 +8,7 @@ import { isBus } from '../shared/types.ts';
 export function signText(v: Pick<Vehicle, 'network' | 'pattern' | 'trip'>): [line: string, destination: string] {
   const { headsign } = v.trip;
   if (v.network === 'metro') return [v.pattern.line.charAt(0), headsign.replace(/^Senhor\b/, 'Sr.')];
+  if (v.network === 'tram') return [v.pattern.line, headsign];
   // UNIR adds the way there and other remarks, which no sign has room for.
   if (isBus(v.network)) return [v.pattern.name, headsign.replace(/\s*\((?:via|pela|pelo|por) [^)]*\)+/g, '').replace(/\s*\|\s*/g, ' ')];
   return ['', headsign];

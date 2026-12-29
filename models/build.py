@@ -19,6 +19,7 @@ COLORS = {
     "white": "#eef0f0", "silver": "#c3c7ca", "grey": "#85898d", "dark": "#4a4e53", "roofbox": "#6a6e73",
     "metroyellow": "#f3b61c", "stcpblue": "#1479b8", "unirblue": "#1f62d0", "unirgreen": "#35b27d", "uniryellow": "#f6b32d", "unirred": "#e4572e", "cpyellow": "#f2a31b", "cpnavy": "#39424f", "cpred": "#b3223a",
     "lime": "#b9d532", "red": "#c9252c", "mbyellow": "#f2e21b", "amber": "#c98a2b",
+    "tramochre": "#b8651f", "tramcream": "#ead9a8", "tramwood": "#7a4a22", "tramroof": "#5d564c", "brass": "#c9a24a",
     "teal": "#4fc9b0", "stcpgreen": "#2fae7a",
     "light_head": "#fff3d0", "light_tail": "#d4161c",
 }
@@ -603,7 +604,69 @@ def intercidades():
     return out
 
 
-BUILDERS = {f.__name__: f for f in (bus, citybus, unirbus, articulated, doubledecker, ecity, zhongtong, mini, metrobus, eurotram, cp3400, alfa, intercidades)}
+def tram():
+    """The two-axle-truck Brill 28 cars of lines 1, 18 and 22: ochre below, cream above, a lantern roof and a trolley pole."""
+    s = Section("body")
+    levels = [
+        (0.62, 1.10, "tramochre"), (0.95, 1.18, "tramochre"), (1.62, 1.20, "tramcream"), (1.72, 1.20, "glass"), (2.56, 1.19, "tramcream"),
+        (2.86, 1.20, "tramroof"), (2.98, 1.02, "tramroof"), (3.06, 0.70, "tramroof"), (3.08, 0.40, "tramroof"),
+    ]
+    # Platforms at both ends, rounded and a little narrower than the saloon.
+    ends = [(3.55, 1.0), (4.15, 0.93), (4.45, 0.80), (4.62, 0.60), (4.70, 0.42)]
+    stations = [(-x, w, None) for x, w in reversed(ends)] + [(x, w, None) for x, w in ends]
+    s.hull(levels, stations)
+    # Saloon windows between cream posts, each with a wooden sash.
+    glazing(s, -3.0, 3.0, 1.205, (1.72, 2.56), 0.75, "tramcream", 0.13)
+    s.both((-3.0, 3.0), (1.17, 1.212), (2.26, 2.31), "tramwood")
+    s.both((-3.05, 3.05), (1.17, 1.222), (1.60, 1.68), "tramwood")
+    s.both((-3.05, 3.05), (1.15, 1.212), (0.92, 0.96), "tramcream")
+    for x in (3.35, -3.35):
+        s.both((x - 0.42, x + 0.42), (1.14, 1.222), (0.66, 2.62), "tramwood")
+        for a, b in ((x - 0.34, x - 0.03), (x + 0.03, x + 0.34)):
+            s.both((a, b), (1.2, 1.232), (1.62, 2.50), "glass")
+        s.both((x - 0.40, x + 0.40), (1.02, 1.36), (0.36, 0.42), "under")  # step
+        for d in (-0.40, 0.36):
+            s.both((x + d, x + d + 0.04), (1.02, 1.36), (0.36, 0.70), "under")
+    for e in (1, -1):
+        def ahead(x, y, z, mat):
+            s.box(tuple(sorted((e * x[0], e * x[1]))), y, z, mat)
+        # Posts between the three front windows.
+        for y in (0.50, -0.50):
+            ahead((4.55, 4.72), (y - 0.05, y + 0.05), (1.62, 2.60), "tramcream")
+        for y in (1.08, -1.08):
+            ahead((4.16, 4.24), (y - 0.05, y + 0.05), (1.62, 2.60), "tramcream")
+        ahead((4.55, 4.80), (-0.16, 0.16), (1.12, 1.44), "brass")
+        ahead((4.78, 4.83), (-0.12, 0.12), (1.16, 1.40), "light_head" if e > 0 else "steel")
+        for y in (0.62, -0.62):
+            ahead((4.50, 4.64), (y - 0.05, y + 0.05), (1.06, 1.16), "light_tail")
+        ahead((4.60, 4.74), (-0.62, 0.62), (2.60, 2.84), "black")  # board; the map writes the text
+        ahead((4.40, 4.84), (-0.55, 0.55), (0.52, 0.66), "steel")  # bumper
+        ahead((4.05, 4.62), (-0.95, 0.95), (0.20, 0.32), "under")  # lifeguard
+        for y in (0.85, -0.85):
+            ahead((4.05, 4.12), (y - 0.03, y + 0.03), (0.30, 0.66), "under")
+    # Lantern roof with its small windows, and an overhanging hood at each end.
+    s.box((-3.5, 3.5), (-0.56, 0.56), (3.04, 3.30), "tramcream")
+    s.both((-3.3, 3.3), (0.55, 0.57), (3.11, 3.24), "glass")
+    s.box((-3.75, 3.75), (-0.66, 0.66), (3.30, 3.38), "tramroof", 0.06)
+    for k in range(9):
+        x = -3.3 + 6.6 * k / 8
+        s.both((x - 0.05, x + 0.05), (0.55, 0.578), (3.08, 3.28), "tramcream")
+    # Truck.
+    s.box((-1.9, 1.9), (-0.62, 0.62), (0.42, 0.66), "under")
+    s.both((-1.85, 1.85), (0.80, 0.90), (0.34, 0.52), "under")
+    for x in (-1.15, 1.15):
+        s.wheel(x, 0.78, 0.40, 0.11, "dark", 14)
+        s.both((x - 0.18, x + 0.18), (0.88, 0.98), (0.28, 0.58), "dark")
+    # Trolley pole, trailing up and back to the wire.
+    s.box((-0.25, 0.25), (-0.22, 0.22), (3.38, 3.52), "dark")
+    a, b, t = (0.1, 3.5), (-4.2, 5.5), 0.035
+    around = [(-t, 0), (0, -t), (t, 0), (0, t)]
+    for (y0, z0), (y1, z1) in zip(around, around[1:] + around[:1]):
+        s.face([(a[0], y0, a[1] + z0), (b[0], y0, b[1] + z0), (b[0], y1, b[1] + z1), (a[0], y1, a[1] + z1)], "dark")
+    return [s.finish()]
+
+
+BUILDERS = {f.__name__: f for f in (bus, citybus, unirbus, articulated, doubledecker, ecity, zhongtong, mini, metrobus, tram, eurotram, cp3400, alfa, intercidades)}
 
 
 def preview(objects, folder, name):

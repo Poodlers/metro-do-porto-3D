@@ -23,6 +23,9 @@ export interface Actions {
   /** Follows a Vehicle picked from a stop. */
   ride(vehicle: Vehicle): void;
   toggle(network: Network): void;
+  /** Is the trams' bell to be heard? */
+  bell(): boolean;
+  ring(on: boolean): void;
   /** Picks a line, or lets it go. */
   pick(network: Filtered, id: string): void;
   clearFilters(): void;
@@ -97,7 +100,7 @@ export class Ui {
 
   useDay(day: Day, shown: (s: Stop) => boolean): void {
     this.day = day;
-    const order: Record<Network, number> = { metro: 0, cp: 1, metrobus: 2, stcp: 3, unir: 4 };
+    const order: Record<Network, number> = { metro: 0, cp: 1, metrobus: 2, tram: 3, stcp: 4, unir: 5 };
     const list = Object.values(day.stops).map((s) => ({ s, key: plain(s.name), code: plain(s.id.split(':')[1]) }));
     this.results = (query) => {
       const q = plain(query.trim());
@@ -367,7 +370,7 @@ export class Ui {
     this.search.value = '';
     const color = first.pattern.color;
     const title = t.to(first.trip.headsign || day.stops[first.pattern.stops[first.pattern.stops.length - 1]].name);
-    const stations = !isBus(first.network) && first.network !== 'metrobus';
+    const stations = !isBus(first.network) && first.network !== 'metrobus' && first.network !== 'tram';
     const bar = () => h('i');
     const [bar1, bar2] = [bar(), bar()];
     const [status, next, from1, to1, from2, to2] = Array.from({ length: 6 }, () => h('span'));
@@ -377,6 +380,12 @@ export class Ui {
     const more = h('button', { class: 'more', onclick: () => { all = true; this.ticked = 0; } });
     const target = h('button', { class: 'icon', 'aria-label': t.follow, onclick: () => this.act.follow(!following()) }, icon('target'));
     const main = h('button', { class: 'main', onclick: () => this.act.follow(!following()) });
+    const bell = h('button', { class: 'bell', onclick: () => { this.act.ring(!this.act.bell()); label(); } }, icon('bell'));
+    const label = () => {
+      const on = this.act.bell();
+      for (const [k, v] of [['aria-pressed', String(on)], ['aria-label', t.bell], ['title', on ? t.bellOff : t.bellOn]]) bell.setAttribute(k, v);
+    };
+    label();
     const stopRide = h('button', { class: 'stop', onclick: () => this.act.follow(false) }, t.stop);
     let all = false;
     let drawn = '';
@@ -424,7 +433,7 @@ export class Ui {
       more.textContent = t.more(rest, stations, p.ahead[p.ahead.length - 1]?.name);
       note.textContent = v.live
         ? t.heard(t.source(v.network), Math.max(0, Math.round(v.age ?? 0)))
-        : t.notHeard;
+        : v.network === 'tram' ? t.tramHours : t.notHeard;
     };
     this.show(
       update,
@@ -436,7 +445,7 @@ export class Ui {
       h('p', { class: 'status' }, h('i', { class: 'dot' }), status, pill1),
       h('div', { class: 'track' }, bar1),
       h('div', { class: 'ends' }, from1, to1),
-      h('div', { class: 'actions' }, main, h('button', { onclick: () => this.act.wholeLine() }, t.fullLine)),
+      h('div', { class: 'actions' }, main, h('button', { onclick: () => this.act.wholeLine() }, t.fullLine), first.network === 'tram' && bell),
       h('h3', {}, t.upcoming(stations)),
       list,
       more,

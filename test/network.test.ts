@@ -2,6 +2,7 @@ import { zipSync, strToU8 } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { parseGtfs } from '../src/timetables/gtfs.ts';
 import { isHoliday, MetroTracer, metrobusDepartures, NetworkBuilder } from '../src/timetables/network.ts';
+import { tramService } from '../src/timetables/trams.ts';
 import { addDays } from '../src/shared/dates.ts';
 import { distance, Path, turn, bearing } from '../src/shared/geo.ts';
 import type { Day, LonLat } from '../src/shared/types.ts';
@@ -95,7 +96,7 @@ describe('choosing the trips of a day', () => {
 
   it('still shows the rest when a timetable is missing', () => {
     const day = builder.build('2026-12-29', {});
-    expect(day.patterns.map((p) => p.network)).toEqual(['metrobus', 'metrobus']);
+    expect(day.patterns.map((p) => p.network)).toEqual(['metrobus', 'metrobus', ...Array(6).fill('tram')]);
     expect(day.notices).toHaveLength(4);
   });
 });
@@ -124,6 +125,41 @@ describe('Metro routes on real track', () => {
     const gap = back.map((p) => out.project(p).off).sort((a, b) => a - b)[back.length >> 1];
     expect(gap).toBeGreaterThan(1.5);
     expect(gap).toBeLessThan(15);
+  });
+});
+
+describe('historic trams', () => {
+  const day = new NetworkBuilder().build('2026-12-29', {});
+  const runs = day.patterns.map((p, i) => ({ ...p, i })).filter((p) => p.network === 'tram');
+  const names = (i: number) => day.patterns[i].stops.map((s) => day.stops[s].name);
+  const trips = (i: number) => day.trips.filter((t) => t.pattern === i);
+  const to = (line: string, headsign: string) => runs.find((p) => p.line === line && trips(p.i)[0].headsign === headsign)!;
+
+  it('run on lines 1, 18 and 22, both ways', () => {
+    expect(runs.map((p) => p.line).sort()).toEqual(['1', '1', '18', '18', '22', '22']);
+    expect(names(to('1', 'Passeio Alegre').i)).toHaveLength(13);
+    expect([names(to('22', 'Batalha').i)[0], names(to('22', 'Batalha').i).at(-1)]).toEqual(['Carmo', 'Batalha-Guindais']);
+    expect(names(to('22', 'Carmo').i).at(-1)).toBe('Carmo');
+  });
+
+  it('keep to their track without doubling back between stops', () => {
+    for (const p of runs) {
+      p.at.slice(1).forEach((m, i) => expect(m).toBeGreaterThan(p.at[i]));
+      const path = new Path(day.shapes[p.shape].pts);
+      p.stops.forEach((s) => expect(path.project(day.stops[s].at).off).toBeLessThan(35));
+      expect(path.length).toBeLessThan(p.line === '1' ? 5600 : p.line === '18' ? 6800 : 2000);
+    }
+  });
+
+  it('stop at one place each way where the platforms face each other', () => {
+    expect(to('1', 'Infante').stops[0]).toBe(to('1', 'Passeio Alegre').stops.at(-1));
+  });
+
+  it('follow the published hours, ending earlier in winter', () => {
+    const { starts } = tramService('1', 'Infante', '2026-12-29');
+    expect([starts[0], starts.at(-1)]).toEqual([9.5 * 3600, 19 * 3600 + 600]);
+    expect(tramService('1', 'Infante', '2026-07-01').starts.at(-1)).toBe(20 * 3600 + 600);
+    expect(tramService('22', 'Batalha', '2026-12-29').starts).toHaveLength(21);
   });
 });
 

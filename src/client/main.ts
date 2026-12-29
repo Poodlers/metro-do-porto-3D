@@ -1,7 +1,8 @@
 import { LngLat, LngLatBounds, type Map as MapLibre } from 'maplibre-gl';
 import { addDays, DAYS_AHEAD, DAYS_BACK, inPorto } from '../shared/dates.ts';
 import { COLORS } from '../shared/names.ts';
-import { isBus, type Day, type Live, type LonLat, type Network, type Pattern, type Stop } from '../shared/types.ts';
+import { inStreet, isBus, type Day, type Live, type LonLat, type Network, type Pattern, type Stop } from '../shared/types.ts';
+import { Bell, HEARD_FROM } from './bell.ts';
 import { Clock, clockText } from './clock.ts';
 import { LineFilter } from './filter.ts';
 import { LiveFeeds, quickFetch, readArrivals } from './live.ts';
@@ -22,6 +23,7 @@ const clock = new Clock();
 const off = words(recall('off'));
 const on = new Set<Network>(NETWORKS.map((n) => n.id).filter((n) => !off.includes(n)));
 const filter = new LineFilter();
+const bell = new Bell();
 /** Stops the routes on the map call at. */
 let served = new Set<string>();
 
@@ -87,6 +89,10 @@ const ui = new Ui({
     if (origin) openStop(origin);
     else home();
   },
+  bell: () => !bell.muted,
+  ring(yes) {
+    bell.muted = !yes;
+  },
   carrier: (a) => carrier(a, running),
   ride(v) {
     const from = opened?.id ?? null;
@@ -98,7 +104,7 @@ const ui = new Ui({
     else on.add(n);
     remember('off', NETWORKS.map((x) => x.id).filter((x) => !on.has(x)));
     showNetworks(map, on);
-    layer.stops = busStops();
+    layer.stops = streetStops();
   },
   pick(n, id) {
     filter.toggle(n, id);
@@ -122,10 +128,10 @@ function room() {
 function drawRoutes(): void {
   if (!day || !fleet) return;
   served = showRoutes(map, day, fleet.paths, (p) => filter.route(p));
-  layer.stops = busStops();
+  layer.stops = streetStops();
 }
 
-const busStops = () => Object.values(day?.stops ?? {}).filter((s) => isBus(s.network) && on.has(s.network) && served.has(s.id));
+const streetStops = () => Object.values(day?.stops ?? {}).filter((s) => inStreet(s.network) && on.has(s.network) && served.has(s.id));
 
 function clearSelection(): void {
   selected = null;
@@ -161,6 +167,7 @@ function select(v: Vehicle): void {
   origin = null;
   following = true;
   opened = null;
+  if (v.network === 'tram') bell.wake();
   showVehicle(v);
   // Last, as showing it may fold the menu and move the map.
   glide(v);
@@ -291,6 +298,7 @@ function frame(at: number): void {
   if (at - placed >= pause() && place()) {
     placed = at;
     const v = current();
+    bell.tick(at, v?.network === 'tram' && following && map.getZoom() >= HEARD_FROM ? v.key : null);
     // A bus followed to the end of its trip sets off on another.
     if (v && v.pattern !== shown && !ui.searching) showVehicle(v);
     if (v && following && !map.isMoving()) map.jumpTo({ center: v.at });
@@ -324,7 +332,7 @@ function drawOverlay(): void {
   // Buses get a popup with more in it instead.
   if (v && !isBus(v.network)) {
     const p = progress(v, day);
-    caption = p.atStop ? [day.stops[v.pattern.stops[v.motion.stop]].name, ` · ${v.network === 'metrobus' ? t.atStop : t.atStation}`] : [p.to, ` · ${metresText(p.left)}`];
+    caption = p.atStop ? [day.stops[v.pattern.stops[v.motion.stop]].name, ` · ${v.network === 'metrobus' || v.network === 'tram' ? t.atStop : t.atStation}`] : [p.to, ` · ${metresText(p.left)}`];
   }
   overlay.draw(vehicles, selected, caption);
   ui.bubble(v && isBus(v.network) ? v : null, day, overlay.anchor);
@@ -399,14 +407,14 @@ async function start(): Promise<void> {
     const v = overlay.pick(e.point.x, e.point.y);
     if (v) return select(v);
     const { x, y } = e.point;
-    const stop = map.queryRenderedFeatures([[x - 7, y - 7], [x + 7, y + 7]], { layers: ['stops-rail', 'names-rail', 'stops-bus', 'names-bus', 'stops-unir', 'names-unir'] })[0];
+    const stop = map.queryRenderedFeatures([[x - 7, y - 7], [x + 7, y + 7]], { layers: ['stops-rail', 'names-rail', 'stops-bus', 'names-bus', 'stops-unir', 'names-unir', 'stops-tram', 'names-tram'] })[0];
     if (stop) openStop(String(stop.properties.id));
   });
   addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && selected) home();
   });
   map.on('mousemove', (e) => (map.getCanvas().style.cursor = overlay.pick(e.point.x, e.point.y) ? 'pointer' : ''));
-  for (const id of ['stops-rail', 'stops-bus', 'stops-unir']) map.on('mouseenter', id, () => (map.getCanvas().style.cursor = 'pointer'));
+  for (const id of ['stops-rail', 'stops-bus', 'stops-unir', 'stops-tram']) map.on('mouseenter', id, () => (map.getCanvas().style.cursor = 'pointer'));
 
   const picker = $<HTMLInputElement>('picker');
   const limit = () => {

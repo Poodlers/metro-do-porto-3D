@@ -1,6 +1,6 @@
 import type { Network } from './types.ts';
 
-export const COLORS: Record<Network, string> = { metro: '#ebbc14', stcp: '#187ec2', unir: '#de5b35', metrobus: '#c2187a', cp: '#2c7a55' };
+export const COLORS: Record<Network, string> = { metro: '#ebbc14', stcp: '#187ec2', unir: '#de5b35', metrobus: '#c2187a', tram: '#9a5b17', cp: '#2c7a55' };
 
 /** Lower case without accents, for comparing names. */
 export const plain = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();

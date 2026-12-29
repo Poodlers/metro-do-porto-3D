@@ -8,7 +8,7 @@ const lateness = (late: number) => {
 };
 
 const en = {
-  networks: { metro: 'Metro', stcp: 'STCP buses', unir: 'UNIR buses', metrobus: 'metroBus', cp: 'CP Trains' } as Record<Network, string>,
+  networks: { metro: 'Metro', stcp: 'STCP buses', unir: 'UNIR buses', metrobus: 'metroBus', tram: 'Historic trams', cp: 'CP Trains' } as Record<Network, string>,
   search: 'Stop or station',
   followIt: (line: string, to: string, wait: string) => `Follow ${line} to ${to}, due: ${wait}`,
   before: 'On another trip first',
@@ -70,6 +70,10 @@ const en = {
   source: (n: Network): string => (n === 'cp' ? 'the CP live feed' : n === 'unir' ? 'UNIR' : 'STCP'),
   heard: (source: string, age: number) => `Live from ${source}, last heard ${age} s ago. Between reports the position is estimated.`,
   notHeard: 'Scheduled: this position comes from the timetable, not from the vehicle.',
+  tramHours: 'Approximate: STCP publishes neither live positions nor a timetable file for the trams, so this follows their usual hours and frequency.',
+  bell: 'Tram bell',
+  bellOn: 'Turn the bell on',
+  bellOff: 'Turn the bell off',
   unirBus: 'UNIR bus',
   typeUnknown: 'Type unknown',
   type: (name: string) => name,
@@ -86,7 +90,7 @@ const en = {
 };
 
 const pt: typeof en = {
-  networks: { metro: 'Metro', stcp: 'Autocarros STCP', unir: 'Autocarros UNIR', metrobus: 'metroBus', cp: 'Comboios CP' },
+  networks: { metro: 'Metro', stcp: 'Autocarros STCP', unir: 'Autocarros UNIR', metrobus: 'metroBus', tram: 'Elétricos', cp: 'Comboios CP' },
   search: 'Paragem ou estação',
   followIt: (line, to, wait) => `Seguir ${line} para ${to}, chegada: ${wait}`,
   before: 'Ainda noutra viagem',
@@ -148,6 +152,10 @@ const pt: typeof en = {
   source: (n) => (n === 'cp' ? 'dados da CP' : n === 'unir' ? 'dados da UNIR' : 'dados da STCP'),
   heard: (source, age) => `Em direto, com ${source} de há ${age} s. Entre atualizações, a posição é estimada.`,
   notHeard: 'Pelo horário: esta posição vem do horário, não do veículo.',
+  tramHours: 'Aproximado: a STCP não publica posições em direto nem um ficheiro de horários dos elétricos, por isso seguem-se as horas e a frequência habituais.',
+  bell: 'Sino do elétrico',
+  bellOn: 'Ligar o sino',
+  bellOff: 'Desligar o sino',
   unirBus: 'Autocarro UNIR',
   typeUnknown: 'Modelo desconhecido',
   type: (name) => name.replace('articulated', 'articulado').replace('double-decker', 'de dois pisos').replace('electric', 'elétrico'),

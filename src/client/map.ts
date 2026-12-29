@@ -17,8 +17,8 @@ export const pixelRatio = () => Math.min(devicePixelRatio, 2);
 const STYLE = 'https://tiles.openfreemap.org/styles/positron';
 const EMPTY = { type: 'FeatureCollection' as const, features: [] };
 
-/** Is this a stop of ordinary buses? */
-const BUS: ExpressionSpecification = ['in', ['get', 'network'], ['literal', ['stcp', 'unir']]];
+/** Is this a stop in the street, of buses or historic trams? */
+const STREET: ExpressionSpecification = ['in', ['get', 'network'], ['literal', ['stcp', 'unir', 'tram']]];
 
 /** Pixels per metre at Porto's latitude. */
 export const pixelsPerMetre = (zoom: number) => 2 ** zoom / (78271.517 * Math.cos((41.16 * Math.PI) / 180));
@@ -104,7 +104,7 @@ export function addLayers(map: MapLibre, vehicles: VehicleLayer): void {
     id: 'beds', type: 'line', source: 'beds', minzoom: 14,
     layout: { 'line-join': 'round', 'line-sort-key': ['case', ['get', 'tunnel'], 0, 1] },
     paint: {
-      'line-color': ['case', ['==', ['get', 'network'], 'metrobus'], '#8f6a78', tunnel('#d2d0cc', '#4b5059')],
+      'line-color': ['case', ['==', ['get', 'network'], 'metrobus'], '#8f6a78', ['==', ['get', 'network'], 'tram'], '#c9c4ba', tunnel('#d2d0cc', '#4b5059')],
       'line-width': metres(3.5, 2.5),
       'line-opacity': ['interpolate', ['linear'], ['zoom'], 14, 0, 14.8, 1],
     },
@@ -123,25 +123,25 @@ export function addLayers(map: MapLibre, vehicles: VehicleLayer): void {
   // Two rails, drawn as the edges of a gauge-wide line.
   add({
     id: 'rails', type: 'line', source: 'beds', minzoom: 17, filter: ['!=', ['get', 'network'], 'metrobus'],
-    paint: { 'line-color': tunnel('#bdbbb6', '#a9adb3'), 'line-gap-width': metres(1.435), 'line-width': metres(0.13, 0.7), 'line-opacity': ['interpolate', ['linear'], ['zoom'], 17, 0, 18, 1] },
+    paint: { 'line-color': ['case', ['==', ['get', 'network'], 'tram'], '#6b6f75', tunnel('#bdbbb6', '#a9adb3')], 'line-gap-width': metres(1.435), 'line-width': metres(0.13, 0.7), 'line-opacity': ['interpolate', ['linear'], ['zoom'], 17, 0, 18, 1] },
   });
   add({
     id: 'construction', type: 'line', source: 'construction',
     paint: { 'line-color': COLORS.metrobus, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 2, 17, 5], 'line-dasharray': [1.6, 1.4], 'line-opacity': 0.75 },
   });
   // UNIR has six thousand stops in reach of the city, so they wait until there is room.
-  for (const [id, network, minzoom] of [['stops-unir', 'unir', 14.6], ['stops-bus', 'stcp', 13]] as const)
+  for (const [id, network, minzoom] of [['stops-unir', 'unir', 14.6], ['stops-bus', 'stcp', 13], ['stops-tram', 'tram', 13]] as const)
     add({
       id, type: 'circle', source: 'stops', minzoom, filter: ['==', ['get', 'network'], network],
       paint: {
         'circle-radius': ['interpolate', ['linear'], ['zoom'], 13, 1.6, 15, 3.4, 18, 7],
-        'circle-color': '#ffffff', 'circle-stroke-color': COLORS[network],
+        'circle-color': network === 'tram' ? '#f0e2b8' : '#ffffff', 'circle-stroke-color': COLORS[network],
         'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 13, 0.9, 16, 2],
         'circle-pitch-alignment': 'map',
       },
     });
   add({
-    id: 'stops-rail', type: 'circle', source: 'stops', filter: ['!', BUS],
+    id: 'stops-rail', type: 'circle', source: 'stops', filter: ['!', STREET],
     paint: {
       'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 2.2, 13, 4.2, 17, 8],
       'circle-color': '#ffffff', 'circle-stroke-color': ['get', 'color'],
@@ -162,14 +162,14 @@ export function addLayers(map: MapLibre, vehicles: VehicleLayer): void {
   });
   add({ id: 'buildings-apart', type: 'fill-extrusion', source: 'apart', minzoom: 13.5, filter: ['!', ['get', 'roof']], paint: solid(['get', 'height']) });
   const font = ['Noto Sans Bold'];
-  for (const [id, network, minzoom, ink] of [['names-unir', 'unir', 16.8, '#a03c1c'], ['names-bus', 'stcp', 16.4, '#14598a']] as const)
+  for (const [id, network, minzoom, ink] of [['names-unir', 'unir', 16.8, '#a03c1c'], ['names-bus', 'stcp', 16.4, '#14598a'], ['names-tram', 'tram', 15.2, '#6f3f0c']] as const)
     map.addLayer({
       id, type: 'symbol', source: 'stops', minzoom, filter: ['==', ['get', 'network'], network],
       layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Regular'], 'text-size': 11, 'text-anchor': 'left', 'text-offset': [0.9, 0] },
       paint: { 'text-color': ink, 'text-halo-color': '#ffffff', 'text-halo-width': 1.4 },
     });
   map.addLayer({
-    id: 'names-rail', type: 'symbol', source: 'stops', minzoom: 11.6, filter: ['!', BUS],
+    id: 'names-rail', type: 'symbol', source: 'stops', minzoom: 11.6, filter: ['!', STREET],
     layout: { 'text-field': ['get', 'name'], 'text-font': font, 'text-size': ['interpolate', ['linear'], ['zoom'], 12, 11, 16, 14], 'text-anchor': 'left', 'text-offset': [0.8, 0] },
     paint: { 'text-color': '#16191d', 'text-halo-color': '#ffffff', 'text-halo-width': 1.6 },
   });
@@ -222,7 +222,7 @@ export function showNetworks(map: MapLibre, on: Set<Network>): void {
   map.setFilter('beds', among);
   map.setFilter('rails', ['all', among, ['!=', ['get', 'network'], 'metrobus']]);
   for (const s of STRIPES) map.setFilter(s.id, ['all', among, inPlace(s)]);
-  for (const [id, network] of [['bus', 'stcp'], ['unir', 'unir']]) for (const kind of ['stops', 'names']) map.setFilter(`${kind}-${id}`, ['all', among, ['==', ['get', 'network'], network]]);
-  for (const id of ['stops-rail', 'names-rail']) map.setFilter(id, ['all', among, ['!', BUS]]);
+  for (const [id, network] of [['bus', 'stcp'], ['unir', 'unir'], ['tram', 'tram']]) for (const kind of ['stops', 'names']) map.setFilter(`${kind}-${id}`, ['all', among, ['==', ['get', 'network'], network]]);
+  for (const id of ['stops-rail', 'names-rail']) map.setFilter(id, ['all', among, ['!', STREET]]);
   map.setLayoutProperty('construction', 'visibility', on.has('metrobus') ? 'visible' : 'none');
 }

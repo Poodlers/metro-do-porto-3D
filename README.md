@@ -2,7 +2,7 @@
 
 # Transportes do Porto 3D
 
-Porto's public transport, moving through a 3D map of the city: Metro, STCP and UNIR buses, metroBus and CP trains. STCP and UNIR buses are placed by their live positions, and the rest by the timetable, with the delays CP trains report. Pick any vehicle and ride along.
+Porto's public transport, moving through a 3D map of the city: Metro, STCP and UNIR buses, metroBus, the historic trams and CP trains. STCP and UNIR buses are placed by their live positions, and the rest by the timetable, with the delays CP trains report. Pick any vehicle and ride along.
 
 **[Open the map](https://transportes-do-porto.vercel.app)**, in Portuguese or English. It is not official.
 
@@ -31,6 +31,12 @@ The camera stays with the vehicle, with the stations ahead and the minutes to ea
   <img src="media/metro.jpg" width="49%" alt="Following a Metro train">
   <img src="media/train.jpg" width="49%" alt="A CP train at São Bento station">
 </p>
+
+### Hop on the elétrico
+
+Lines 1, 18 and 22, with a model of the old Brill trams. Follow one up close and its bell rings now and then; a button turns it off.
+
+![Following tram 1 along the river](media/tram.jpg)
 
 ### See what is coming to a stop
 
@@ -72,6 +78,7 @@ The site runs on Vercel, with no server of its own:
 | CP | Timetable, corrected by the delay reported for the train's next stop, from a volunteer's feed; a delay holds for 15 minutes when the feed leaves a train out, and a second such feed is the backup |
 | Metro | Timetable. The city's broker lists Metro vehicles too, but they carry no time and do not move |
 | metroBus | Published frequency, or live if a bus reports from its lanes |
+| Historic trams | Approximate: their usual hours and frequency. STCP publishes neither live positions nor a timetable file for them |
 
 A live bus reports about every 12 seconds, some 30 seconds after the fact. In between, its position is estimated.
 
@@ -82,6 +89,7 @@ A live bus reports about every 12 seconds, some 30 seconds after the fact. In be
 | `npm test` | Runs the tests |
 | `npm run typecheck` | Checks types |
 | `npx tsx scripts/fetch-osm.ts` | Refreshes tracks and stations from OpenStreetMap |
+| `npx tsx scripts/fetch-trams.ts` | Refreshes the historic trams' tracks and stops from OpenStreetMap |
 | `npx tsx scripts/fetch-roads.ts` | Refreshes the streets around STCP routes; run it when STCP changes its routes |
 | `blender --background --factory-startup --python models/build.py` | Rebuilds the vehicle models |
 
@@ -91,4 +99,6 @@ A live bus reports about every 12 seconds, some 30 seconds after the fact. In be
 - STCP and Metro do Porto timetables, and live buses: Porto's open data.
 - UNIR live positions and timetable: Transportes Metropolitanos do Porto, through the [TML GO Hub](https://go.tmlmobilidade.pt) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)); timetable file built by bquelhas/gtfs-pt.
 - CP timetable: cp-gtfs-enhanced by joaodcp, from CP's published data. Delays: the GTFS-RT exporters at rt.gtfs.baguette.pirnet.si, with joaodcp's cp-gtfsrt as backup.
+- Tram hours and frequencies: [transportes-online.info](https://www.transportes-online.info/2026/07/), [ECO](https://eco.sapo.pt/2026/07/27/eletrico-22-volta-a-circular-entre-o-carmo-e-a-batalha-no-porto-a-partir-de-sabado/), [Porto Secreto](https://portosecreto.co/eletrico-18-historica-linha-reposta), [busmaps](https://busmaps.com/en/portugal/public_transit-line-1-326394867-1350453217) and [Portoalities](https://portoalities.com/en/how-to-travel-by-tram-in-porto/). They disagree in places.
+- Tram bell: cut from ["tram journey from Batalha to Carmo"](https://freesound.org/people/digitopia/sounds/76977/) by digitopia on Freesound, under [Sampling Plus 1.0](https://creativecommons.org/licenses/sampling+/1.0/), with the rumble filtered out.
 - The vehicle models are our own, built in Blender from photographs and published dimensions.

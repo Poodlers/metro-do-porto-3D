@@ -115,6 +115,8 @@ export const LOOKS = {
   amber: { grid: [144, 24], capitals: true, cuts: [DOUBLE, TIGHT, TALL], apart: 10, colors: ['#ff9a2e', '#26251f', '#171a18'], dot: 0.42, glow: 0.2 },
   /** CP 3400: dull olive capitals on grey, hardly lit at all in daylight. */
   olive: { grid: [144, 24], capitals: true, cuts: [{ ...TALL, gap: 2 }, TALL], apart: 8, colors: ['#c3c07c', '#58616b', '#4c555f'], dot: 0.48, glow: 0 },
+  /** Historic trams: white letters painted on a black board, so the dots run together. */
+  board: { grid: [144, 24], capitals: true, cuts: [DOUBLE, TIGHT, TALL], apart: 12, colors: ['#f4f0e4', '#141414', '#141414'], dot: 0.72, glow: 0 },
 } satisfies Record<string, Look>;
 export type LookName = keyof typeof LOOKS;
 

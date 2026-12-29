@@ -1,9 +1,11 @@
-export type Network = 'metro' | 'stcp' | 'unir' | 'metrobus' | 'cp';
+export type Network = 'metro' | 'stcp' | 'unir' | 'metrobus' | 'tram' | 'cp';
 /** Buses on ordinary streets, with numbered lines. */
 export const isBus = (n: Network) => n === 'stcp' || n === 'unir';
+/** Runs among the traffic, between buildings: buses and the historic trams. */
+export const inStreet = (n: Network) => isBus(n) || n === 'tram';
 /** `bus` is the most common type, and stands for a bus whose type is not known. */
 export type BusModel = 'bus' | 'citybus' | 'articulated' | 'doubledecker' | 'ecity' | 'zhongtong' | 'mini';
-export type Model = BusModel | 'eurotram' | 'unirbus' | 'metrobus' | 'cp3400' | 'alfa' | 'intercidades';
+export type Model = BusModel | 'eurotram' | 'unirbus' | 'metrobus' | 'tram' | 'cp3400' | 'alfa' | 'intercidades';
 export type LonLat = [number, number];
 
 export interface Stop {

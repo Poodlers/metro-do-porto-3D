@@ -43,7 +43,7 @@ export function stripes(day: Day, paths: Path[], shown: Shown): Lines {
   const out = [...metro];
   const seen = new Set<string>();
   for (const p of day.patterns) {
-    if ((p.network !== 'cp' && p.network !== 'metrobus') || !shown(p)) continue;
+    if ((p.network !== 'cp' && p.network !== 'metrobus' && p.network !== 'tram') || !shown(p)) continue;
     const key = `${p.shape}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -145,5 +145,6 @@ export const NETWORKS: { id: Network; color: string }[] = [
   { id: 'stcp', color: COLORS.stcp },
   { id: 'unir', color: COLORS.unir },
   { id: 'metrobus', color: COLORS.metrobus },
+  { id: 'tram', color: COLORS.tram },
   { id: 'cp', color: COLORS.cp },
 ];

@@ -33,6 +33,7 @@ export const CONSISTS: Record<Model, Section[]> = {
   mini: couple([['body', 8.5]]),
   unirbus: couple([['body', 12]]),
   metrobus: couple([['front', 10.1], ['rear', 7.4]], 0.5),
+  tram: couple([['body', 9.7]]),
   eurotram: couple([['cab', 3.8], ['long', 7.2], ['short', 2.4], ['long', 7.2], ['short', 2.4], ['long', 7.2], ['cab', 3.8, true]], 0.15),
   cp3400: couple([['cab', 16.6], ['mid', 16.3], ['mid', 16.3], ['cab', 16.6, true]]),
   alfa: couple([['cab', 27.3], ['mid', 25.6], ['mid', 25.6], ['mid', 25.6], ['mid', 25.6], ['cab', 27.3, true]]),
@@ -100,6 +101,8 @@ export const SIGNS: Partial<Record<Model, Record<string, Sign[]>>> = {
       { look: 'cream', face: 'right', x: 1.9, y: 1.292, z: 2.32, width: 1.2 },
     ],
   },
+  // The painted board over the front window.
+  tram: { body: [{ look: 'board', face: 'front', low: [4.752, 2.617], high: [4.752, 2.823], width: 1.22 }] },
   eurotram: {
     cab: [{ look: 'lime', face: 'front', low: [1.341, 2.425], high: [1.149, 2.675], width: 1.5 }],
     long: [

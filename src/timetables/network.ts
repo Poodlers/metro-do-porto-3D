@@ -5,6 +5,7 @@ import { calmName, COLORS, plain } from '../shared/names.ts';
 import type { Day, LonLat, Model, Network, Pattern, Shape, Stop, Trip } from '../shared/types.ts';
 import { areaOf, calendarOf, servicesOn, usableDate, type Gtfs, type GtfsTrip } from './gtfs.ts';
 import { Streets } from './streets.ts';
+import { tramRuns, tramService, type TramRun } from './trams.ts';
 import { lighten, Track, tunnelsAlong, type Way } from './track.ts';
 
 const DAY = 86400;
@@ -86,7 +87,7 @@ function lay(made: Made | null): Laid | null {
 }
 
 /** Metres per second no trip can average between two stops. */
-const TOO_FAST: Record<Network, number> = { stcp: 18, unir: 28, metrobus: 18, metro: 45, cp: 45 };
+const TOO_FAST: Record<Network, number> = { stcp: 18, unir: 28, metrobus: 18, tram: 14, metro: 45, cp: 45 };
 
 /** Some timetables give neighbouring stops the same time. Leaves earlier where that would mean an impossible speed. */
 function ease(arr: number[], dep: number[], at: number[], tooFast: number): void {
@@ -397,6 +398,23 @@ function addMetrobus(b: Builder, route: MetrobusRoute, holiday: boolean): void {
   }
 }
 
+// ---------- historic trams ----------
+
+function addTrams(b: Builder, runs: TramRun[]): void {
+  for (const { line, to, stops, placed } of runs) {
+    const total = placed.at[placed.at.length - 1];
+    const { starts, ride } = tramService(line, to, b.day.date);
+    for (const start of starts) {
+      const times = placed.at.map((m) => Math.round(start + (ride * m) / total));
+      b.add(
+        `tram|${line}|${to}`,
+        { id: `tram-${line}-${plain(to).replace(/ /g, '-')}-${start}`, headsign: to, arr: times, dep: times },
+        () => ({ info: { line, name: line, color: COLORS.tram, network: 'tram', model: 'tram' }, stops, placed }),
+      );
+    }
+  }
+}
+
 // ---------- everything ----------
 
 export interface Sources {
@@ -408,6 +426,7 @@ export interface Sources {
 
 export class NetworkBuilder {
   private metrobus = new MetrobusRoute();
+  private trams = tramRuns(load('trams.json'));
   private tunnels: LonLat[][] = load('cp-tunnels.json');
   private streets: Streets | null = null;
   private laid: LaidRoutes = new WeakMap();
@@ -420,6 +439,7 @@ export class NetworkBuilder {
     const add = (g: Gtfs | undefined, timetable: string, put: (g: Gtfs) => void) => (g ? put(g) : b.day.notices.push({ kind: 'missing', timetable }));
     add(sources.metro, 'Metro', (g) => addMetro(b, g, new MetroTracer()));
     addMetrobus(b, this.metrobus, isHoliday(date));
+    addTrams(b, this.trams);
     add(sources.cp, 'CP', (g) => addCp(b, g, this.tunnels));
     add(sources.stcp, 'STCP', (g) => addStcp(b, g, (pts) => this.onStreets(pts)));
     add(sources.unir, 'UNIR', (g) => addUnir(b, g));
