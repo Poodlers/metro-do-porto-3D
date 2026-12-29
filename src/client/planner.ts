@@ -379,7 +379,6 @@ export class TripPlanner {
   private card(j: Journey): HTMLElement {
     const open = j.id === this.chosen;
     const rides = j.legs.filter((l) => l.kind === 'ride');
-    const time = (m: number) => t.plan.minutes(Math.max(1, Math.round(m / 60)));
     const strip = j.legs.filter((l) => l.kind !== 'wait').flatMap((l, i) => [
       i > 0 && icon('go'),
       l.kind === 'walk' ? h('span', { class: 'onfoot' }, icon('walk'), String(Math.max(1, Math.round((l.end - l.start) / 60)))) : this.badge(l),
