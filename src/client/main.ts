@@ -90,9 +90,10 @@ const ui = new Ui({
     else home();
   },
   sound: () => !horn.muted,
-  setSound(yes) {
+  setSound: (yes) => horn.mute(!yes),
+  ring() {
     const v = current();
-    if (v) horn.mute(!yes, v.model);
+    if (v) horn.ring(v);
   },
   carrier: (a) => carrier(a, running),
   ride(v) {

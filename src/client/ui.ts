@@ -27,6 +27,8 @@ export interface Actions {
   /** Are bells and horns to be heard? */
   sound(): boolean;
   setSound(on: boolean): void;
+  /** Sounds the bell or horn of the selected Vehicle. */
+  ring(): void;
   /** Picks a line, or lets it go. */
   pick(network: Filtered, id: string): void;
   clearFilters(): void;
@@ -180,6 +182,13 @@ export class Ui {
       );
       return { n, row, status, chips };
     });
+    const sounds: HTMLElement = h(
+      'button',
+      { class: 'sounds', role: 'switch', 'aria-checked': this.act.sound(), onclick: () => { this.act.setSound(!this.act.sound()); sounds.setAttribute('aria-checked', String(this.act.sound())); } },
+      icon('bell'),
+      h('span', { class: 'grow' }, h('b', {}, t.sounds), h('small', {}, t.soundsNote)),
+      h('span', { class: 'switch' }),
+    );
     const chip = (n: Filtered, c: Choice) =>
       h('button', { '--c': c.color, '--on': inkOn(c.color), 'data-id': c.id, 'aria-pressed': filter.has(n, c.id), onclick: () => { this.act.pick(n, c.id); draw(); } }, n === 'stcp' && c.id === 'M' ? t.night : c.id);
     const draw = () => {
@@ -212,6 +221,7 @@ export class Ui {
       this.tabs(),
       h('div', { class: 'filters' }, h('h3', {}, t.shown), clear),
       h('ul', { class: 'rows' }, ...rows.map((r) => h('li', {}, r.row, r.chips))),
+      h('ul', { class: 'rows settings' }, h('li', {}, sounds)),
       ...notices.map((n) => h('p', { class: 'notice' }, t.notice(n))),
       h('p', { class: 'note' }, t.unofficial),
       h('p', { class: 'note' }, t.hint),
@@ -381,12 +391,9 @@ export class Ui {
     const more = h('button', { class: 'more', onclick: () => { all = true; this.ticked = 0; } });
     const target = h('button', { class: 'icon', 'aria-label': t.follow, onclick: () => this.act.follow(!following()) }, icon('target'));
     const main = h('button', { class: 'main', onclick: () => this.act.follow(!following()) });
-    const sound = h('button', { class: 'sound', onclick: () => { this.act.setSound(!this.act.sound()); label(); } }, icon('bell'));
-    const label = () => {
-      const on = this.act.sound();
-      for (const [k, v] of [['aria-pressed', String(on)], ['aria-label', t.sound], ['title', on ? t.soundOff : t.soundOn]]) sound.setAttribute(k, v);
-    };
-    label();
+    const ring = first.network === 'cp' ? t.horn : t.bell;
+    const heard = this.act.sound();
+    const sound = h('button', { class: 'sound', 'aria-label': ring, title: heard ? ring : t.muted, disabled: !heard, onclick: () => this.act.ring() }, icon('bell'));
     const stopRide = h('button', { class: 'stop', onclick: () => this.act.follow(false) }, t.stop);
     let all = false;
     let drawn = '';

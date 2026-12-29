@@ -40,25 +40,41 @@ export class Rings {
     this.rang = now;
     return true;
   }
+
+  /** It was rung by hand, so the next one is a full wait away. */
+  byHand(now: number, key: string): void {
+    this.last = key;
+    this.rang = now;
+  }
 }
 
 /** The bells and horns, sounded now and then while following a Vehicle up close. */
 export class Horn {
   private rings = new Rings();
   private context: AudioContext | null = null;
-  private sounds = new Map<string, AudioBuffer | null>();
+  private sounds = new Map<string, AudioBuffer>();
+  private loading = new Map<string, Promise<void>>();
   private quiet = recall('quiet') === true;
+  /** The time of the last tick. */
+  private now = 0;
 
   get muted(): boolean {
     return this.quiet;
   }
 
-  /** Switched for a model, which answers when it may be heard again. */
-  mute(yes: boolean, model: Model): void {
+  /** Silences every bell and horn, or lets them be heard again. */
+  mute(yes: boolean): void {
     this.quiet = yes;
     remember('quiet', yes);
-    if (yes) return;
-    void this.wake(model)?.then(() => this.play(model));
+    if (yes) void this.context?.suspend();
+  }
+
+  /** Sounds at once. */
+  ring(v: { key: string; model: Model }): void {
+    const ready = this.wake(v.model);
+    if (!ready) return;
+    this.rings.byHand(this.now, v.key);
+    void ready.then(() => this.play(v.model));
   }
 
   /** Browsers only let sound start from a press or a key, so this is called on one. Fetches the model's sound the first time. */
@@ -67,30 +83,34 @@ export class Horn {
     if (this.quiet || !file) return null;
     try {
       this.context ??= new AudioContext();
-      void this.context.resume();
-      return this.load(this.context, file);
+      return Promise.all([this.context.resume(), this.load(this.context, file)]).then(() => {});
     } catch (e) {
       console.warn('No sound', e);
       return null;
     }
   }
 
-  private async load(context: AudioContext, file: string): Promise<void> {
-    if (this.sounds.has(file)) return;
-    this.sounds.set(file, null);
+  private load(context: AudioContext, file: string): Promise<void> {
+    let loading = this.loading.get(file);
+    if (!loading) this.loading.set(file, (loading = this.fetch(context, file)));
+    return loading;
+  }
+
+  private async fetch(context: AudioContext, file: string): Promise<void> {
     try {
       const res = await fetch(`/sounds/${file}.mp3`);
       if (!res.ok) throw new Error(`the server answered ${res.status}`);
       this.sounds.set(file, await context.decodeAudioData(await res.arrayBuffer()));
     } catch (e) {
       // Tried again with the next press.
-      this.sounds.delete(file);
+      this.loading.delete(file);
       console.warn(`No ${file} sound`, e);
     }
   }
 
   /** Called all the time with the Vehicle being followed up close, or null. */
   tick(now: number, v: { key: string; model: Model } | null): void {
+    this.now = now;
     if (this.rings.due(now, v && !this.quiet && SOUNDS[v.model] ? v.key : null)) this.play(v!.model);
   }
 
