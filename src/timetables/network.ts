@@ -326,7 +326,7 @@ function addCp(b: Builder, g: Gtfs, tunnels: LonLat[][], { rails, platforms }: S
   if (cuts.length < CUTS.length) b.day.notices.push({ kind: 'cut-off' });
   const calls = (t: GtfsTrip) => {
     const ends = [t.stops[0], t.stops[t.stops.length - 1]].map((s) => s.split('_')[1]).join('>');
-    return t.stops.map((s) => ({ station: s.replace(/^(\d+_\d+)_.*$/, '$1'), platform: platformOf(platforms, t.id.split('_')[0], ends, s) }));
+    return t.stops.map((s, i) => ({ station: s.replace(/^(\d+_\d+)_.*$/, '$1'), platform: platformOf(platforms, t.id.split('_')[0], ends, s, t.arr[i]) }));
   };
   addGtfs(b, 'cp', 'CP', g, (t, all) => {
     // Platforms such as 94_2006_4 belong to one station.

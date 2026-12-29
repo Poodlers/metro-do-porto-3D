@@ -8,15 +8,21 @@ export interface OsmRails {
   stations: Record<string, Record<string, LonLat>>;
 }
 
-/** For each station, the platform every train usually has, and that of most trains between the same two ends. */
-export type Platforms = Record<string, { trains: Record<string, string>; routes: Record<string, string> }>;
+/** A time of arrival, in seconds after midnight, and the platform CP last gave a train at that time. */
+export type Listing = [arrival: number, platform: string];
+/** For each station, the platforms of every train, newest first, and that of most trains between the same two ends. */
+export type Platforms = Record<string, { trains: Record<string, Listing[]>; routes: Record<string, string> }>;
 
-/** The platform of a train at a station: the one in the timetable, or else its usual one. */
-export function platformOf(platforms: Platforms, train: string, ends: string, stop: string): string | undefined {
+/** Seconds a train's time may differ for its platform to hold. When a new timetable moves it further, it meets other trains. */
+export const SAME_TIME = 180;
+
+/** The platform of a train at a station: the one in the timetable, or else the last it had, best at this time of day. */
+export function platformOf(platforms: Platforms, train: string, ends: string, stop: string, arrival: number): string | undefined {
   const [, station, given] = /^(\d+_\d+)_(\d+)$/.exec(stop) ?? [];
   if (given && given !== '0') return given;
-  const usual = platforms[station];
-  return usual?.trains[train] ?? usual?.routes[ends];
+  const known = platforms[station];
+  const own = known?.trains[train];
+  return (own?.find(([time]) => Math.abs(time - arrival) <= SAME_TIME) ?? own?.[0])?.[1] ?? known?.routes[ends];
 }
 
 interface Edge {

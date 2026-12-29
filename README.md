@@ -91,7 +91,7 @@ A live bus reports about every 10 seconds, some 15 seconds after the fact. Where
 | `npx tsx scripts/fetch-osm.ts` | Refreshes tracks and stations from OpenStreetMap |
 | `npx tsx scripts/fetch-trams.ts` | Refreshes the historic trams' tracks and stops from OpenStreetMap |
 | `npx tsx scripts/fetch-rails.ts` | Refreshes the railway tracks and platforms from OpenStreetMap |
-| `npx tsx scripts/fetch-platforms.ts` | Works out each train's usual platform from two months of CP timetables |
+| `npx tsx scripts/fetch-platforms.ts` | Looks up the platforms CP last gave each train, in two months of timetables |
 | `npx tsx scripts/fetch-roads.ts` | Refreshes the streets around STCP routes; run it when STCP changes its routes |
 | `blender --background --factory-startup --python models/build.py` | Rebuilds the vehicle models |
 
