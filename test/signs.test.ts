@@ -9,6 +9,8 @@ const sign = (network: Network, line: string, name: string, headsign: string) =>
 it('shows the line and the final stop', () => {
   expect(sign('metro', 'D', 'Line D', 'Hospital São João')).toEqual(['D', 'Hospital São João']);
   expect(sign('metro', 'Bx', 'Line B expresso', 'Póvoa de Varzim')).toEqual(['B', 'Póvoa de Varzim']);
+  expect(sign('metro', 'A', 'Line A', 'Senhor de Matosinhos')).toEqual(['A', 'Sr. de Matosinhos']);
+  expect(sign('unir', '[KJTOU]ln:5001:0', '5001', 'Circular | Sete Bicas (Metro) (via Angeiras) (pela Marginal)')).toEqual(['5001', 'Circular Sete Bicas (Metro)']);
   expect(sign('stcp', '404', '404', 'Hosp. S. João')).toEqual(['404', 'Hosp. S. João']);
   expect(sign('cp', 'U', 'Urbano', 'Braga')).toEqual(['', 'Braga']);
 });

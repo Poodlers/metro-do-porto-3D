@@ -12,6 +12,7 @@ interface Handling {
 
 const HANDLING: Record<Network, Handling> = {
   stcp: { accel: 1.1, brake: 1.3, slowest: 5, dwell: 12 },
+  unir: { accel: 1.1, brake: 1.3, slowest: 5, dwell: 12 },
   metrobus: { accel: 1.0, brake: 1.2, slowest: 7, dwell: 18 },
   metro: { accel: 0.8, brake: 0.95, slowest: 7, dwell: 20 },
   cp: { accel: 0.5, brake: 0.6, slowest: 9, dwell: 30 },

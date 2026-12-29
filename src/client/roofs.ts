@@ -32,18 +32,34 @@ export class Roofs {
   /** Map features with at least one roof in them. */
   readonly ids = new Set<number>();
 
-  constructor(day: Day, paths: Path[]) {
-    paths.forEach((path, i) => {
-      const { tunnels } = day.shapes[i];
-      for (let m = 0; m < path.length; m += STEP) {
-        if (inTunnel(tunnels, m)) continue;
-        const p = path.at(m);
-        const key = p.map((v) => Math.floor(v / CELL)).join();
-        const list = this.grid.get(key);
-        if (list) list.push(p);
-        else this.grid.set(key, [p]);
+  constructor(
+    private day: Day,
+    private paths: Path[],
+  ) {}
+
+  /** Notes where every route runs, a few routes at a time so that the map keeps moving. */
+  async prepare(): Promise<void> {
+    // Hundreds of routes share the main streets: one point every few metres is enough.
+    const known = new Set<number>();
+    for (const [i, path] of this.paths.entries()) {
+      if (i % 8 === 7) await new Promise((done) => setTimeout(done));
+      const { tunnels } = this.day.shapes[i];
+      let next = 0;
+      for (let k = 1; k < path.pts.length; k++) {
+        const [a, b, from, to] = [path.pts[k - 1], path.pts[k], path.cum[k - 1], path.cum[k]];
+        for (; next < to; next += STEP) {
+          const f = (next - from) / (to - from);
+          const p: LonLat = [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+          const spot = Math.round((p[0] + 10) / 4e-5) * 1e6 + Math.round((p[1] - 40) / 3e-5);
+          if (known.has(spot) || (tunnels.length && inTunnel(tunnels, next))) continue;
+          known.add(spot);
+          const key = p.map((v) => Math.floor(v / CELL)).join();
+          const list = this.grid.get(key);
+          if (list) list.push(p);
+          else this.grid.set(key, [p]);
+        }
       }
-    });
+    }
   }
 
   private crossed(rings: Ring[]): boolean {

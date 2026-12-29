@@ -96,7 +96,7 @@ describe('choosing the trips of a day', () => {
   it('still shows the rest when a timetable is missing', () => {
     const day = builder.build('2026-12-29', {});
     expect(day.patterns.map((p) => p.network)).toEqual(['metrobus', 'metrobus']);
-    expect(day.notices).toHaveLength(3);
+    expect(day.notices).toHaveLength(4);
   });
 });
 
@@ -144,4 +144,21 @@ describe('metroBus', () => {
     expect(isHoliday('2027-03-25')).toBe(false);
     expect(addDays('2026-12-31', 1)).toBe('2027-01-01');
   });
+});
+
+it("fills a gap in one UNIR company's calendar from an earlier week, and leaves the boats out", () => {
+  const areas = ['ut1', 'ut4', 'ut6'];
+  const g = parseGtfs(zip({
+    routes: file(['route_id,route_short_name,route_color', ...areas.map((a) => `${a}r,${a},ff0000`)]),
+    stops: file(['stop_id,stop_name,stop_lat,stop_lon', 'prg:mat:1,One,41.15,-8.60', 'prg:mat:2,Two,41.16,-8.60']),
+    shapes: file(['shape_id,shape_pt_lat,shape_pt_lon,shape_pt_sequence', 's,41.15,-8.6,1', 's,41.16,-8.6,2']),
+    calendar: file(['service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date', ...areas.map((a) => `${a}:U,1,1,1,1,1,0,0,20261201,20270131`)]),
+    calendar_dates: file(['service_id,date,exception_type', 'ut4:U,20261229,2', 'ut4:U,20261222,2']),
+    trips: file(['route_id,service_id,trip_id,trip_headsign,shape_id', ...areas.map((a) => `${a}r,${a}:U,${a}t,Two,s`)]),
+    stop_times: file(['trip_id,arrival_time,departure_time,stop_id,stop_sequence', ...areas.flatMap((a) => [`${a}t,08:00:00,08:00:00,prg:mat:1,1`, `${a}t,08:05:00,08:05:00,prg:mat:2,2`])]),
+  }));
+  const day = new NetworkBuilder().build('2026-12-29', { unir: g });
+  expect(day.trips.filter((t) => day.patterns[t.pattern].network === 'unir').map((t) => t.id)).toEqual(['ut1t', 'ut4t']);
+  expect(day.stops['unir:mat-1'].name).toBe('One');
+  expect(day.notices.filter((n) => n.includes('does not cover'))).toEqual(['The UNIR (Gaia and Espinho) timetable does not cover 2026-12-29, so 2026-12-15 is used instead.']);
 });

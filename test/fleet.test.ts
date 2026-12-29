@@ -25,7 +25,19 @@ const bus = (over: Partial<BusReport> = {}): BusReport => ({
   id: '3518', line: '200', direction: '0', trip: '200_0_1|355|D6|T1|N1', at: [-8.645, 41.15], speed: 6, heading: 90, time: EPOCH, ...over,
 });
 const live = (reports: BusReport[], delays: Live['cp']['reports'] = []): Live => ({
-  stcp: { ok: reports.length > 0, reports }, cp: { ok: delays.length > 0, reports: delays },
+  stcp: { ok: reports.length > 0, reports }, unir: { ok: false, reports: [] }, cp: { ok: delays.length > 0, reports: delays },
+});
+const unirDay: Day = {
+  ...day,
+  patterns: [0, 1].flatMap((dir) => ['[AAA]ln:5001:0', '[BBB]ln:8027:0'].map((l) => ({ ...pattern(dir, 'unir', l), name: l.slice(8, 12) }))),
+  trips: [
+    trip('[ED1][AAA]U:5001:0:1:0016', 0, 1000), trip('[ED1][BBB]U:8027:0:1:0016', 1, 1000),
+    trip('[ED1][AAA]U:5001:0:2:0016', 2, 1000), trip('[ED1][BBB]U:8027:0:2:0016', 3, 1000),
+  ],
+};
+const unir = (over: Partial<BusReport> = {}): Live => ({
+  ...live([]),
+  unir: { ok: true, reports: [{ id: '[AAA]3126', line: '[AAA]ln:5001:0', direction: '1', trip: '[ED2][AAA]U:5001:0:2:0016', at: [-8.635, 41.15], speed: 6, time: EPOCH, ...over }] },
 });
 const keys = (f: Fleet, now: number) => f.update(now, EPOCH).map((v) => `${v.network}${v.live ? '*' : ''}`).sort();
 
@@ -122,6 +134,46 @@ describe('what is on the map', () => {
       m = next;
     }
     expect(train(1420).late).toBe(120);
+  });
+});
+
+describe('UNIR', () => {
+  it('matches a bus to its trip although the timetable is of another edition', () => {
+    const f = new Fleet(unirDay);
+    f.report(unir(), 1200, EPOCH);
+    const v = f.update(1200, EPOCH).find((x) => x.live)!;
+    expect(v).toMatchObject({ fleetNumber: '3126', trip: { id: '[ED1][AAA]U:5001:0:2:0016' } });
+    expect(v.late).toBeDefined();
+  });
+
+  it('does not believe a bus to be an hour early or late', () => {
+    const f = new Fleet(unirDay);
+    f.report(unir(), 1200 + 3600, EPOCH);
+    expect(f.update(1200 + 3600, EPOCH).find((v) => v.live)!.late).toBeUndefined();
+  });
+
+  it('keeps the timetable for companies that say nothing', () => {
+    const f = new Fleet(unirDay);
+    f.report(unir(), 1200, EPOCH);
+    expect(f.update(1200, EPOCH).map((v) => `${v.pattern.name}${v.live ? '*' : ''}`).sort()).toEqual(['5001*', '8027', '8027']);
+  });
+
+  it('guesses the trip by direction when it is not in the timetable', () => {
+    const f = new Fleet(unirDay);
+    f.report(unir({ trip: '[ED1][AAA]X:5001:0:2:0017' }), 1200, EPOCH);
+    const v = f.update(1200, EPOCH).find((x) => x.live)!;
+    expect(v.trip.id).toBe('[ED1][AAA]U:5001:0:2:0016');
+    expect(v.late).toBeUndefined();
+  });
+
+  it("puts a Live bus's lateness into the arrivals at a stop", () => {
+    const f = new Fleet(unirDay);
+    // Three quarters of the way to B, where the timetable has it at 1225.
+    f.report(unir({ at: [-8.615, 41.15] }), 1400, EPOCH);
+    const list = f.departures('b', 1400, 9);
+    expect(list.filter((d) => d.live)).toHaveLength(1);
+    expect(list.find((d) => d.live)).toMatchObject({ line: '5001' });
+    expect(list.find((d) => d.live)!.in).toBeGreaterThan(30);
   });
 });
 

@@ -17,7 +17,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 COLORS = {
     "glass": "#15181c", "black": "#1d1f22", "tyre": "#141414", "under": "#2b2d30", "steel": "#8d9196",
     "white": "#eef0f0", "silver": "#c3c7ca", "grey": "#85898d", "dark": "#4a4e53", "roofbox": "#6a6e73",
-    "metroyellow": "#f3b61c", "stcpblue": "#1479b8", "cpyellow": "#f2a31b", "cpnavy": "#39424f", "cpred": "#b3223a",
+    "metroyellow": "#f3b61c", "stcpblue": "#1479b8", "unirblue": "#1f62d0", "unirgreen": "#35b27d", "uniryellow": "#f6b32d", "unirred": "#e4572e", "cpyellow": "#f2a31b", "cpnavy": "#39424f", "cpred": "#b3223a",
     "lime": "#b9d532", "red": "#c9252c", "mbyellow": "#f2e21b", "amber": "#c98a2b",
     "teal": "#4fc9b0", "stcpgreen": "#2fae7a",
     "light_head": "#fff3d0", "light_tail": "#d4161c",
@@ -190,22 +190,30 @@ STCP_LEVELS = [
 ]
 
 
-def citybus(gas=False):
+def citybus(gas=False, levels=STCP_LEVELS, skirt="white", trim=True):
     s = Section("body")
     lean = rake(0.9, 3.0, 0.34)
     tail = rake(0.9, 3.0, -0.10)
     s.hull(
-        STCP_LEVELS,
+        levels,
         [(-6.0, 0.955, tail), (-5.86, 0.99, tail), (-5.6, 1, None), (0, 1, None), (5.45, 1, None), (5.78, 0.985, lean), (5.93, 0.94, lean), (6.0, 0.88, lean)],
-        front=lambda j: {0: "grey", 1: "white", 2: "glass", 3: "stcpblue"}.get(j),
-        back=lambda j: {0: "grey", 1: "white", 2: "glass"}.get(j),
+        front=lambda j: {0: "grey", 1: skirt, 2: "glass", 3: levels[3][2]}.get(j),
+        back=lambda j: {0: "grey", 1: skirt, 2: "glass"}.get(j),
     )
     glazing(s, -5.5, 5.3, 1.268, (1.22, 2.46), 1.45)
     for x, w in ((4.85, 1.2), (0.55, 1.3), (-3.25, 1.3)):
         door(s, x, 1.272, (0.36, 2.44), w, sides=(-1,))
     for x in (3.35, -2.35):
         axle(s, x)
-    s.both((-5.4, 5.2), (1.2, 1.281), (0.56, 0.62), "amber")
+    if trim:
+        s.both((-5.4, 5.2), (1.2, 1.281), (0.56, 0.62), "amber")
+    else:
+        # Lines wandering over the middle of the bus, like a route map.
+        for x, z, mat in (
+            ((-1.9, 0.0), (2.50, 2.57), "uniryellow"), ((-2.6, -0.7), (2.36, 2.43), "unirred"), ((-4.6, -2.9), (2.60, 2.67), "unirgreen"),
+            ((-1.36, -1.28), (0.62, 2.40), "unirred"), ((-1.66, -1.58), (1.30, 2.55), "unirgreen"), ((-1.66, -1.0), (1.30, 1.37), "unirgreen"),
+        ):
+            s.both(x, (1.2, 1.283), z, mat)
     s.box((5.5, 5.75), (-0.92, 0.92), (2.38, 2.86), "black")  # sign housing; the map writes the text
     face_lights(s, 6.0)
     s.box((5.95, 6.03), (-0.55, 0.55), (0.60, 0.78), "grey")
@@ -216,6 +224,17 @@ def citybus(gas=False):
         s.box((-1.2, 1.2), (-0.8, 0.8), (3.0, 3.16), "roofbox", 0.08)  # air conditioning
     mirrors(s, 6.0)
     return [s.finish()]
+
+
+UNIR_LEVELS = [
+    (0.30, 1.20, "dark"), (0.42, 1.265, "unirblue"), (1.16, 1.275, "glass"), (2.46, 1.262, "black"),
+    (2.78, 1.235, "white"), (2.95, 1.10, "white"), (3.02, 0.80, "white"),
+]
+
+
+def unirbus():
+    """Blue below, black around the windows, white on top, with a few lines in the network's colours."""
+    return citybus(levels=UNIR_LEVELS, skirt="unirblue", trim=False)
 
 
 def bus():
@@ -584,7 +603,7 @@ def intercidades():
     return out
 
 
-BUILDERS = {f.__name__: f for f in (bus, citybus, articulated, doubledecker, ecity, zhongtong, mini, metrobus, eurotram, cp3400, alfa, intercidades)}
+BUILDERS = {f.__name__: f for f in (bus, citybus, unirbus, articulated, doubledecker, ecity, zhongtong, mini, metrobus, eurotram, cp3400, alfa, intercidades)}
 
 
 def preview(objects, folder, name):

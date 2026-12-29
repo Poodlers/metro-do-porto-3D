@@ -1,5 +1,5 @@
 import { plain } from '../shared/names.ts';
-import type { Day, Network, Stop } from '../shared/types.ts';
+import { isBus, type Day, type Network, type Stop } from '../shared/types.ts';
 import { busType } from '../shared/buses.ts';
 import { clockText } from './clock.ts';
 import { h, icon } from './dom.ts';
@@ -67,7 +67,7 @@ export class Ui {
 
   useDay(day: Day, shown: (s: Stop) => boolean): void {
     this.day = day;
-    const order: Record<Network, number> = { metro: 0, cp: 1, metrobus: 2, stcp: 3 };
+    const order: Record<Network, number> = { metro: 0, cp: 1, metrobus: 2, stcp: 3, unir: 4 };
     const list = Object.values(day.stops).map((s) => ({ s, key: plain(s.name), code: plain(s.id.split(':')[1]) }));
     this.results = (query) => {
       const q = plain(query.trim());
@@ -213,7 +213,7 @@ export class Ui {
       h('header', { '--on': inkOn(color) }, h('b', {}, line), h('span', {}, to)),
       h('p', {}, next),
       h('p', { class: `late ${mood}` }, late),
-      ...(v.fleetNumber ? [h('p', { class: 'type' }, `${busType(v.fleetNumber)?.name ?? 'Type unknown'} · no. ${v.fleetNumber}`)] : []),
+      ...(v.fleetNumber ? [h('p', { class: 'type' }, `${v.network === 'unir' ? 'UNIR bus' : (busType(v.fleetNumber)?.name ?? 'Type unknown')} · no. ${v.fleetNumber}`)] : []),
     );
   }
 
@@ -227,7 +227,7 @@ export class Ui {
     this.search.value = '';
     const color = first.pattern.color;
     const title = `to ${first.trip.headsign || day.stops[first.pattern.stops[first.pattern.stops.length - 1]].name}`;
-    const word = first.network === 'stcp' || first.network === 'metrobus' ? 'stops' : 'stations';
+    const word = isBus(first.network) || first.network === 'metrobus' ? 'stops' : 'stations';
     const bar = () => h('i');
     const [bar1, bar2] = [bar(), bar()];
     const [status, next, from1, to1, from2, to2] = Array.from({ length: 6 }, () => h('span'));
@@ -274,7 +274,7 @@ export class Ui {
       const rest = p.ahead.length - shown.length;
       more.hidden = !rest;
       more.textContent = `${rest} more ${rest === 1 ? word.slice(0, -1) : word} to ${p.ahead[p.ahead.length - 1]?.name}`;
-      const source = v.network === 'cp' ? 'the CP live feed' : 'STCP';
+      const source = v.network === 'cp' ? 'the CP live feed' : v.network === 'unir' ? 'UNIR' : 'STCP';
       note.textContent = v.live
         ? `Live from ${source}, last heard ${Math.max(0, Math.round(v.age ?? 0))} s ago.${v.late === undefined ? '' : ` ${lateText(v.late)}.`} Between reports the position is estimated.`
         : 'Scheduled: this position comes from the timetable, not from the vehicle.';

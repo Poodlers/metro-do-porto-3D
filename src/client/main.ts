@@ -1,7 +1,7 @@
 import { LngLat, LngLatBounds, type Map as MapLibre } from 'maplibre-gl';
 import { addDays } from '../shared/dates.ts';
 import { COLORS } from '../shared/names.ts';
-import type { Day, Live, LonLat, Network, Stop } from '../shared/types.ts';
+import { isBus, type Day, type Live, type LonLat, type Network, type Stop } from '../shared/types.ts';
 import { Clock, clockText } from './clock.ts';
 import { Fleet, progress, type Vehicle } from './fleet.ts';
 import { VehicleLayer } from './layer.ts';
@@ -65,7 +65,7 @@ const ui = new Ui({
   },
 });
 
-const busStops = (): LonLat[] => (day && on.has('stcp') ? Object.values(day.stops).filter((s) => s.network === 'stcp').map((s) => s.at) : []);
+const busStops = () => Object.values(day?.stops ?? {}).filter((s) => isBus(s.network) && on.has(s.network));
 
 function clearSelection(): void {
   selected = null;
@@ -103,7 +103,7 @@ function select(v: Vehicle): void {
 }
 
 function showVehicle(v: Vehicle): void {
-  showRoute(map, v.network === 'stcp' ? v.path.slice(...v.pattern.visible) : null, v.pattern.color);
+  showRoute(map, isBus(v.network) ? v.path.slice(...v.pattern.visible) : null, v.pattern.color);
   ui.vehicle(current, day!, () => following);
 }
 
@@ -159,8 +159,13 @@ async function useDate(date: string): Promise<void> {
     layer.fleet = fleet;
     layer.stops = busStops();
     showDay(map, next, fleet.paths, next.construction);
-    roofs = new Roofs(next, fleet.paths);
-    findRoofs();
+    roofs = null;
+    const found = new Roofs(next, fleet.paths);
+    void found.prepare().then(() => {
+      if (day !== next) return;
+      roofs = found;
+      findRoofs();
+    });
     ui.useDay(next, (s) => on.has(s.network));
     applyLive();
     // At midnight, keep open what was open.
@@ -221,12 +226,12 @@ function frame(at: number): void {
   if (v && following && !map.isMoving()) map.jumpTo({ center: v.at });
   let caption: [string, string] | null = null;
   // Buses get a popup with more in it instead.
-  if (v && v.network !== 'stcp') {
+  if (v && !isBus(v.network)) {
     const p = progress(v, day);
     caption = p.atStop ? [day.stops[v.pattern.stops[v.motion.stop]].name, v.network === 'metrobus' ? ' · at the stop' : ' · at the station'] : [p.to, ` · ${metresText(p.left)}`];
   }
   overlay.draw(vehicles, selected, caption);
-  ui.bubble(v?.network === 'stcp' ? v : null, day, overlay.anchor);
+  ui.bubble(v && isBus(v.network) ? v : null, day, overlay.anchor);
   ui.tick(at);
   map.triggerRepaint();
 }
@@ -266,11 +271,11 @@ async function start(): Promise<void> {
     const v = overlay.pick(e.point.x, e.point.y);
     if (v) return select(v);
     const { x, y } = e.point;
-    const stop = map.queryRenderedFeatures([[x - 7, y - 7], [x + 7, y + 7]], { layers: ['stops-rail', 'names-rail', 'stops-bus', 'names-bus'] })[0];
+    const stop = map.queryRenderedFeatures([[x - 7, y - 7], [x + 7, y + 7]], { layers: ['stops-rail', 'names-rail', 'stops-bus', 'names-bus', 'stops-unir', 'names-unir'] })[0];
     if (stop) openStop(String(stop.properties.id));
   });
   map.on('mousemove', (e) => (map.getCanvas().style.cursor = overlay.pick(e.point.x, e.point.y) ? 'pointer' : ''));
-  for (const id of ['stops-rail', 'stops-bus']) map.on('mouseenter', id, () => (map.getCanvas().style.cursor = 'pointer'));
+  for (const id of ['stops-rail', 'stops-bus', 'stops-unir']) map.on('mouseenter', id, () => (map.getCanvas().style.cursor = 'pointer'));
 
   const picker = $<HTMLInputElement>('picker');
   picker.addEventListener('change', () => {

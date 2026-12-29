@@ -1,7 +1,8 @@
 import { MercatorCoordinate, type CustomLayerInterface, type CustomRenderMethodInput, type Map as MapLibre } from 'maplibre-gl';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import type { LonLat, Model } from '../shared/types.ts';
+import { isBus, type LonLat, type Model, type Stop } from '../shared/types.ts';
+import { COLORS } from '../shared/names.ts';
 import { CONSISTS, lengthOf, SIGNS } from './consist.ts';
 import type { LookName } from './dots.ts';
 import { standOn, type Fleet, type Vehicle } from './fleet.ts';
@@ -9,7 +10,7 @@ import { signPanel, SignSheet, signText } from './signs.ts';
 
 const CAPACITY: Record<Model, number> = {
   bus: 700, citybus: 60, articulated: 60, doubledecker: 60, ecity: 60, zhongtong: 60, mini: 60,
-  eurotram: 700, metrobus: 60, cp3400: 260, alfa: 80, intercidades: 60,
+  unirbus: 800, eurotram: 700, metrobus: 60, cp3400: 260, alfa: 80, intercidades: 60,
 };
 /** Vehicles are drawn from this zoom up; below it the overlay shows dots. */
 export const MODELS_FROM = 13.6;
@@ -34,7 +35,7 @@ interface Batch {
 /** How many times larger than life vehicles are drawn, so that they stay visible when zoomed out. */
 export function enlarge(zoom: number, { network, model }: Pick<Vehicle, 'network' | 'model'>): number {
   // Buses stay close to life size, or they would not fit between the buildings.
-  const k = Math.min(network === 'stcp' ? 2 : 4.5, Math.max(1, 2 ** ((16.7 - zoom) * 0.85)));
+  const k = Math.min(isBus(network) ? 2 : 4.5, Math.max(1, 2 ** ((16.7 - zoom) * 0.85)));
   return lengthOf(model) > 60 ? k ** 0.6 : k;
 }
 
@@ -46,7 +47,7 @@ export class VehicleLayer implements CustomLayerInterface {
 
   vehicles: Vehicle[] = [];
   fleet: Fleet | null = null;
-  stops: LonLat[] = [];
+  stops: Stop[] = [];
 
   private map!: MapLibre;
   private renderer!: THREE.WebGLRenderer;
@@ -55,7 +56,7 @@ export class VehicleLayer implements CustomLayerInterface {
   private batches = new Map<string, Batch>();
   private panels = new Map<string, Panel[]>();
   private sheet!: SignSheet;
-  private poles!: THREE.InstancedMesh;
+  private poles!: Record<'stcp' | 'unir', THREE.InstancedMesh>;
 
   onAdd(map: MapLibre, gl: WebGLRenderingContext | WebGL2RenderingContext): void {
     this.map = map;
@@ -75,8 +76,8 @@ export class VehicleLayer implements CustomLayerInterface {
         for (const p of panels) this.scene.add(p.solid, p.ghost);
         this.panels.set(`${model}/${node}`, panels);
       }
-    this.poles = pole();
-    this.scene.add(this.poles);
+    this.poles = { stcp: pole(COLORS.stcp), unir: pole(COLORS.unir) };
+    this.scene.add(this.poles.stcp, this.poles.unir);
     for (const model of Object.keys(CONSISTS) as Model[]) void this.loadModel(model);
   }
 
@@ -172,7 +173,7 @@ export class VehicleLayer implements CustomLayerInterface {
     const [cx, cy] = local(v.at);
     if (Math.hypot(cx, cy) > reach + 200) return;
     // Buses share a road line in both directions: keep to the right.
-    const aside = v.network === 'stcp' ? 1.7 * k : 0;
+    const aside = isBus(v.network) ? 1.7 * k : 0;
     const text = zoom >= SIGNS_FROM && SIGNS[v.model] ? signText(v) : null;
     for (const s of CONSISTS[v.model]) {
       const batch = this.batches.get(`${v.model}/${s.node}`);
@@ -201,17 +202,19 @@ export class VehicleLayer implements CustomLayerInterface {
   }
 
   private placePoles(zoom: number, local: (p: LonLat) => [number, number], reach: number): void {
-    let n = 0;
+    for (const mesh of Object.values(this.poles)) mesh.count = 0;
     if (zoom >= 15.6)
-      for (const p of this.stops) {
-        const [x, y] = local(p);
-        if (Math.hypot(x, y) > Math.min(reach, 1800) || n >= this.poles.instanceMatrix.count) continue;
+      for (const { at, network } of this.stops) {
+        const [x, y] = local(at);
+        const mesh = this.poles[network as 'stcp' | 'unir'];
+        if (Math.hypot(x, y) > Math.min(reach, 1800) || mesh.count >= mesh.instanceMatrix.count) continue;
         matrix.makeScale(1.2, 1.2, 1.2).setPosition(x, y, 0);
-        this.poles.setMatrixAt(n++, matrix);
+        mesh.setMatrixAt(mesh.count++, matrix);
       }
-    this.poles.count = n;
-    this.poles.visible = n > 0;
-    this.poles.instanceMatrix.needsUpdate = true;
+    for (const mesh of Object.values(this.poles)) {
+      mesh.visible = mesh.count > 0;
+      mesh.instanceMatrix.needsUpdate = true;
+    }
   }
 }
 
@@ -224,15 +227,15 @@ function box(length: number): THREE.Mesh {
   return new THREE.Mesh(g, new THREE.MeshStandardMaterial({ name: 'line' }));
 }
 
-/** An STCP stop: a post with a blue flag. */
-function pole(): THREE.InstancedMesh {
+/** A bus stop: a post with a flag. */
+function pole(flagColor: string): THREE.InstancedMesh {
   const post = new THREE.BoxGeometry(0.09, 0.09, 2.7).translate(0, 0, 1.35).toNonIndexed();
   const flag = new THREE.BoxGeometry(0.1, 0.62, 0.8).translate(0, 0.3, 2.5).toNonIndexed();
   const g = new THREE.BufferGeometry();
   for (const name of ['position', 'normal'])
     g.setAttribute(name, new THREE.Float32BufferAttribute([...post.attributes[name].array, ...flag.attributes[name].array], 3));
-  const shade = (n: number, hex: number) => Array.from({ length: n }, () => new THREE.Color(hex).toArray()).flat();
-  g.setAttribute('color', new THREE.Float32BufferAttribute([...shade(post.attributes.position.count, 0x6d7278), ...shade(flag.attributes.position.count, 0x187ec2)], 3));
+  const paint = (n: number, shade: THREE.ColorRepresentation) => Array.from({ length: n }, () => new THREE.Color(shade).toArray()).flat();
+  g.setAttribute('color', new THREE.Float32BufferAttribute([...paint(post.attributes.position.count, 0x6d7278), ...paint(flag.attributes.position.count, flagColor)], 3));
   const mesh = new THREE.InstancedMesh(g, new THREE.MeshLambertMaterial({ vertexColors: true }), 1500);
   mesh.frustumCulled = false;
   mesh.count = 0;

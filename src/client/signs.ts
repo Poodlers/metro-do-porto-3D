@@ -2,12 +2,14 @@ import * as THREE from 'three';
 import { SIGN_SHAPE, type Sign } from './consist.ts';
 import { compose, LOOKS, type LookName } from './dots.ts';
 import type { Vehicle } from './fleet.ts';
+import { isBus } from '../shared/types.ts';
 
 /** What a Vehicle shows on its destination sign: the line, then where it is going. */
 export function signText(v: Pick<Vehicle, 'network' | 'pattern' | 'trip'>): [line: string, destination: string] {
   const { headsign } = v.trip;
-  if (v.network === 'metro') return [v.pattern.line.charAt(0), headsign];
-  if (v.network === 'stcp') return [v.pattern.name, headsign];
+  if (v.network === 'metro') return [v.pattern.line.charAt(0), headsign.replace(/^Senhor\b/, 'Sr.')];
+  // UNIR adds the way there and other remarks, which no sign has room for.
+  if (isBus(v.network)) return [v.pattern.name, headsign.replace(/\s*\((?:via|pela|pelo|por) [^)]*\)+/g, '').replace(/\s*\|\s*/g, ' ')];
   return ['', headsign];
 }
 

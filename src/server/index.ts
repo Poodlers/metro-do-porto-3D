@@ -18,7 +18,7 @@ const days = new Map<string, Buffer>();
 function day(date: string): Buffer {
   let body = days.get(date);
   if (!body) {
-    const built = builder.build(date, { metro: timetables.load('metro'), stcp: timetables.load('stcp'), cp: timetables.load('cp') });
+    const built = builder.build(date, { metro: timetables.load('metro'), stcp: timetables.load('stcp'), unir: timetables.load('unir'), cp: timetables.load('cp') });
     body = gzipSync(JSON.stringify({ ...built, construction: builder.construction }), { level: 4 });
     days.set(date, body);
     if (days.size > 4) days.delete(days.keys().next().value!);

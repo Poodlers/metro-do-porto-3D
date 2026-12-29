@@ -31,6 +31,7 @@ export const CONSISTS: Record<Model, Section[]> = {
   ecity: couple([['body', 12]]),
   zhongtong: couple([['body', 12]]),
   mini: couple([['body', 8.5]]),
+  unirbus: couple([['body', 12]]),
   metrobus: couple([['front', 10.1], ['rear', 7.4]], 0.5),
   eurotram: couple([['cab', 3.8], ['long', 7.2], ['short', 2.4], ['long', 7.2], ['short', 2.4], ['long', 7.2], ['cab', 3.8, true]], 0.15),
   cp3400: couple([['cab', 16.6], ['mid', 16.3], ['mid', 16.3], ['cab', 16.6, true]]),
@@ -92,6 +93,7 @@ export const SIGNS: Partial<Record<Model, Record<string, Sign[]>>> = {
       { look: 'white', face: 'right', x: 1.85, y: 1.284, z: 2.28, width: 1.2 },
     ],
   },
+  unirbus: { body: CITY_SIGNS.map((s) => ({ ...s, look: 'amber' as const })) },
   metrobus: {
     front: [
       { look: 'cream', face: 'front', low: [4.823, 2.567], high: [4.757, 2.833], width: 1.6 },

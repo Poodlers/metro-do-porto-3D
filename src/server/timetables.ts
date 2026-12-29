@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, statSync, utimesSync, 
 import { join } from 'node:path';
 import { parseGtfs, type Gtfs } from './gtfs.ts';
 
-export type Key = 'metro' | 'stcp' | 'cp';
+export type Key = 'metro' | 'stcp' | 'unir' | 'cp';
 export type Fetch = (url: string) => Promise<Response>;
 
 const HOUR = 3_600_000;
@@ -35,6 +35,8 @@ const SOURCES: Record<Key, ((get: Fetch) => Promise<string>)[]> = {
     (get) => newest('horarios-paragens-e-rotas-metro-porto', get),
   ],
   stcp: [(get) => newest('horarios-paragens-e-rotas-stcp', get)],
+  // Built daily from the transport authority's own plans, with the trip names its live feed uses.
+  unir: [async () => 'https://raw.githubusercontent.com/bquelhas/gtfs-pt/main/unir/unir-tml.zip'],
   cp: [
     async () => 'https://github.com/joaodcp/cp-gtfs-enhanced/releases/latest/download/cp_gtfs_enhanced.zip',
     async () => 'https://publico.cp.pt/gtfs/gtfs.zip',

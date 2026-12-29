@@ -63,7 +63,7 @@ class Builder {
 }
 
 /** Metres per second no trip can average between two stops. */
-const TOO_FAST: Record<Network, number> = { stcp: 18, metrobus: 18, metro: 45, cp: 45 };
+const TOO_FAST: Record<Network, number> = { stcp: 18, unir: 28, metrobus: 18, metro: 45, cp: 45 };
 
 /** Some timetables give neighbouring stops the same time. Leaves earlier where that would mean an impossible speed. */
 function ease(arr: number[], dep: number[], at: number[], tooFast: number): void {
@@ -105,14 +105,14 @@ const shifted = (t: GtfsTrip, headsign: string, shift: number): Omit<Trip, 'patt
 function addGtfs(b: Builder, network: Network, label: string, g: Gtfs, make: (t: GtfsTrip, stops: Stop[]) => ReturnType<Parameters<Builder['add']>[2]>): void {
   // CP writes destinations without accents. Where one is a stop, use the stop's own name.
   const names = new Map([...g.stops.values()].map((s) => [plain(s.name), s.name]));
-  const destination = (h: string) => (network === 'stcp' ? calmName(h) : (names.get(plain(h)) ?? h));
+  const destination = (h: string) => (network === 'stcp' ? calmName(h) : network === 'unir' ? h : (names.get(plain(h)) ?? h));
   let reused: string | null = null;
   for (const { trip, shift, reused: r } of tripsOn(g, b.day.date)) {
     if (!shift) reused ??= r;
     b.add([network, trip.route, trip.shape, ...trip.stops].join('|'), shifted(trip, destination(trip.headsign), shift), () => {
       const stops = trip.stops.map((id): Stop => {
         const s = g.stops.get(id)!;
-        return { id: `${network}:${id}`, name: s.name, network, at: s.at };
+        return { id: `${network}:${id.replace(/^prg:(\w+):/, '$1-')}`, name: s.name, network, at: s.at };
       });
       return make(trip, stops);
     });
@@ -196,6 +196,35 @@ function addStcp(b: Builder, g: Gtfs, onStreets: (pts: LonLat[]) => Shape): void
       placed: { shape, at: placeStops(new Path(shape.pts), stops.map((s) => s.at)) },
     };
   });
+}
+
+// ---------- UNIR ----------
+
+/** Each area is run by a company with a calendar of its own. Area 6 is a river crossing by boat, and left out. */
+const UNIR_AREAS = [['ut1', 'UNIR'], ['ut2', 'UNIR'], ['ut3', 'UNIR'], ['ut4', 'UNIR (Gaia and Espinho)'], ['ut5', 'UNIR']];
+
+function addUnir(b: Builder, g: Gtfs): void {
+  for (const [area, label] of UNIR_AREAS) {
+    const own = (service: string) => service.startsWith(`${area}:`);
+    const part: Gtfs = {
+      ...g,
+      trips: g.trips.filter((t) => own(t.service)),
+      calendar: g.calendar.filter((c) => own(c.service)),
+      exceptions: new Map([...g.exceptions].map(([date, services]) => [date, new Map([...services].filter(([s]) => own(s)))])),
+    };
+    if (!part.trips.length) continue;
+    addGtfs(b, 'unir', label, part, (t, stops) => {
+      const route = g.routes.get(t.route)!;
+      // Unlike STCP's, these drawings already follow the streets.
+      const pts = g.shapes.get(t.shape);
+      if (!pts || pts.length < 2) return null;
+      return {
+        info: { line: t.route, name: route.name, color: route.color || COLORS.unir, network: 'unir', model: 'unirbus' },
+        stops,
+        placed: { shape: { pts, tunnels: [] }, at: placeStops(new Path(pts), stops.map((s) => s.at)) },
+      };
+    });
+  }
 }
 
 // ---------- CP ----------
@@ -355,6 +384,7 @@ function addMetrobus(b: Builder, route: MetrobusRoute, holiday: boolean): void {
 export interface Sources {
   metro?: Gtfs;
   stcp?: Gtfs;
+  unir?: Gtfs;
   cp?: Gtfs;
 }
 
@@ -376,6 +406,8 @@ export class NetworkBuilder {
     else b.day.notices.push('No CP timetable could be loaded.');
     if (sources.stcp) addStcp(b, sources.stcp, (pts) => this.onStreets(pts));
     else b.day.notices.push('No STCP timetable could be loaded.');
+    if (sources.unir) addUnir(b, sources.unir);
+    else b.day.notices.push('No UNIR timetable could be loaded.');
     return b.day;
   }
 

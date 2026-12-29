@@ -18,7 +18,7 @@ export function locate(path: Path, report: BusReport, near?: number, guess = fal
   let best: number | null = null;
   let least = Infinity;
   for (const p of path.passes(report.at, 0, Infinity, OFF_ROUTE)) {
-    const wrongWay = report.speed > 1.5 && turn(p.bearing, report.heading) > 100 ? 150 : 0;
+    const wrongWay = report.heading !== undefined && report.speed > 1.5 && turn(p.bearing, report.heading) > 100 ? 150 : 0;
     const jump = near === undefined ? 0 : Math.min(guess ? 60 : 200, Math.abs(p.m - near) / (guess ? 50 : 20));
     const cost = p.off + wrongWay + jump;
     if (cost < least) [best, least] = [p.m, cost];

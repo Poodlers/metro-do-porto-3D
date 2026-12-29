@@ -5,6 +5,8 @@ import type { BusReport, Live, TrainReport } from '../shared/types.ts';
 import { politeFetch, type Fetch } from './timetables.ts';
 
 const BUSES = 'https://broker.fiware.urbanplatform.portodigital.pt/v2/entities?q=vehicleType==bus&limit=1000';
+/** UNIR, from the open data hub of Lisbon's transport authority (CC BY 4.0). 53JAZ is the hub's name for Porto's authority. */
+const UNIR = 'https://go.tmlmobilidade.pt/hub/api/v1/53JAZ/vehicles/positions/gtfs.pb';
 const TRAINS = 'https://cp-gtfsrt.jdcp.workers.dev/trip-updates/pb';
 /** A feed whose newest report is older than this counts as down. */
 const STALE = 5 * 60_000;
@@ -30,6 +32,17 @@ export function readBuses(payload: unknown): BusReport[] {
       heading: Number(e.heading?.value ?? e.bearing?.value) || 0,
       time,
     });
+  }
+  return out;
+}
+
+/** Reads UNIR's buses from a GTFS-Realtime vehicle feed. Speeds come in km/h, whatever the standard says, and there are no headings. */
+export function readUnir(bytes: Uint8Array): BusReport[] {
+  const out: BusReport[] = [];
+  for (const { vehicle: v } of gtfsRt.transit_realtime.FeedMessage.decode(bytes).entity) {
+    const [id, line, trip, p, time] = [v?.vehicle?.id, v?.trip?.routeId, v?.trip?.tripId, v?.position, Number(v?.timestamp ?? 0) * 1000];
+    if (!id || !line || !trip || !p || !time || !nearPorto(p.longitude, p.latitude)) continue;
+    out.push({ id, line, direction: String(v?.trip?.directionId ?? ''), trip, at: [p.longitude, p.latitude], speed: (p.speed ?? 0) / 3.6, time });
   }
   return out;
 }
@@ -101,6 +114,7 @@ const QUIET = 2 * 60_000;
 /** Live reports: buses from the stream while it runs, otherwise from a feed asked at most once per interval. */
 export class LiveFeeds {
   private stcp: Feed<BusReport>;
+  private unir: Feed<BusReport>;
   private cp: Feed<TrainReport>;
 
   constructor(
@@ -108,13 +122,14 @@ export class LiveFeeds {
     private stream?: Pushed,
   ) {
     this.stcp = new Feed(async () => readBuses(await (await get(BUSES)).json()), 15_000, 30_000);
+    this.unir = new Feed(async () => readUnir(new Uint8Array(await (await get(UNIR)).arrayBuffer())), 10_000, 60_000);
     this.cp = new Feed(async () => readTrains(new Uint8Array(await (await get(TRAINS)).arrayBuffer())), 30_000, 120_000);
   }
 
   async read(now = Date.now()): Promise<Live> {
     const pushed = this.stream?.reports(now) ?? [];
     const streaming = pushed.some((r) => now - r.time < QUIET);
-    const [stcp, cp] = await Promise.all([streaming ? { ok: true, reports: pushed } : this.stcp.read(now), this.cp.read(now)]);
-    return { stcp, cp };
+    const [stcp, unir, cp] = await Promise.all([streaming ? { ok: true, reports: pushed } : this.stcp.read(now), this.unir.read(now), this.cp.read(now)]);
+    return { stcp, unir, cp };
   }
 }

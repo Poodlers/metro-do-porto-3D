@@ -1,7 +1,7 @@
 import type { Feature, FeatureCollection, LineString } from 'geojson';
 import { inTunnel, Path } from '../shared/geo.ts';
 import { COLORS } from '../shared/names.ts';
-import type { Day, LonLat, Network } from '../shared/types.ts';
+import { isBus, type Day, type LonLat, type Network } from '../shared/types.ts';
 
 type Lines = FeatureCollection<LineString>;
 const line = (coordinates: LonLat[], properties: object): Feature<LineString> => ({ type: 'Feature', properties, geometry: { type: 'LineString', coordinates } });
@@ -23,7 +23,7 @@ function stretches(path: Path, tunnels: [number, number][], from: number, to: nu
 export function trackBeds(day: Day, paths: Path[]): Lines {
   return collect(
     day.patterns
-      .filter((p) => p.network !== 'stcp')
+      .filter((p) => !isBus(p.network))
       .flatMap((p) => stretches(paths[p.shape], day.shapes[p.shape].tunnels, ...p.visible).map((s) => line(s.pts, { network: p.network, tunnel: s.tunnel }))),
   );
 }
@@ -95,6 +95,7 @@ export function stopPoints(day: Day): FeatureCollection {
 export const NETWORKS: { id: Network; name: string; color: string }[] = [
   { id: 'metro', name: 'Metro', color: COLORS.metro },
   { id: 'stcp', name: 'STCP buses', color: COLORS.stcp },
+  { id: 'unir', name: 'UNIR buses', color: COLORS.unir },
   { id: 'metrobus', name: 'metroBus', color: COLORS.metrobus },
   { id: 'cp', name: 'CP Trains', color: COLORS.cp },
 ];

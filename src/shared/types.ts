@@ -1,7 +1,9 @@
-export type Network = 'metro' | 'stcp' | 'metrobus' | 'cp';
+export type Network = 'metro' | 'stcp' | 'unir' | 'metrobus' | 'cp';
+/** Buses on ordinary streets, with numbered lines. */
+export const isBus = (n: Network) => n === 'stcp' || n === 'unir';
 /** `bus` is the most common type, and stands for a bus whose type is not known. */
 export type BusModel = 'bus' | 'citybus' | 'articulated' | 'doubledecker' | 'ecity' | 'zhongtong' | 'mini';
-export type Model = BusModel | 'eurotram' | 'metrobus' | 'cp3400' | 'alfa' | 'intercidades';
+export type Model = BusModel | 'eurotram' | 'unirbus' | 'metrobus' | 'cp3400' | 'alfa' | 'intercidades';
 export type LonLat = [number, number];
 
 export interface Stop {
@@ -61,7 +63,8 @@ export interface BusReport {
   at: LonLat;
   /** Metres per second. */
   speed: number;
-  heading: number;
+  /** Degrees clockwise from north, when it says. */
+  heading?: number;
   /** When its trip was due to start, in seconds after midnight; may exceed 24 h. */
   start?: number;
   /** Epoch milliseconds. */
@@ -78,5 +81,6 @@ export interface TrainReport {
 
 export interface Live {
   stcp: { ok: boolean; reports: BusReport[] };
+  unir: { ok: boolean; reports: BusReport[] };
   cp: { ok: boolean; reports: TrainReport[] };
 }

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { strToU8, zipSync } from 'fflate';
 import gtfsRt from 'gtfs-realtime-bindings';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { LiveFeeds, readArrivals, readBuses, readTrains } from '../src/server/live.ts';
+import { LiveFeeds, readArrivals, readBuses, readTrains, readUnir } from '../src/server/live.ts';
 import { readBusMessage } from '../src/server/stream.ts';
 import { busType } from '../src/shared/buses.ts';
 import { Timetables } from '../src/server/timetables.ts';
@@ -44,6 +44,22 @@ describe('reading live feeds', () => {
     const broken = [bus({ annotations: undefined }), bus({ location: { value: { coordinates: [0, 0] } } }), bus({ observationDateTime: {} }), null];
     expect(readBuses(broken)).toEqual([]);
     expect(() => readBuses({ error: 'x' })).toThrow();
+  });
+
+  it("reads UNIR's buses, whose speeds are in km/h", () => {
+    const vehicle = (over: object = {}) => ({
+      trip: { tripId: '[G1TJK][OP1VZ]AU:3535:1:2:2500', routeId: '[OP1VZ]ln:3535:1', directionId: 1 },
+      position: { latitude: 41.15, longitude: -8.59, speed: 36 }, vehicle: { id: '[OP1VZ]3126' }, timestamp: NOW / 1000, ...over,
+    });
+    const bytes = FeedMessage.encode(FeedMessage.create({
+      header: { gtfsRealtimeVersion: '2.0' },
+      entity: [{ id: '1', vehicle: vehicle() }, { id: '2', vehicle: vehicle({ trip: {} }) }, { id: '3', vehicle: vehicle({ position: { latitude: 0, longitude: 0 } }) }],
+    })).finish();
+    const [r, ...rest] = readUnir(bytes);
+    expect(rest).toEqual([]);
+    expect(r).toMatchObject({ id: '[OP1VZ]3126', line: '[OP1VZ]ln:3535:1', direction: '1', time: NOW });
+    expect(r.speed).toBeCloseTo(10);
+    expect(r.heading).toBeUndefined();
   });
 
   it('reads train delays, on time included', () => {

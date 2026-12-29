@@ -1,6 +1,7 @@
 import type { Map as MapLibre } from 'maplibre-gl';
 import { lengthOf } from './consist.ts';
 import { badgeText, type Vehicle } from './fleet.ts';
+import { isBus } from '../shared/types.ts';
 import { enlarge, MODELS_FROM } from './layer.ts';
 import { pixelsPerMetre } from './map.ts';
 
@@ -48,14 +49,15 @@ export class Overlay {
     const reach = bounds.getNorthEast().distanceTo(bounds.getSouthWest()) * 0.6;
     const far = (v: Vehicle) => Math.hypot((v.at[0] - centre.lng) * 83800, (v.at[1] - centre.lat) * 111200) > reach;
     // Trains over buses, and the followed one over everything.
-    const rank = (v: Vehicle) => (v.key === followed ? 9 : v.network === 'stcp' ? 0 : 1);
+    const rank = (v: Vehicle) => (v.key === followed ? 9 : isBus(v.network) ? 0 : 1);
     for (const v of [...vehicles].sort((a, b) => rank(a) - rank(b))) {
       if (far(v)) continue;
       const p = map.project(v.at);
       if (p.x < -60 || p.y < -60 || p.x > w + 60 || p.y > h + 60) continue;
       const pts: [number, number][] = [[p.x, p.y]];
       const color = v.pattern.color;
-      const small = !models && v.network === 'stcp' && zoom < 12.8;
+      // UNIR's four figures need more room.
+      const small = !models && (v.network === 'unir' || (v.network === 'stcp' && zoom < 12.8));
       if (small) this.dot(p.x, p.y, 3.2, color);
       else {
         const lift = models ? 13 + 3.6 * enlarge(zoom, v) * pixelsPerMetre(zoom) * Math.sin((map.getPitch() * Math.PI) / 180) : 0;
