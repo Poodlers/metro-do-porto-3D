@@ -53,7 +53,8 @@ const local: Plugin = {
 };
 
 export default defineConfig({
-  plugins: [local],
+  // The tests read this file too, and must leave the days of a running site alone.
+  plugins: process.env.VITEST ? [] : [local],
   server: { port: 5180, strictPort: true },
   // MapLibre must not be pre-bundled, or it loses track of its worker file.
   optimizeDeps: { exclude: ['maplibre-gl'] },

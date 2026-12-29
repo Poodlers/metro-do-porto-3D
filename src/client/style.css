@@ -92,6 +92,11 @@ h3 { font-size: 13px; font-weight: 600; color: var(--mute); margin: 16px 0 4px; 
 .rows li { border-top: 1px solid var(--line); }
 .rows li:first-child { border-top: 0; }
 .rows li > button, .rows li > div { display: flex; align-items: center; gap: 11px; width: 100%; padding: 10px 0; }
+.rows .due { min-height: 47px; padding: 6px 0; }
+.rows .due > svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; width: 16px; margin: 0 -2px 0 -6px; flex: none; color: var(--mute); }
+.rows .due small { font-size: 12.5px; letter-spacing: -0.01em; }
+.rows div.due { padding-right: 19px; }
+.rows button.due:hover .grow { text-decoration: underline; text-underline-offset: 3px; }
 .rows b { font-weight: 600; }
 .rows .grow { flex: 1; min-width: 0; }
 .rows small { display: block; color: var(--mute); font-size: 13px; }

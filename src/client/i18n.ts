@@ -10,6 +10,9 @@ const lateness = (late: number) => {
 const en = {
   networks: { metro: 'Metro', stcp: 'STCP buses', unir: 'UNIR buses', metrobus: 'metroBus', cp: 'CP Trains' } as Record<Network, string>,
   search: 'Stop or station',
+  followIt: (line: string, to: string, wait: string) => `Follow ${line} to ${to}, due: ${wait}`,
+  before: 'On another trip first',
+  tapToFollow: 'Click one with an arrow to follow it on the map.',
   unofficial: 'An unofficial map, not run by any of these operators. Times and positions can be wrong.',
   fold: 'Collapse menu',
   unfold: 'Expand menu',
@@ -85,6 +88,9 @@ const en = {
 const pt: typeof en = {
   networks: { metro: 'Metro', stcp: 'Autocarros STCP', unir: 'Autocarros UNIR', metrobus: 'metroBus', cp: 'Comboios CP' },
   search: 'Paragem ou estação',
+  followIt: (line, to, wait) => `Seguir ${line} para ${to}, chegada: ${wait}`,
+  before: 'Ainda noutra viagem',
+  tapToFollow: 'Clique numa com seta para a seguir no mapa.',
   unofficial: 'Mapa não oficial, sem ligação aos operadores. Os horários e as posições podem ter erros.',
   fold: 'Recolher menu',
   unfold: 'Expandir menu',

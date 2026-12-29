@@ -136,11 +136,11 @@ class Feed<T extends { time: number }> {
 }
 
 /** Reads STCP's arrivals at a stop. After midnight it dates them a day late, which no real wait explains. */
-export function readArrivals(payload: { arrivals: { route_short_name: string; trip_headsign: string; estimated_arrival_time: string }[] }, now: number) {
+export function readArrivals(payload: { arrivals: { route_short_name: string; trip_headsign: string; estimated_arrival_time: string; trip_id?: string | null }[] }, now: number) {
   const DAY = 86_400_000;
   return payload.arrivals.map((a) => {
     const time = Date.parse(a.estimated_arrival_time);
-    return { line: a.route_short_name, headsign: calmName(a.trip_headsign), time: time - now > DAY / 2 ? time - DAY : time };
+    return { line: a.route_short_name, headsign: calmName(a.trip_headsign), trip: a.trip_id ?? '', time: time - now > DAY / 2 ? time - DAY : time };
   });
 }
 

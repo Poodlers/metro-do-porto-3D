@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Fleet, progress } from '../src/client/fleet.ts';
+import { Fleet, progress, carrier, type Vehicle } from '../src/client/fleet.ts';
 import type { BusReport, Day, Live, LonLat, Network, Pattern } from '../src/shared/types.ts';
 import { Path } from '../src/shared/geo.ts';
 
@@ -219,4 +219,34 @@ describe('progress between stops', () => {
 it('lists the next departures from a stop, soonest first', () => {
   const list = new Fleet(day).departures('b', 1200, 9);
   expect(list.map((d) => d.in)).toEqual([100, 100, 100, 100, 2100]);
+});
+
+describe('the vehicle behind an arrival', () => {
+  const bus = (reported: string, network = 'stcp') => ({ key: reported, network, reported, trip: { id: reported } }) as Vehicle;
+  const who = (trip: string, ...running: string[]) => {
+    const c = carrier({ trip }, running.map((r) => bus(r)));
+    return c && [c.vehicle.key, c.before];
+  };
+
+  it('is the one running that trip, whatever the calendar in its name', () => {
+    expect(who('200_0_2|355|D6|T3|N11', '200_0_1|355|D6|T3|N10', '200_0_2|350|D1|T3|N11')).toEqual(['200_0_2|350|D1|T3|N11', false]);
+  });
+
+  it('is otherwise the one on the same duty, up to two trips earlier', () => {
+    expect(who('200_0_2|355|D6|T3|N11', '200_0_2|355|D6|T3|N9', '200_0_1|355|D6|T3|N10')).toEqual(['200_0_1|355|D6|T3|N10', true]);
+    expect(who('200_0_2|355|D6|T3|N11', '200_0_1|355|D6|T3|N8')).toBeNull();
+    expect(who('200_0_2|355|D6|T3|N11', '200_0_1|355|D6|T3|N12')).toBeNull();
+    expect(who('200_0_2|355|D6|T3|N11', '200_0_1|355|D6|T13|N10', '201_0_1|355|D6|T3|N10')).toBeNull();
+    expect(who('', '200_0_1|355|D6|T3|N10')).toBeNull();
+  });
+
+  it('is found for every network from the timetable, unless its trip is a guess', () => {
+    const f = new Fleet(day);
+    const running = f.update(1200, EPOCH);
+    const due = f.departures('b', 1200, 9);
+    const found = due.map((a) => carrier(a, running));
+    expect(found.filter(Boolean).length).toBeGreaterThan(0);
+    found.forEach((c, i) => c && expect([c.vehicle.trip, c.before]).toEqual([due[i].trip, false]));
+    expect(carrier(due[0], running.map((v) => ({ ...v, guessed: true })))).toBeNull();
+  });
 });

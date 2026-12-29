@@ -24,7 +24,23 @@ export interface Vehicle {
   late?: number;
   /** Fleet number, when Live. */
   fleetNumber?: string;
+  /** The name of the trip it reports, when a Live bus. */
+  reported?: string;
+  /** A Live bus running a trip the timetable does not know, so that `trip` is only the most similar one. */
+  guessed?: boolean;
   at: LonLat;
+}
+
+/** Something due at a stop. */
+export interface Arrival {
+  line: string;
+  color: string;
+  headsign: string;
+  /** Seconds from now. */
+  in: number;
+  live: boolean;
+  /** The trip: from the timetable, or by the name STCP gives it. */
+  trip: Trip | string;
 }
 
 type BusNetwork = 'stcp' | 'unir';
@@ -57,6 +73,32 @@ const tripKey = (id: string) => {
   const p = id.split('|');
   return p.length >= 5 ? [p[0], p[p.length - 2], p[p.length - 1]].join('|') : id;
 };
+
+/**
+ * STCP's "205_0_2|355|D6|T16|N7" is the seventh trip of duty 16 on line 205. One bus works a duty from start to end,
+ * though it may be swapped at a break.
+ */
+function duty(id: string): { name: string; turn: number } | null {
+  const m = /^([^_|]+)_.*\|(T\w+)\|N(\d+)$/.exec(id);
+  return m && { name: `${m[1]}|${m[2]}`, turn: +m[3] };
+}
+/** How many trips ahead a bus is trusted to be the one that comes. */
+const TURNS_AHEAD = 2;
+
+/** The Vehicle that will make an arrival, if it is about. `before` means it still has an earlier trip to finish. */
+export function carrier({ trip }: Pick<Arrival, 'trip'>, vehicles: Vehicle[]): { vehicle: Vehicle; before: boolean } | null {
+  const name = typeof trip === 'string' ? trip : trip.id;
+  const own = vehicles.find((v) => (typeof trip === 'string' ? v.reported !== undefined && v.network === 'stcp' && tripKey(v.reported) === tripKey(name) : v.trip === trip && !v.guessed));
+  if (own) return { vehicle: own, before: false };
+  const due = duty(name);
+  if (!due) return null;
+  let best: { vehicle: Vehicle; turn: number } | null = null;
+  for (const vehicle of vehicles) {
+    const now = vehicle.network === 'stcp' && vehicle.reported ? duty(vehicle.reported) : null;
+    if (now?.name === due.name && now.turn < due.turn && due.turn - now.turn <= TURNS_AHEAD && now.turn > (best?.turn ?? -1)) best = { vehicle, turn: now.turn };
+  }
+  return best && { vehicle: best.vehicle, before: true };
+}
 
 /** The trip starting closest to a time, if any does within six hours. */
 const nearest = (trips: Trip[] | undefined, time: number): Trip | undefined => {
@@ -222,7 +264,7 @@ export class Fleet {
       const motion = bus.motion();
       if (bus.pattern.network === 'metrobus') metrobusLive = true;
       const late = t.exact ? bus.lateness(now) : undefined;
-      out.push(this.vehicle(`live:${key}`, bus.trip, bus.pattern, bus.path, motion, bus.time, { live: true, age, fleetNumber: t.report.id.replace(/^\[\w+\]/, ''), ...(late !== undefined && Math.abs(late) < ABSURD && { late }) }));
+      out.push(this.vehicle(`live:${key}`, bus.trip, bus.pattern, bus.path, motion, bus.time, { live: true, age, reported: t.report.trip, guessed: !t.exact, fleetNumber: t.report.id.replace(/^\[\w+\]/, ''), ...(late !== undefined && Math.abs(late) < ABSURD && { late }) }));
     }
     for (const d of this.delays.values()) {
       const step = dt > 0 && dt < 30 ? DELAY_RATE * dt : Infinity;
@@ -257,7 +299,7 @@ export class Fleet {
     return out;
   }
 
-  private vehicle(key: string, trip: Trip, pattern: Pattern, path: Path, motion: Motion, clock: number, rest: Pick<Vehicle, 'live' | 'age' | 'late' | 'fleetNumber'>): Vehicle {
+  private vehicle(key: string, trip: Trip, pattern: Pattern, path: Path, motion: Motion, clock: number, rest: Pick<Vehicle, 'live' | 'age' | 'late' | 'fleetNumber' | 'reported' | 'guessed'>): Vehicle {
     const type = pattern.network === 'stcp' && rest.fleetNumber ? busType(rest.fleetNumber) : null;
     return { key, network: pattern.network, pattern, model: type?.model ?? pattern.model, path, trip, clock, now: this.last, motion, at: path.at(motion.m), ...rest };
   }
@@ -268,8 +310,8 @@ export class Fleet {
   }
 
   /** The next departures from a stop, from the timetable and known delays. */
-  departures(stop: string, now: number, count: number): { line: string; color: string; headsign: string; in: number; live: boolean }[] {
-    const out: ReturnType<Fleet['departures']> = [];
+  departures(stop: string, now: number, count: number): Arrival[] {
+    const out: Arrival[] = [];
     /** Where Live buses are in their own trips. */
     const clocks = new Map([...this.buses.values()].filter((b) => b.exact).map(({ bus }) => [bus.trip, bus.time]));
     this.day.patterns.forEach((p, i) => {
@@ -280,7 +322,7 @@ export class Fleet {
           const delay = this.delays.get(t.id);
           const clock = clocks.get(t) ?? now - (delay?.shown ?? 0);
           const wait = t.dep[k] - clock;
-          if (wait >= 0 && wait < 3 * 3600) out.push({ line: badgeText(p), color: p.color, headsign: t.headsign, in: wait, live: !!delay || clocks.has(t) });
+          if (wait >= 0 && wait < 3 * 3600) out.push({ line: badgeText(p), color: p.color, headsign: t.headsign, in: wait, live: !!delay || clocks.has(t), trip: t });
         }
       });
     });

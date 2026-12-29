@@ -1,12 +1,12 @@
 import { LngLat, LngLatBounds, type Map as MapLibre } from 'maplibre-gl';
 import { addDays, DAYS_AHEAD, DAYS_BACK, inPorto } from '../shared/dates.ts';
 import { COLORS } from '../shared/names.ts';
-import { isBus, type Day, type Live, type LonLat, type Network, type Stop } from '../shared/types.ts';
+import { isBus, type Day, type Live, type LonLat, type Network, type Pattern, type Stop } from '../shared/types.ts';
 import { Clock, clockText } from './clock.ts';
 import { LineFilter } from './filter.ts';
 import { LiveFeeds, quickFetch, readArrivals } from './live.ts';
 import { BusStream } from './stream.ts';
-import { Fleet, progress, type Vehicle } from './fleet.ts';
+import { carrier, Fleet, progress, type Vehicle } from './fleet.ts';
 import { VehicleLayer } from './layer.ts';
 import { language, rememberedLanguage, setLanguage, t, type Language } from './i18n.ts';
 import { NETWORKS } from './lines.ts';
@@ -56,11 +56,16 @@ let selected: string | null = null;
 /** The stop whose arrivals are open. */
 let opened: Stop | null = null;
 let following = false;
+/** The stop the selected Vehicle was picked from, to go back to. */
+let origin: string | null = null;
+/** The route shown for the selected Vehicle. */
+let shown: Pattern | null = null;
 /** When the camera started moving towards the followed vehicle, and how long that takes, in milliseconds. */
 let approach = 0;
 const APPROACH = 900;
 
-const current = () => vehicles.find((v) => v.key === selected) ?? null;
+/** The selected Vehicle, even one of a network that is switched off. */
+const current = () => running.find((v) => v.key === selected) ?? null;
 
 const ui = new Ui({
   follow(yes) {
@@ -78,6 +83,16 @@ const ui = new Ui({
   },
   openStop,
   home,
+  back() {
+    if (origin) openStop(origin);
+    else home();
+  },
+  carrier: (a) => carrier(a, running),
+  ride(v) {
+    const from = opened?.id ?? null;
+    select(v);
+    origin = from;
+  },
   toggle(n) {
     if (on.has(n)) on.delete(n);
     else on.add(n);
@@ -114,6 +129,7 @@ const busStops = () => Object.values(day?.stops ?? {}).filter((s) => isBus(s.net
 
 function clearSelection(): void {
   selected = null;
+  origin = null;
   opened = null;
   following = false;
   showRoute(map, null);
@@ -142,6 +158,7 @@ function glide(v: Vehicle): void {
 
 function select(v: Vehicle): void {
   selected = v.key;
+  origin = null;
   following = true;
   opened = null;
   showVehicle(v);
@@ -150,6 +167,7 @@ function select(v: Vehicle): void {
 }
 
 function showVehicle(v: Vehicle): void {
+  shown = v.pattern;
   showRoute(map, isBus(v.network) ? v.path.slice(...v.pattern.visible) : null, v.pattern.color);
   ui.vehicle(current, day!, () => following);
 }
@@ -171,7 +189,7 @@ function showStop(stop: Stop): void {
     stop.network === 'stcp' && clock.present
       ? async () => {
           const list = readArrivals(await getJson(`/api/arrivals?stop=${encodeURIComponent(code)}`), Date.now());
-          return list.map((a) => ({ line: a.line, color: colors.get(a.line) ?? COLORS.stcp, headsign: a.headsign, in: (a.time - Date.now()) / 1000, live: true }));
+          return list.map((a) => ({ line: a.line, color: colors.get(a.line) ?? COLORS.stcp, headsign: a.headsign, trip: a.trip, in: (a.time - Date.now()) / 1000, live: true }));
         }
       : null;
   ui.stop(stop, () => fleet!.departures(id, secondsInto(day!) ?? 0, 10), ask);
@@ -189,7 +207,7 @@ function place(): boolean {
   const now = day && secondsInto(day);
   if (!fleet || now === null) return false;
   running = fleet.update(now, Date.now());
-  vehicles = running.filter((v) => on.has(v.network) && filter.vehicle(v.pattern, v.at));
+  vehicles = running.filter((v) => v.key === selected || (on.has(v.network) && filter.vehicle(v.pattern, v.at)));
   layer.vehicles = vehicles;
   return true;
 }
@@ -271,6 +289,8 @@ function frame(at: number): void {
   }
   if (!place() || !day) return;
   const v = current();
+  // A bus followed to the end of its trip sets off on another.
+  if (v && v.pattern !== shown && !ui.searching) showVehicle(v);
   if (v && following && !map.isMoving()) map.jumpTo({ center: v.at });
   let caption: [string, string] | null = null;
   // Buses get a popup with more in it instead.

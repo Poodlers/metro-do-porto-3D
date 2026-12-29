@@ -3,7 +3,7 @@ import { isBus, type Day, type Network, type Notice, type Stop } from '../shared
 import { busType } from '../shared/buses.ts';
 import { clockText } from './clock.ts';
 import { h, icon } from './dom.ts';
-import { badgeText, progress, type Vehicle } from './fleet.ts';
+import { badgeText, progress, type Vehicle, type Arrival } from './fleet.ts';
 import { favourites, isFavourite, toggleFavourite, type Favourite } from './favourites.ts';
 import { canFilter, type Choice, type Filtered, type LineFilter } from './filter.ts';
 import { language, t } from './i18n.ts';
@@ -16,20 +16,18 @@ export interface Actions {
   wholeLine(): void;
   openStop(id: string): void;
   home(): void;
+  /** Leaves a Vehicle for wherever it was picked from. */
+  back(): void;
+  /** The Vehicle that will make an arrival, if it is about. */
+  carrier(arrival: Arrival): { vehicle: Vehicle; before: boolean } | null;
+  /** Follows a Vehicle picked from a stop. */
+  ride(vehicle: Vehicle): void;
   toggle(network: Network): void;
   /** Picks a line, or lets it go. */
   pick(network: Filtered, id: string): void;
   clearFilters(): void;
   /** The menu was folded or unfolded, so the map has more or less room. */
   folded(): void;
-}
-
-interface Arrival {
-  line: string;
-  color: string;
-  headsign: string;
-  in: number;
-  live: boolean;
 }
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -267,16 +265,38 @@ export class Ui {
     this.search.value = '';
     const list = h('ul', { class: 'rows' });
     const note = h('p', { class: 'note' }, ask ? t.asking : '');
-    const fill = (items: Arrival[]) =>
+    let drawn = '';
+    let some = false;
+    const fill = (items: Arrival[]) => {
+      const found = items.map((a) => this.act.carrier(a));
+      some = found.some(Boolean);
+      // Rows are only replaced when they change, or a click would fall between two of them.
+      const now = JSON.stringify([items.map((a, i) => [a.line, a.headsign, a.live, minutes(a.in), found[i]?.vehicle.key, found[i]?.before])]);
+      if (now === drawn) return;
+      drawn = now;
+      const focused = [...list.children].findIndex((li) => li.contains(document.activeElement));
       list.replaceChildren(
-        ...items.map((a) =>
-          h('li', {}, h('div', {}, badge(a.line, a.color), h('span', { class: 'grow' }, a.headsign), a.live && h('i', { class: 'dot live', title: t.live }), h('time', {}, minutes(a.in)))),
-        ),
+        ...items.map((a, i) => {
+          const f = found[i];
+          const wait = minutes(a.in);
+          const parts = [
+            badge(a.line, a.color),
+            h('span', { class: 'grow' }, a.headsign, f?.before && h('small', {}, t.before)),
+            a.live && h('i', { class: 'dot live', title: t.live }),
+            h('time', {}, wait),
+          ];
+          // Asked again when clicked, as the bus will have moved on.
+          const go = () => { const v = this.act.carrier(a)?.vehicle; if (v) this.act.ride(v); };
+          return h('li', {}, f ? h('button', { class: 'due', 'aria-label': t.followIt(a.line, a.headsign, wait), onclick: go }, ...parts, icon('go')) : h('div', { class: 'due' }, ...parts));
+        }),
         ...(items.length ? [] : [h('li', {}, h('div', {}, t.nothing))]),
       );
+      if (focused >= 0) list.children[focused]?.querySelector('button')?.focus();
+    };
+    const say = (text: string) => { note.textContent = some ? `${text} ${t.tapToFollow}` : text; };
     const scheduled = () => {
       fill(departures());
-      note.textContent = departures().some((d) => d.live) ? t.someLive : t.allScheduled;
+      say(departures().some((d) => d.live) ? t.someLive : t.allScheduled);
     };
     let fromStcp: { items: Arrival[]; at: number } | null = null;
     let asked = -Infinity;
@@ -295,7 +315,7 @@ export class Ui {
         if (fromStcp?.items.length) {
           const gone = (performance.now() - fromStcp.at) / 1000;
           fill(fromStcp.items.map((a) => ({ ...a, in: a.in - gone })).filter((a) => a.in > -20));
-          note.textContent = t.fromStcp;
+          say(t.fromStcp);
         } else if (!ask || failed || fromStcp) scheduled();
       },
       null,
@@ -337,7 +357,7 @@ export class Ui {
   }
 
   private back(): HTMLElement {
-    return h('button', { class: 'icon back', 'aria-label': t.back, onclick: () => this.act.home() }, icon('back'));
+    return h('button', { class: 'icon back', 'aria-label': t.back, onclick: () => this.act.back() }, icon('back'));
   }
 
   vehicle(current: () => Vehicle | null, day: Day, following: () => boolean): void {
