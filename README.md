@@ -1,4 +1,4 @@
-# Metro do Porto 3D
+# Transportes do Porto 3D
 
 A live 3D map of Porto's transport: Metro, STCP and UNIR buses, metroBus and CP trains. It runs on your own computer, in Portuguese or English.
 

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LineFilter } from '../src/client/filter.ts';
 import type { Day, LonLat, Network, Pattern } from '../src/shared/types.ts';
 
@@ -23,7 +23,10 @@ const day = {
 } as unknown as Day;
 
 let f: LineFilter;
+let saved: Record<string, string>;
 beforeEach(() => {
+  saved = {};
+  vi.stubGlobal('localStorage', { getItem: (k: string) => saved[k] ?? null, setItem: (k: string, v: string) => void (saved[k] = v) });
   f = new LineFilter();
   f.useDay(day);
 });
@@ -46,6 +49,21 @@ describe('picking lines', () => {
     f.clear();
     expect(f.active()).toBe(false);
     expect(routes('metro')).toEqual(['A', 'B', 'Bx']);
+  });
+
+  it('remembers what was picked, until cleared', () => {
+    f.toggle('metro', 'A');
+    f.toggle('stcp', '2xx');
+    f.toggle('stcp', '204');
+    const again = new LineFilter();
+    again.useDay(day);
+    expect(day.patterns.filter((p) => p.network !== 'cp' && again.route(p)).map((p) => p.name)).toEqual(['A', '204', '8027', 'metroBus']);
+    again.clear();
+    expect(new LineFilter().active()).toBe(false);
+    for (const rubbish of ['{', '3', '{"metro": 4, "stcp": [1, null]}']) {
+      saved.lines = rubbish;
+      expect(new LineFilter().active()).toBe(false);
+    }
   });
 
   it('narrows an STCP group down to single lines', () => {

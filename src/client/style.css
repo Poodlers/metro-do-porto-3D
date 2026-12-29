@@ -29,7 +29,13 @@ button { border: 0; background: none; padding: 0; cursor: pointer; text-align: l
 #view { overflow-y: auto; margin: 0 -16px; padding: 0 16px 8px; scrollbar-width: thin; }
 h1 { font-size: 22px; line-height: 1; letter-spacing: -0.025em; margin: 2px 0 12px; }
 .title { display: flex; justify-content: space-between; align-items: center; margin: -2px 0 10px; flex: none; }
-.title h1 { margin: 0; }
+.title h1 { margin: 0; flex: 1; font-size: 18.5px; white-space: nowrap; }
+.fold { margin: 0 -8px 0 4px; }
+.fold svg { transition: transform 0.15s; }
+.panel.folded { padding-bottom: 14px; }
+.panel.folded .title { margin-bottom: -2px; }
+.panel.folded .search, .panel.folded #view { display: none; }
+.panel.folded .fold svg { transform: rotate(180deg); }
 .language { display: flex; padding: 2px; border-radius: 8px; background: var(--fill); }
 .language button { height: 24px; min-width: 30px; border-radius: 6px; font-size: 12px; font-weight: 600; text-align: center; color: var(--mute); }
 .language button[aria-pressed='true'] { background: var(--ink); color: #fff; }
@@ -144,5 +150,9 @@ h3 { font-size: 13px; font-weight: 600; color: var(--mute); margin: 16px 0 4px; 
   .panel { left: 8px; right: 8px; top: auto; bottom: 72px; width: auto; max-width: none; max-height: 46vh; }
   .ride { left: 8px; right: 8px; top: 8px; width: auto; }
   .bar { bottom: 10px; }
+  /* The panel opens upwards here. */
+  .fold svg { transform: rotate(180deg); }
+  .panel.folded .fold svg { transform: none; }
+  body:has(.panel.folded) .maplibregl-ctrl-bottom-right { bottom: 130px; }
 }
-@media (prefers-reduced-motion: reduce) { .switch, .switch::after { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .switch, .switch::after, .fold svg { transition: none; } }

@@ -1,4 +1,5 @@
 import { COLORS } from '../shared/names.ts';
+import { recall, remember, words } from './storage.ts';
 import type { Day, LonLat, Network, Pattern } from '../shared/types.ts';
 
 /** Networks whose lines can be picked one by one. The others are only on or off. */
@@ -40,6 +41,8 @@ export function cpLines(pts: LonLat[]): string[] {
 /** "2xx" for 200 to 299, "M" for the night lines; anything else stands alone. */
 export const stcpGroup = (line: string) => (/^\d{3}$/.test(line) ? `${line[0]}xx` : /^\d+M$/.test(line) ? 'M' : line);
 
+const KEY = 'lines';
+
 export interface Choice {
   id: string;
   color: string;
@@ -50,6 +53,16 @@ export class LineFilter {
   private picked: Record<Filtered, Set<string>> = { metro: new Set(), stcp: new Set(), cp: new Set() };
   private day: Day | null = null;
   private trains = new Map<Pattern, string[]>();
+
+  /** Starts with what was picked last time. */
+  constructor() {
+    const saved = recall(KEY) as Partial<Record<Filtered, unknown>> | null;
+    for (const n of FILTERED) this.picked[n] = new Set(words(saved?.[n]));
+  }
+
+  private save(): void {
+    remember(KEY, Object.fromEntries(FILTERED.map((n) => [n, [...this.picked[n]]])));
+  }
 
   useDay(day: Day): void {
     this.day = day;
@@ -70,10 +83,12 @@ export class LineFilter {
     if (!set.delete(id)) set.add(id);
     // A group takes its lines along.
     else if (n === 'stcp') for (const line of [...set]) if (stcpGroup(line) === id) set.delete(line);
+    this.save();
   }
 
   clear(): void {
     for (const n of FILTERED) this.picked[n].clear();
+    this.save();
   }
 
   /** Should this route's track and stops be drawn? */

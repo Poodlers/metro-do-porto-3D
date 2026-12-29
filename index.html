@@ -3,8 +3,8 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Metro do Porto 3D</title>
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='9' fill='%2316191d'/><path d='M8 23V10l8 8 8-8v13' fill='none' stroke='%23ebbc14' stroke-width='3.6' stroke-linejoin='round' stroke-linecap='round'/></svg>" />
+    <title>Transportes do Porto 3D</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='9' fill='%2316191d'/><path d='M8 10h16M16 10v13' fill='none' stroke='%23ebbc14' stroke-width='3.6' stroke-linejoin='round' stroke-linecap='round'/></svg>" />
     <link rel="stylesheet" href="/src/client/style.css" />
   </head>
   <body>
@@ -12,11 +12,12 @@
     <canvas id="overlay"></canvas>
     <aside class="glass panel" id="panel">
       <div class="title">
-        <h1>Metro do Porto <span>3D</span></h1>
+        <h1>Transportes do Porto <span>3D</span></h1>
         <div class="language" id="language" role="group" aria-label="Língua / Language">
           <button value="pt" lang="pt" aria-label="Português" aria-pressed="false">PT</button>
           <button value="en" lang="en" aria-label="English" aria-pressed="true">EN</button>
         </div>
+        <button class="icon fold" id="fold" aria-controls="search view" aria-expanded="true"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 12.5 5-5 5 5" /></svg></button>
       </div>
       <label class="search">
         <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5" /><path d="m13.2 13.2 4 4" /></svg>

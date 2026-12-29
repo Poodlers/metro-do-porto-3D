@@ -10,6 +10,8 @@ const lateness = (late: number) => {
 const en = {
   networks: { metro: 'Metro', stcp: 'STCP buses', unir: 'UNIR buses', metrobus: 'metroBus', cp: 'CP Trains' } as Record<Network, string>,
   search: 'Stop or station',
+  fold: 'Collapse menu',
+  unfold: 'Expand menu',
   tabs: { lines: 'Lines', favourites: 'Favourites' },
   shown: 'On the map',
   clear: 'Clear filters',
@@ -81,6 +83,8 @@ const en = {
 const pt: typeof en = {
   networks: { metro: 'Metro', stcp: 'Autocarros STCP', unir: 'Autocarros UNIR', metrobus: 'metroBus', cp: 'Comboios CP' },
   search: 'Paragem ou estação',
+  fold: 'Recolher menu',
+  unfold: 'Expandir menu',
   tabs: { lines: 'Linhas', favourites: 'Favoritos' },
   shown: 'No mapa',
   clear: 'Limpar filtros',

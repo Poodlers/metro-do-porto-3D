@@ -11,12 +11,14 @@ import { NETWORKS } from './lines.ts';
 import { addLayers, createMap, showConstruction, showNetworks, showRoofs, showRoute, showRoutes } from './map.ts';
 import { Roofs } from './roofs.ts';
 import { Overlay } from './overlay.ts';
+import { recall, remember, words } from './storage.ts';
 import { metresText, Ui } from './ui.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const loading = $('loading');
 const clock = new Clock();
-const on = new Set<Network>(NETWORKS.map((n) => n.id));
+const off = words(recall('off'));
+const on = new Set<Network>(NETWORKS.map((n) => n.id).filter((n) => !off.includes(n)));
 const filter = new LineFilter();
 /** Stops the routes on the map call at. */
 let served = new Set<string>();
@@ -65,6 +67,7 @@ const ui = new Ui({
   toggle(n) {
     if (on.has(n)) on.delete(n);
     else on.add(n);
+    remember('off', NETWORKS.map((x) => x.id).filter((x) => !on.has(x)));
     showNetworks(map, on);
     layer.stops = busStops();
   },
@@ -72,11 +75,20 @@ const ui = new Ui({
     filter.toggle(n, id);
     drawRoutes();
   },
+  folded() {
+    map.easeTo({ padding: room(), duration: 250 });
+  },
   clearFilters() {
     filter.clear();
     drawRoutes();
   },
 });
+
+/** The space the panels take, so that whatever is being looked at stays clear of them. */
+function room() {
+  if (innerWidth > 720) return { left: ui.folded ? 0 : 368, top: 190, right: 0, bottom: 60 };
+  return { left: 0, top: 100, right: 0, bottom: ui.folded ? 130 : innerHeight * 0.45 };
+}
 
 function drawRoutes(): void {
   if (!day || !fleet) return;
@@ -111,15 +123,16 @@ function home(): void {
 
 function glide(v: Vehicle): void {
   approach = performance.now();
-  map.easeTo({ center: v.at, zoom: Math.max(map.getZoom(), 17.3), pitch: Math.max(map.getPitch(), 58), duration: APPROACH });
+  map.easeTo({ center: v.at, zoom: Math.max(map.getZoom(), 17.3), pitch: Math.max(map.getPitch(), 58), padding: room(), duration: APPROACH });
 }
 
 function select(v: Vehicle): void {
   selected = v.key;
   following = true;
   opened = null;
-  glide(v);
   showVehicle(v);
+  // Last, as showing it may fold the menu and move the map.
+  glide(v);
 }
 
 function showVehicle(v: Vehicle): void {
@@ -131,8 +144,8 @@ function openStop(id: string): void {
   const stop: Stop | undefined = day?.stops[id];
   if (!stop || !fleet) return;
   clearSelection();
-  map.easeTo({ center: stop.at, zoom: Math.max(map.getZoom(), 16.2), duration: 900 });
   showStop(stop);
+  map.easeTo({ center: stop.at, zoom: Math.max(map.getZoom(), 16.2), padding: room(), duration: 900 });
 }
 
 function showStop(stop: Stop): void {
@@ -289,6 +302,7 @@ async function start(): Promise<void> {
   speak(language);
   layer = new VehicleLayer();
   addLayers(map, layer);
+  showNetworks(map, on);
   overlay = new Overlay($<HTMLCanvasElement>('overlay'), map);
   // While following, every camera change (zoom, turn, tilt) stays centred on the vehicle,
   // and the approach glides onto it even though it keeps moving.
@@ -308,8 +322,7 @@ async function start(): Promise<void> {
       findRoofs();
     }, 400);
   });
-  // Keep whatever is being looked at clear of the panel.
-  const clear = () => map.setPadding(innerWidth > 720 ? { left: 368, top: 190, right: 0, bottom: 60 } : { left: 0, top: 100, right: 0, bottom: innerHeight * 0.45 });
+  const clear = () => map.setPadding(room());
   clear();
   addEventListener('resize', clear);
   map.on('click', (e) => {

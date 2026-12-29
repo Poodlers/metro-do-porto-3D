@@ -8,6 +8,7 @@ import { favourites, isFavourite, toggleFavourite, type Favourite } from './favo
 import { canFilter, type Choice, type Filtered, type LineFilter } from './filter.ts';
 import { language, t } from './i18n.ts';
 import { NETWORKS } from './lines.ts';
+import { recall, remember } from './storage.ts';
 import { inkOn } from './overlay.ts';
 
 export interface Actions {
@@ -19,6 +20,8 @@ export interface Actions {
   /** Picks a line, or lets it go. */
   pick(network: Filtered, id: string): void;
   clearFilters(): void;
+  /** The menu was folded or unfolded, so the map has more or less room. */
+  folded(): void;
 }
 
 interface Arrival {
@@ -53,6 +56,12 @@ export const mood = (late: number) => (Math.round(late / 60) > 3 ? 'bad' : late 
 
 /** The panels. Each view replaces the last; `tick` keeps the open one up to date. */
 export class Ui {
+  private panel = $('panel');
+  private folder = $('fold');
+  /** Whether the user keeps the menu folded. */
+  private closed = recall('folded') === true;
+  /** A stop has nowhere else to show, so it opens a folded menu for as long as it is looked at. */
+  private peeking = false;
   private view = $('view');
   private ride = $('ride');
   private search = $('search') as HTMLInputElement;
@@ -62,6 +71,13 @@ export class Ui {
   private stopTurn = 0;
 
   constructor(private act: Actions) {
+    this.folder.addEventListener('click', () => {
+      this.closed = !this.folded;
+      this.peeking = false;
+      remember('folded', this.closed);
+      this.fold();
+    });
+    this.panel.classList.toggle('folded', this.closed);
     this.search.addEventListener('input', () => this.onSearch());
     this.search.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') this.view.querySelector<HTMLButtonElement>('.rows button')?.click();
@@ -70,6 +86,7 @@ export class Ui {
     addEventListener('keydown', (e) => {
       if (e.key === '/' && !(e.target instanceof HTMLInputElement)) {
         e.preventDefault();
+        if (this.folded) this.folder.click();
         this.search.focus();
       }
     });
@@ -144,6 +161,7 @@ export class Ui {
   }
 
   home(on: Set<Network>, filter: LineFilter, counts: () => Map<Network, { all: number; live: number }>, notices: Notice[]): void {
+    this.peek(false);
     this.ride.hidden = true;
     if (document.activeElement !== this.search) this.search.value = '';
     if (this.tab === 'favourites') return this.favourites();
@@ -197,12 +215,32 @@ export class Ui {
     );
   }
 
+  get folded(): boolean {
+    return this.closed && !this.peeking;
+  }
+
+  private fold(): void {
+    this.folder.setAttribute('aria-expanded', String(!this.folded));
+    const label = this.folded ? t.unfold : t.fold;
+    this.folder.setAttribute('aria-label', label);
+    this.folder.title = label;
+    if (this.panel.classList.contains('folded') === this.folded) return;
+    this.panel.classList.toggle('folded', this.folded);
+    this.act.folded();
+  }
+
+  private peek(on: boolean): void {
+    this.peeking = on;
+    this.fold();
+  }
+
   get searching(): boolean {
     return !!this.search.value.trim();
   }
 
   /** Says everything static again, after a change of language. */
   relabel(): void {
+    this.fold();
     this.search.placeholder = t.search;
     this.search.setAttribute('aria-label', t.search);
     if (this.searching) this.onSearch();
@@ -223,6 +261,7 @@ export class Ui {
   }
 
   stop(stop: Stop, departures: () => Arrival[], ask: (() => Promise<Arrival[]>) | null): void {
+    this.peek(true);
     this.ride.hidden = true;
     this.search.value = '';
     const list = h('ul', { class: 'rows' });
@@ -303,6 +342,7 @@ export class Ui {
   vehicle(current: () => Vehicle | null, day: Day, following: () => boolean): void {
     const first = current();
     if (!first) return;
+    this.peek(false);
     this.search.value = '';
     const color = first.pattern.color;
     const title = t.to(first.trip.headsign || day.stops[first.pattern.stops[first.pattern.stops.length - 1]].name);
