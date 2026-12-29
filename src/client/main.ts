@@ -1,22 +1,26 @@
 import { LngLat, LngLatBounds, type Map as MapLibre } from 'maplibre-gl';
 import { addDays, DAYS_AHEAD, DAYS_BACK, inPorto } from '../shared/dates.ts';
 import { COLORS } from '../shared/names.ts';
-import { inStreet, isBus, type Day, type Live, type LonLat, type Network, type Pattern, type Stop } from '../shared/types.ts';
+import { isBus, type Day, type Live, type LonLat, type Network, type Pattern, type Stop } from '../shared/types.ts';
 import { Clock, clockText } from './clock.ts';
 import { HEARD_FROM, Horn } from './horn.ts';
 import { LineFilter } from './filter.ts';
 import { LiveFeeds, quickFetch, readArrivals } from './live.ts';
 import { BusStream } from './stream.ts';
-import { carrier, Fleet, progress, type Vehicle } from './fleet.ts';
+import { carrier, Fleet, predict, progress, type Vehicle } from './fleet.ts';
 import { MODELS_FROM, VehicleLayer } from './layer.ts';
 import { HereControl } from './here.ts';
 import { language, rememberedLanguage, setLanguage, t, type Language } from './i18n.ts';
 import { NETWORKS } from './lines.ts';
-import { addLayers, createMap, pixelsPerMetre, showConstruction, showNetworks, showRoofs, showRoute, showRoutes } from './map.ts';
+import { addLayers, createMap, pixelsPerMetre, seeThrough, showConstruction, showNetworks, showRoofs, showRoute, showRoutes } from './map.ts';
 import { Roofs } from './roofs.ts';
+import { standsOf, type Stand } from '../shared/stands.ts';
 import { Overlay } from './overlay.ts';
 import { recall, remember, words } from './storage.ts';
 import { metresText, Ui } from './ui.ts';
+import { TripPlanner } from './planner.ts';
+import { Playback } from './playback.ts';
+import { unzipped } from '../shared/unzip.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const loading = $('loading');
@@ -27,6 +31,8 @@ const filter = new LineFilter();
 const horn = new Horn();
 /** Stops the routes on the map call at. */
 let served = new Set<string>();
+/** Where the sign of each stop stands. */
+let stands = new Map<string, Stand>();
 
 async function getJson<T>(url: string): Promise<T> {
   const res = await fetch(url);
@@ -38,9 +44,7 @@ async function getJson<T>(url: string): Promise<T> {
 async function getDay(date: string): Promise<Day & { construction: LonLat[] }> {
   const res = await fetch(`/days/${date}.json.gz`);
   if (!res.ok) throw new Error(res.status === 404 ? t.noDay : t.answered(res.status));
-  const body = await res.blob();
-  const [a, b] = new Uint8Array(await body.slice(0, 2).arrayBuffer());
-  return new Response(a === 0x1f && b === 0x8b ? body.stream().pipeThrough(new DecompressionStream('gzip')) : body).json();
+  return (await unzipped(res)).json();
 }
 
 const stream = new BusStream();
@@ -67,8 +71,13 @@ let shown: Pattern | null = null;
 let approach = 0;
 const APPROACH = 900;
 
+/** The Trip Planner, once the map is there. While it is open it has the map to itself. */
+let planner: TripPlanner | null = null;
+const planning = () => !!planner?.open;
+let playback: Playback | null = null;
+
 /** The selected Vehicle, even one of a network that is switched off. */
-const current = () => running.find((v) => v.key === selected) ?? null;
+const current = () => planning() ? null : running.find((v) => v.key === selected) ?? null;
 
 const ui = new Ui({
   follow(yes) {
@@ -107,7 +116,7 @@ const ui = new Ui({
     else on.add(n);
     remember('off', NETWORKS.map((x) => x.id).filter((x) => !on.has(x)));
     showNetworks(map, on);
-    layer.stops = streetStops();
+    layer.stands = shownStands();
   },
   pick(n, id) {
     filter.toggle(n, id);
@@ -131,10 +140,41 @@ function room() {
 function drawRoutes(): void {
   if (!day || !fleet) return;
   served = showRoutes(map, day, fleet.paths, (p) => filter.route(p));
-  layer.stops = streetStops();
+  layer.stands = shownStands();
 }
 
-const streetStops = () => Object.values(day?.stops ?? {}).filter((s) => inStreet(s.network) && on.has(s.network) && served.has(s.id));
+const shownStands = () => planning() ? planner!.stops().flatMap((id) => stands.get(id) ?? []) : [...stands.values()].filter((s) => on.has(s.network) && served.has(s.id));
+
+/** Switches between the live map and the Trip Planner. The live map is left as it was, to come back to. */
+let left: { selected: string | null; following: boolean } | null = null;
+function setMode(plan: boolean): void {
+  if (!planner || planning() === plan) return;
+  if (plan) {
+    left = { selected, following };
+    following = false;
+  }
+  planner.show(plan);
+  document.body.classList.toggle('planning', plan);
+  for (const b of document.querySelectorAll<HTMLButtonElement>('#modes button')) b.setAttribute('aria-pressed', String((b.value === 'plan') === plan));
+  ui.plan(plan);
+  showNetworks(map, plan ? new Set() : on);
+  map.getCanvas().style.cursor = '';
+  if (plan) {
+    showRoute(map, null);
+  } else {
+    selected = left?.selected ?? null;
+    const v = current();
+    following = !!v && !!left?.following;
+    if (v) {
+      showVehicle(v);
+      if (following) glide(v);
+    }
+  }
+  layer.stands = shownStands();
+  placed = 0;
+  map.setPadding(room());
+  if (plan) planner.frame();
+}
 
 function clearSelection(): void {
   selected = null;
@@ -232,9 +272,10 @@ function place(): boolean {
   // One that has turned round carries on as its next trip.
   const turned = selected && !current() && running.find((v) => v.before === selected);
   if (turned) carryOn(turned);
-  vehicles = running.filter((v) => v.key === selected || (on.has(v.network) && filter.vehicle(v.pattern, v.at)));
+  const next = planning() ? planner!.next() : null;
+  vehicles = planning() ? (next ? [next] : []) : running.filter((v) => v.key === selected || (on.has(v.network) && filter.vehicle(v.pattern, v.at)));
   layer.vehicles = vehicles;
-  layer.selected = selected;
+  layer.selected = planning() ? (next?.key ?? null) : selected;
   return true;
 }
 
@@ -248,6 +289,7 @@ async function useDate(date: string): Promise<void> {
     day = next;
     fleet = new Fleet(next);
     layer.fleet = fleet;
+    stands = standsOf(next, fleet.paths);
     filter.useDay(next);
     drawRoutes();
     showConstruction(map, next.construction);
@@ -313,6 +355,15 @@ function frame(at: number): void {
     fetching = day.date;
     loading.hidden = true;
   }
+  if (playback?.playing) {
+    playback.tick(at);
+    if (layer.clear !== playback.close) seeThrough(map, (layer.clear = playback.close));
+    layer.star = playback.star;
+    vehicles = playback.star ? [playback.star.vehicle] : [];
+    layer.vehicles = vehicles;
+    layer.selected = playback.star?.vehicle.key ?? null;
+    return;
+  }
   if (at - placed >= pause() && place()) {
     placed = at;
     const v = current();
@@ -324,7 +375,8 @@ function frame(at: number): void {
     if (map.getZoom() >= MODELS_FROM) map.triggerRepaint();
     else drawOverlay();
   }
-  ui.tick(at);
+  if (planning()) planner!.tick();
+  else ui.tick(at);
 }
 
 /** When Vehicles were last moved. */
@@ -352,7 +404,8 @@ function drawOverlay(): void {
     const p = progress(v, day);
     caption = p.atStop ? [day.stops[v.pattern.stops[v.motion.stop]].name, ` · ${v.network === 'metrobus' || v.network === 'tram' ? t.atStop : t.atStation}`] : [p.to, ` · ${metresText(p.left)}`];
   }
-  overlay.draw(vehicles, selected, caption);
+  // In a Playback the Vehicle itself is there to be seen.
+  overlay.draw(playback?.playing ? [] : vehicles, planning() ? null : selected, caption);
   ui.bubble(v && isBus(v.network) ? v : null, day, overlay.anchor);
 }
 
@@ -369,8 +422,11 @@ function speak(l: Language): void {
       el.setAttribute('title', text);
       el.setAttribute('aria-label', text);
     }
+  for (const b of document.querySelectorAll<HTMLButtonElement>('#modes button')) b.textContent = t.plan.modes[b.value as 'live' | 'plan'];
   ui.relabel();
+  planner?.relabel();
   if (!day || ui.searching) return;
+  if (planning()) return;
   if (current()) ui.vehicle(current, day, () => following);
   else if (opened) showStop(opened);
   else home();
@@ -395,6 +451,25 @@ async function start(): Promise<void> {
   showNetworks(map, on);
   overlay = new Overlay($<HTMLCanvasElement>('overlay'), map);
   map.on('render', drawOverlay);
+  planner = new TripPlanner(map, {
+    late: () => { const now = clock.present && fleet && day && secondsInto(day); return now ? fleet!.lateness(now) : {}; },
+    running: () => (clock.present ? running : []),
+    room,
+    play: (j) => {
+      const known = clock.present && planner!.today ? running : [];
+      void playback!.start(j, (l) => predict(l.trip, l.pattern, known).model).then(() => document.body.classList.add('playing'), (e: Error) => console.warn('No Playback', e));
+    },
+    changed: () => { layer.stands = shownStands(); placed = 0; },
+  });
+  playback = new Playback(map, () => {
+    document.body.classList.remove('playing');
+    layer.star = null;
+    seeThrough(map, (layer.clear = false));
+    placed = 0;
+    planner!.frame();
+  });
+  layer.traveller = playback.traveller;
+  for (const b of document.querySelectorAll<HTMLButtonElement>('#modes button')) b.addEventListener('click', () => setMode(b.value === 'plan'));
   // While following, every camera change (zoom, turn, tilt) stays centred on the vehicle,
   // and the approach glides onto it even though it keeps moving.
   map.setTransformCameraUpdate(({ center }) => {
@@ -426,6 +501,7 @@ async function start(): Promise<void> {
   clear();
   addEventListener('resize', clear);
   map.on('click', (e) => {
+    if (planning()) return;
     const v = overlay.pick(e.point.x, e.point.y);
     if (v) return select(v);
     const { x, y } = e.point;
@@ -435,7 +511,7 @@ async function start(): Promise<void> {
   addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && selected) home();
   });
-  map.on('mousemove', (e) => (map.getCanvas().style.cursor = overlay.pick(e.point.x, e.point.y) ? 'pointer' : ''));
+  map.on('mousemove', (e) => (map.getCanvas().style.cursor = planning() ? planner!.cursor : overlay.pick(e.point.x, e.point.y) ? 'pointer' : ''));
   for (const id of ['stops-rail', 'stops-bus', 'stops-unir', 'stops-tram']) map.on('mouseenter', id, () => (map.getCanvas().style.cursor = 'pointer'));
 
   const picker = $<HTMLInputElement>('picker');
@@ -461,7 +537,7 @@ async function start(): Promise<void> {
     home();
     setPresent();
   });
-  if (import.meta.env.DEV) Object.assign(window, { debug: { map, clock, get vehicles() { return vehicles; }, select, openStop } });
+  if (import.meta.env.DEV) Object.assign(window, { debug: { map, clock, planner, playback, get vehicles() { return vehicles; }, select, openStop } });
   const listen = () => stream.listen(!document.hidden);
   document.addEventListener('visibilitychange', listen);
   listen();

@@ -24,15 +24,22 @@
         </div>
         <button class="icon fold" id="fold" aria-controls="search view" aria-expanded="true"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 12.5 5-5 5 5" /></svg></button>
       </div>
+      <div class="tabs modes" id="modes" role="group">
+        <button value="live" aria-pressed="true"></button>
+        <button value="plan" aria-pressed="false"></button>
+      </div>
       <label class="search">
         <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5" /><path d="m13.2 13.2 4 4" /></svg>
         <input id="search" type="search" placeholder="Stop or station" aria-label="Stop or station" autocomplete="off" />
         <kbd>/</kbd>
       </label>
       <div id="view"></div>
+      <div id="planner" hidden></div>
     </aside>
     <section class="bubble" id="bubble" hidden></section>
     <section class="glass ride" id="ride" hidden></section>
+    <div class="glass" id="playback" hidden></div>
+    <div class="glass hint" id="hint" role="status" hidden></div>
     <footer class="glass bar" id="bar">
       <button id="present" class="chip" aria-pressed="true"><i class="dot"></i><span id="present-text">Now</span></button>
       <output id="time">--:--</output>

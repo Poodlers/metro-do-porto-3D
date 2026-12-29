@@ -8,6 +8,7 @@ import { favourites, isFavourite, toggleFavourite, type Favourite } from './favo
 import { canFilter, type Choice, type Filtered, type LineFilter } from './filter.ts';
 import { language, t } from './i18n.ts';
 import { NETWORKS } from './lines.ts';
+import { logo } from './logos.ts';
 import { recall, remember } from './storage.ts';
 import { SOUNDS } from './horn.ts';
 import { inkOn } from './overlay.ts';
@@ -73,9 +74,16 @@ export class Ui {
   private frame: (() => void) | null = null;
   private ticked = 0;
   private stopTurn = 0;
+  /** The Trip Planner has taken the menu's place, with a fold of its own. */
+  private planning = false;
+  private planClosed = false;
 
   constructor(private act: Actions) {
     this.folder.addEventListener('click', () => {
+      if (this.planning) {
+        this.planClosed = !this.planClosed;
+        return this.fold();
+      }
       this.closed = !this.folded;
       this.peeking = false;
       remember('folded', this.closed);
@@ -88,7 +96,7 @@ export class Ui {
       if (e.key === 'Escape') act.home();
     });
     addEventListener('keydown', (e) => {
-      if (e.key === '/' && !(e.target instanceof HTMLInputElement)) {
+      if (e.key === '/' && !this.planning && !(e.target instanceof HTMLInputElement)) {
         e.preventDefault();
         if (this.folded) this.folder.click();
         this.search.focus();
@@ -153,7 +161,7 @@ export class Ui {
     const kind = s.network === 'stcp' ? t.stcpStop(s.id.split(':')[1]) : t.networks[s.network];
     return h('li', { class: 'with-star' },
       h('button', { disabled: gone, onclick: () => { this.search.blur(); this.act.openStop(s.id); } },
-        h('span', { class: 'dot', style: `background:${NETWORKS.find((n) => n.id === s.network)?.color}` }),
+        h('span', { class: 'mark' }, logo(s.network)),
         h('span', { class: 'grow' }, h('b', {}, s.name), h('small', {}, gone ? `${kind} · ${t.notToday}` : kind))),
       this.star(s, changed));
   }
@@ -229,7 +237,14 @@ export class Ui {
   }
 
   get folded(): boolean {
-    return this.closed && !this.peeking;
+    return this.planning ? this.planClosed : this.closed && !this.peeking;
+  }
+
+  /** Makes way for the Trip Planner, or takes over again. */
+  plan(on: boolean): void {
+    this.planning = on;
+    this.planClosed = false;
+    this.fold();
   }
 
   private fold(): void {
@@ -333,7 +348,7 @@ export class Ui {
         } else if (!ask || failed || fromStcp) scheduled();
       },
       null,
-      h('div', { class: 'head' }, this.back(), h('h2', {}, stop.name), this.star(stop)),
+      h('div', { class: 'head' }, this.back(), logo(stop.network, 24), h('h2', {}, stop.name), this.star(stop)),
       list,
       note,
     );

@@ -44,6 +44,12 @@ Search for a stop or click one. Click an arrival to follow the vehicle that will
 
 ![Arrivals at the Av. Aliados stop](media/stop.jpg)
 
+### Plan a trip
+
+The Trip Planner tab finds the way from one place to another. Type a place, an address or a stop, or drop pins on the map, and compare up to five ways to get there, with every walk, wait and ride. Delays known now are counted in. Everything is worked out in the browser, so nobody else learns where you are going.
+
+Press play on a suggestion to watch it in 3D: a little traveller walks to the stop, waits impatiently, gets on when the doors open, rides along and walks on to the destination, all in about a minute.
+
 ### On a phone
 
 <img src="media/phone.jpg" width="300" alt="The map on a phone">
@@ -93,6 +99,7 @@ A live bus reports about every 10 seconds, some 15 seconds after the fact. Where
 | `npx tsx scripts/fetch-rails.ts` | Refreshes the railway tracks and platforms from OpenStreetMap |
 | `npx tsx scripts/fetch-platforms.ts` | Looks up the platforms CP last gave each train, in two months of timetables |
 | `npx tsx scripts/fetch-roads.ts` | Refreshes the streets around STCP routes; run it when STCP changes its routes |
+| `npx tsx scripts/fetch-planner.ts` | Refreshes the places and footpaths of the Trip Planner from OpenStreetMap |
 | `blender --background --factory-startup --python models/build.py` | Rebuilds the vehicle models |
 
 ## Credits
@@ -108,4 +115,5 @@ A live bus reports about every 10 seconds, some 15 seconds after the fact. Where
   - Urban and regional trains: ["Soundwalk Sao Bento"](https://freesound.org/people/digitopia/sounds/77622/) by digitopia (Sampling Plus 1.0). The recording does not say which train sounded its horn.
   - Alfa Pendular: ["Pendolino Train 20090429"](https://freesound.org/people/Nuno_Mor%C3%A3o/sounds/76723/) by Nuno Morão ([CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)).
   - Intercidades: ["Electric Freight Train 20090429"](https://freesound.org/people/Nuno_Mor%C3%A3o/sounds/76722/) by Nuno Morão (CC BY-NC 4.0), an electric locomotive whose class is not stated.
+- The logos of Metro do Porto, STCP, UNIR and CP come from their own sites and belong to them. They only show whose stop is whose: this site is not theirs, nor endorsed by them.
 - The vehicle models are our own, built in Blender from photographs and published dimensions.

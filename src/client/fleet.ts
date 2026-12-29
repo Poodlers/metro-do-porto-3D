@@ -1,4 +1,5 @@
 import { busType } from '../shared/buses.ts';
+import { tripName } from '../planner/journey.ts';
 import { inTunnel, Path } from '../shared/geo.ts';
 import { LiveBus, locate } from '../shared/live.ts';
 import { motionAt, timeAt, type Motion } from '../shared/motion.ts';
@@ -99,6 +100,13 @@ export function carrier({ trip }: Pick<Arrival, 'trip'>, vehicles: Vehicle[]): {
     if (now?.name === due.name && now.turn < due.turn && due.turn - now.turn <= TURNS_AHEAD && now.turn > (best?.turn ?? -1)) best = { vehicle, turn: now.turn };
   }
   return best && { vehicle: best.vehicle, before: true };
+}
+
+/** What will make a Trip: the very Vehicle, if it is about, or else what usually does. */
+export function predict(trip: Pick<Trip, 'id' | 'dep'>, pattern: Pattern, vehicles: Vehicle[]): { model: Model; fleetNumber?: string; vehicle?: Vehicle } {
+  const own = vehicles.find((v) => v.pattern.network === pattern.network && v.trip.id === trip.id && v.trip.dep[0] === trip.dep[0] && !v.guessed);
+  const vehicle = own ?? (pattern.network === 'stcp' ? carrier({ trip: trip.id }, vehicles)?.vehicle : undefined);
+  return vehicle ? { model: vehicle.model, vehicle, ...(vehicle.fleetNumber && { fleetNumber: vehicle.fleetNumber }) } : { model: pattern.model };
 }
 
 /** The trip starting closest to a time, if any does within six hours. */
@@ -314,6 +322,20 @@ export class Fleet {
   private vehicle(key: string, trip: Trip, pattern: Pattern, path: Path, motion: Motion, clock: number, rest: Pick<Vehicle, 'live' | 'before' | 'age' | 'late' | 'fleetNumber' | 'reported' | 'guessed'>): Vehicle {
     const type = pattern.network === 'stcp' && rest.fleetNumber ? busType(rest.fleetNumber) : null;
     return { key, network: pattern.network, pattern, model: type?.model ?? pattern.model, path, trip, clock, now: this.last, motion, at: path.at(motion.m), ...rest };
+  }
+
+  /** Seconds late of each Trip heard from, by `tripName`. */
+  lateness(now: number): Record<string, number> {
+    const out: Record<string, number> = {};
+    for (const { bus, exact } of this.buses.values()) {
+      const late = exact ? bus.lateness(now) : undefined;
+      if (late !== undefined && Math.abs(late) < ABSURD) out[tripName(bus.trip)] = Math.round(late);
+    }
+    for (const [id, { shown }] of this.delays) {
+      const trip = nearest(this.trains.get(id), now);
+      if (trip) out[tripName(trip)] = Math.round(shown);
+    }
+    return out;
   }
 
   /** Is a place along this shape underground? */

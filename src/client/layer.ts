@@ -2,12 +2,14 @@ import { MercatorCoordinate, type CustomLayerInterface, type CustomRenderMethodI
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { inStreet, isBus, type LonLat, type Model, type Stop } from '../shared/types.ts';
-import { COLORS } from '../shared/names.ts';
-import { CONSISTS, lengthOf, SIGNS } from './consist.ts';
+import { inStreet, isBus, type LonLat, type Model, type Network } from '../shared/types.ts';
+import { CONSISTS, DOORS, lengthOf, SIGNS } from './consist.ts';
 import type { LookName } from './dots.ts';
 import { sight } from './fog.ts';
 import { standOn, type Fleet, type Vehicle } from './fleet.ts';
+import type { Stand } from '../shared/stands.ts';
+import { facing, standMeshes, type StandMeshes } from './stands.ts';
+import type { Traveller } from './traveller.ts';
 import { signPanel, SignSheet, signText } from './signs.ts';
 
 const CAPACITY: Record<Model, number> = {
@@ -34,6 +36,24 @@ interface Batch {
   ghosts: number;
 }
 
+/** The Vehicle of a Playback, whose doors move. */
+export interface Star {
+  vehicle: Vehicle;
+  /** The side the doors open on, as seen by its driver. */
+  side: 'l' | 'r';
+  /** From 0, closed, to 1. */
+  open: number;
+  /** Metres it keeps to the right of its path. */
+  aside: number;
+  under(m: number): boolean;
+}
+
+/** Metres buses keep to the right of the middle of the road. */
+export const ASIDE = 1.7;
+/** Marks a section without its door leaves. */
+const BARE = '-bare';
+const leafOf = (o: THREE.Object3D | null): string => (o ? (/-[lr][fb]$/.exec(o.name)?.[0] ?? leafOf(o.parent)) : '');
+
 /** How many times larger than life vehicles are drawn, so that they stay visible when zoomed out. */
 export function enlarge(zoom: number, { network, model }: Pick<Vehicle, 'network' | 'model'>): number {
   // Buses and trams stay close to life size, or they would not fit between the buildings.
@@ -51,9 +71,14 @@ export class VehicleLayer implements CustomLayerInterface {
   /** The Vehicle shown however far away it is. */
   selected: string | null = null;
   fleet: Fleet | null = null;
-  stops: Stop[] = [];
-  /** Where, how far around and for which stops the poles were last placed. */
-  private planted: { stops: Stop[]; at: MercatorCoordinate; within: number } | null = null;
+  star: Star | null = null;
+  traveller: Traveller | null = null;
+  /** Draws everything over the buildings, which are see-through meanwhile. */
+  clear = false;
+  /** The stops whose signs are shown. */
+  stands: Stand[] = [];
+  /** Where, how far around and for which stops the signs were last placed. */
+  private planted: { stands: Stand[]; at: MercatorCoordinate; within: number } | null = null;
 
   private map!: MapLibre;
   private renderer!: THREE.WebGLRenderer;
@@ -62,7 +87,7 @@ export class VehicleLayer implements CustomLayerInterface {
   private batches = new Map<string, Batch>();
   private panels = new Map<string, Panel[]>();
   private sheet!: SignSheet;
-  private poles!: Record<'stcp' | 'unir' | 'tram', THREE.InstancedMesh>;
+  private signs!: Record<Network, StandMeshes>;
 
   onAdd(map: MapLibre, gl: WebGLRenderingContext | WebGL2RenderingContext): void {
     this.map = map;
@@ -82,8 +107,8 @@ export class VehicleLayer implements CustomLayerInterface {
         for (const p of panels) this.scene.add(p.solid, p.ghost);
         this.panels.set(`${model}/${node}`, panels);
       }
-    this.poles = { stcp: pole(COLORS.stcp), unir: pole(COLORS.unir), tram: tramPole() };
-    this.scene.add(...Object.values(this.poles));
+    this.signs = standMeshes();
+    this.scene.add(...Object.values(this.signs).flat().map((s) => s.mesh));
     for (const model of Object.keys(CONSISTS) as Model[]) void this.loadModel(model);
   }
 
@@ -99,44 +124,51 @@ export class VehicleLayer implements CustomLayerInterface {
     } catch (e) {
       console.warn(`No ${model} model, drawing boxes instead`, e);
     }
-    for (const section of CONSISTS[model]) {
-      const key = `${model}/${section.node}`;
+    for (const { node, length } of CONSISTS[model]) {
+      const key = `${model}/${node}`;
       if (this.batches.has(key)) continue;
-      const meshes = nodes.get(section.node) ?? [box(section.length)];
-      const batch: Batch = { solid: [], ghost: [], solids: 0, ghosts: 0 };
-      // Parts are joined into one, painted corner by corner, so that a section takes one draw instead of one per colour. Lights glow, so they stay apart.
-      const joined = new Map<string, { glow: THREE.Color; parts: THREE.BufferGeometry[] }>();
-      for (const mesh of meshes) {
-        const source = mesh.material as THREE.MeshStandardMaterial;
-        const geometry = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
-        for (const name of Object.keys(geometry.attributes)) if (name !== 'position' && name !== 'normal') geometry.deleteAttribute(name);
-        mesh.updateWorldMatrix(true, false);
-        geometry.applyMatrix4(mesh.matrixWorld);
-        // glTF is Y-up; the map scene is east, north, up.
-        if (nodes.has(section.node)) geometry.applyMatrix4(new THREE.Matrix4().makeRotationX(Math.PI / 2));
-        const { color } = source;
-        const glow = source.name.startsWith('light') ? source.color : new THREE.Color(0);
-        const n = geometry.attributes.position.count;
-        geometry.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: n }, () => color.toArray()).flat(), 3));
-        const group = joined.get(glow.getHexString());
-        if (group) group.parts.push(geometry);
-        else joined.set(glow.getHexString(), { glow, parts: [geometry] });
-      }
-      for (const { glow, parts } of joined.values()) {
-        const geometry = mergeGeometries(parts);
-        const solid = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: glow });
-        const ghost = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: glow, transparent: true, opacity: 0.42, depthTest: false });
-        for (const [list, material, order] of [[batch.solid, solid, 0], [batch.ghost, ghost, 1]] as const) {
-          const m = new THREE.InstancedMesh(geometry, material, CAPACITY[model]);
-          m.frustumCulled = false;
-          m.renderOrder = order;
-          m.count = 0;
-          list.push(m);
-          this.scene.add(m);
-        }
-      }
-      this.batches.set(key, batch);
+      const meshes = nodes.get(node) ?? [box(length)];
+      const tilted = nodes.has(node);
+      this.batches.set(key, this.batch(meshes, tilted, CAPACITY[model]));
+      // The one in a Playback moves its doors, so it is drawn in parts.
+      for (const leaf of new Set(meshes.map(leafOf))) this.batches.set(key + (leaf || BARE), this.batch(meshes.filter((m) => leafOf(m) === leaf), tilted, 8));
     }
+  }
+
+  /** Parts are joined into one, painted corner by corner, so that a section takes one draw instead of one per colour. Lights glow, so they stay apart. */
+  private batch(meshes: THREE.Mesh[], tilted: boolean, capacity: number): Batch {
+    const batch: Batch = { solid: [], ghost: [], solids: 0, ghosts: 0 };
+    const joined = new Map<string, { glow: THREE.Color; parts: THREE.BufferGeometry[] }>();
+    for (const mesh of meshes) {
+      const source = mesh.material as THREE.MeshStandardMaterial;
+      const geometry = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
+      for (const name of Object.keys(geometry.attributes)) if (name !== 'position' && name !== 'normal') geometry.deleteAttribute(name);
+      mesh.updateWorldMatrix(true, false);
+      geometry.applyMatrix4(mesh.matrixWorld);
+      // glTF is Y-up; the map scene is east, north, up.
+      if (tilted) geometry.applyMatrix4(new THREE.Matrix4().makeRotationX(Math.PI / 2));
+      const { color } = source;
+      const glow = source.name.startsWith('light') ? source.color : new THREE.Color(0);
+      const n = geometry.attributes.position.count;
+      geometry.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: n }, () => color.toArray()).flat(), 3));
+      const group = joined.get(glow.getHexString());
+      if (group) group.parts.push(geometry);
+      else joined.set(glow.getHexString(), { glow, parts: [geometry] });
+    }
+    for (const { glow, parts } of joined.values()) {
+      const geometry = mergeGeometries(parts);
+      const solid = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: glow });
+      const ghost = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: glow, transparent: true, opacity: 0.42, depthTest: false });
+      for (const [list, material, order] of [[batch.solid, solid, 0], [batch.ghost, ghost, 1]] as const) {
+        const m = new THREE.InstancedMesh(geometry, material, capacity);
+        m.frustumCulled = false;
+        m.renderOrder = order;
+        m.count = 0;
+        list.push(m);
+        this.scene.add(m);
+      }
+    }
+    return batch;
   }
 
   render(_gl: WebGLRenderingContext | WebGL2RenderingContext, args: CustomRenderMethodInput): void {
@@ -174,9 +206,11 @@ export class VehicleLayer implements CustomLayerInterface {
       send(m.instanceMatrix, m.count);
       send(m.geometry.attributes.place as THREE.InstancedBufferAttribute, m.count);
     }
-    this.placePoles(zoom, centre, unit, reach);
+    this.placeStands(zoom, centre, unit, reach);
     this.renderer.resetState();
+    if (this.clear) this.renderer.clearDepth();
     this.renderer.render(this.scene, this.camera);
+    this.traveller?.draw(this.renderer, this.camera, centre, unit);
   }
 
   /** Metres from the middle of the view beyond which nothing can be seen. */
@@ -191,16 +225,18 @@ export class VehicleLayer implements CustomLayerInterface {
     const away = Math.hypot(cx, cy);
     if (away > reach + 200 || (away > sight(zoom) && v.key !== this.selected)) return;
     // Buses share a road line in both directions: keep to the right.
-    const aside = isBus(v.network) ? 1.7 * k : 0;
+    const star = this.star?.vehicle === v ? this.star : null;
+    const aside = (star ? star.aside : isBus(v.network) ? ASIDE : 0) * k;
     const text = zoom >= SIGNS_FROM && SIGNS[v.model] ? signText(v) : null;
     for (const s of CONSISTS[v.model]) {
-      const batch = this.batches.get(`${v.model}/${s.node}`);
+      const key = `${v.model}/${s.node}`;
+      const batch = this.batches.get(star ? key + BARE : key);
       if (!batch) continue;
       const m = v.motion.m + s.offset * k;
       const [fx, fy] = local(standOn(v.path, m + s.length * 0.36 * k));
       const [bx, by] = local(standOn(v.path, m - s.length * 0.36 * k));
       const angle = Math.atan2(fy - by, fx - bx);
-      const under = this.fleet!.underground(v.pattern, m);
+      const under = star ? star.under(m) : this.fleet!.underground(v.pattern, m);
       const list = under ? batch.ghost : batch.solid;
       const index = under ? batch.ghosts++ : batch.solids++;
       if (index >= list[0].instanceMatrix.count) continue;
@@ -208,6 +244,7 @@ export class VehicleLayer implements CustomLayerInterface {
       matrix.scale(scale.set(k, k, k));
       matrix.setPosition((fx + bx) / 2 + Math.sin(angle) * aside, (fy + by) / 2 - Math.cos(angle) * aside, 0.12);
       for (const mesh of list) mesh.setMatrixAt(index, matrix);
+      if (star) this.leaves(key, star, !!s.flipped, under);
       if (!text) continue;
       for (const panel of this.panels.get(`${v.model}/${s.node}`) ?? []) {
         const sign = under ? panel.ghost : panel.solid;
@@ -219,32 +256,52 @@ export class VehicleLayer implements CustomLayerInterface {
     }
   }
 
-  /** Poles stand still, so they are only placed again once the view has moved well away from where they were. */
-  private placePoles(zoom: number, centre: MercatorCoordinate, unit: number, reach: number): void {
-    const poles = Object.values(this.poles);
-    if (zoom < 15.6) {
-      for (const mesh of poles) mesh.visible = false;
+  /** Draws the door leaves of a section, which `matrix` has just placed, slid aside as far as they are open. */
+  private leaves(key: string, star: Star, flipped: boolean, under: boolean): void {
+    for (const side of ['l', 'r'] as const)
+      for (const way of ['f', 'b'] as const) {
+        const batch = this.batches.get(`${key}-${side}${way}`);
+        if (!batch) continue;
+        const open = (star.side === side) !== flipped ? star.open : 0;
+        // Out of the doorway first, then along the side.
+        const out = Math.min(1, open * 5) * 0.05 * (side === 'l' ? 1 : -1);
+        const along = Math.max(0, (open - 0.1) / 0.9) * DOORS[star.vehicle.model].slide * (way === 'f' ? 1 : -1);
+        slid.makeTranslation(along, out, 0).premultiply(matrix);
+        const list = under ? batch.ghost : batch.solid;
+        const index = under ? batch.ghosts++ : batch.solids++;
+        if (index < list[0].instanceMatrix.count) for (const mesh of list) mesh.setMatrixAt(index, slid);
+      }
+  }
+
+  /** Signs stand still, so they are only placed again once the view has moved well away from where they were. */
+  private placeStands(zoom: number, centre: MercatorCoordinate, unit: number, reach: number): void {
+    const parts = Object.values(this.signs).flat();
+    if (zoom < 15.2) {
+      for (const { mesh } of parts) mesh.visible = false;
       return;
     }
+    facing.value = (-this.map.getBearing() * Math.PI) / 180;
     const view = Math.min(reach, 1800);
     const old = this.planted;
     const moved = old ? Math.hypot(old.at.x - centre.x, old.at.y - centre.y) / unit : Infinity;
-    if (!old || old.stops !== this.stops || moved + view > old.within || old.within > view * 3 + 600) {
+    if (!old || old.stands !== this.stands || moved + view > old.within || old.within > view * 3 + 600) {
       const within = view * 1.5 + 200;
-      for (const mesh of poles) mesh.count = 0;
-      for (const { at, network } of this.stops) {
+      for (const { mesh } of parts) mesh.count = 0;
+      for (const { at, along, network } of this.stands) {
         const c = MercatorCoordinate.fromLngLat(at);
         const [x, y] = [(c.x - centre.x) / unit, (centre.y - c.y) / unit];
-        const mesh = this.poles[network as 'stcp' | 'unir' | 'tram'];
-        if (Math.hypot(x, y) > within || mesh.count >= mesh.instanceMatrix.count) continue;
-        matrix.makeScale(1.2, 1.2, 1.2).setPosition(x, y, 0);
-        mesh.setMatrixAt(mesh.count++, matrix);
+        if (Math.hypot(x, y) > within) continue;
+        for (const { mesh, fixed } of this.signs[network]) {
+          if (mesh.count >= mesh.instanceMatrix.count) continue;
+          matrix.makeRotationZ(fixed ? (-along * Math.PI) / 180 : 0).scale(scale.set(1.2, 1.2, 1.2)).setPosition(x, y, 0);
+          mesh.setMatrixAt(mesh.count++, matrix);
+        }
       }
-      for (const mesh of poles) send(mesh.instanceMatrix, mesh.count);
-      this.planted = { stops: this.stops, at: centre, within };
+      for (const { mesh } of parts) send(mesh.instanceMatrix, mesh.count);
+      this.planted = { stands: this.stands, at: centre, within };
     }
     const { at } = this.planted!;
-    for (const mesh of poles) {
+    for (const { mesh } of parts) {
       mesh.visible = mesh.count > 0;
       mesh.position.set((at.x - centre.x) / unit, (centre.y - at.y) / unit, 0);
     }
@@ -260,40 +317,11 @@ function send(a: THREE.InstancedBufferAttribute, count: number): void {
 }
 
 const matrix = new THREE.Matrix4();
+const slid = new THREE.Matrix4();
 const scale = new THREE.Vector3();
 
 /** Stand-in for a section whose model has not loaded. */
 function box(length: number): THREE.Mesh {
   const g = new THREE.BoxGeometry(length, 2.5, 3).translate(0, 0, 1.7);
   return new THREE.Mesh(g, new THREE.MeshStandardMaterial({ name: 'line' }));
-}
-
-/** A bus stop: a post with a flag. */
-const pole = (flagColor: string) =>
-  standing([[new THREE.BoxGeometry(0.09, 0.09, 2.7).translate(0, 0, 1.35), 0x6d7278], [new THREE.BoxGeometry(0.1, 0.62, 0.8).translate(0, 0.3, 2.5), flagColor]]);
-
-/** A tram stop: a dark iron post on a foot, with a round sign in cream and ochre. */
-const tramPole = () => {
-  const disc = (radius: number, thick: number) => new THREE.CylinderGeometry(radius, radius, thick, 20).rotateZ(Math.PI / 2).translate(0, 0, 2.75);
-  return standing([
-    [new THREE.CylinderGeometry(0.05, 0.05, 2.7, 8).rotateX(Math.PI / 2).translate(0, 0, 1.35), 0x23332c],
-    [new THREE.CylinderGeometry(0.09, 0.14, 0.35, 8).rotateX(Math.PI / 2).translate(0, 0, 0.17), 0x23332c],
-    [disc(0.4, 0.08), COLORS.tram],
-    [disc(0.28, 0.11), 0xf0e2b8],
-  ]);
-};
-
-/** Something that stands at many stops, put together from coloured parts. */
-function standing(parts: [THREE.BufferGeometry, THREE.ColorRepresentation][]): THREE.InstancedMesh {
-  const g = mergeGeometries(parts.map(([part, shade]) => {
-    const p = part.toNonIndexed();
-    p.deleteAttribute('uv');
-    const color = new THREE.Color(shade).toArray();
-    p.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: p.attributes.position.count }, () => color).flat(), 3));
-    return p;
-  }));
-  const mesh = new THREE.InstancedMesh(g, new THREE.MeshLambertMaterial({ vertexColors: true }), 1500);
-  mesh.frustumCulled = false;
-  mesh.count = 0;
-  return mesh;
 }

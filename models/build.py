@@ -3,14 +3,18 @@
   blender --background --factory-startup --python models/build.py -- [model ...] [--preview DIR]
 
 Our own low-detail models, drawn from photographs and published dimensions. Metres; +X is forward, +Y left, +Z up.
-Each section (see src/client/consist.ts) is one node centred on the origin. Materials
-starting with "light" glow.
+Each section (see src/client/consist.ts) is one node centred on the origin. Its door leaves are its children, named
+after the side they are on (l, r) and the way they slide (f, b): "body-rf". Materials starting with "light" glow.
+The Traveller of the Playback is built in traveller.py.
 """
 import math
 import os
 import sys
 
 import bpy
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from traveller import build_traveller  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -21,6 +25,8 @@ COLORS = {
     "lime": "#b9d532", "red": "#c9252c", "mbyellow": "#f2e21b", "amber": "#c98a2b",
     "tramochre": "#b8651f", "tramcream": "#ead9a8", "tramwood": "#7a4a22", "tramroof": "#5d564c", "brass": "#c9a24a",
     "teal": "#4fc9b0", "stcpgreen": "#2fae7a",
+    "doorway": "#d9b777", "skin": "#e8b48c", "cheek": "#dd9478", "hair": "#4a2c1a", "eye": "#ffffff", "pupil": "#1b1512",
+    "jacket": "#ffc21a", "jacketdark": "#dc9c08", "trousers": "#2c4a7c", "shoe": "#d8372f", "sole": "#f4f1ea", "pack": "#1f8a83", "packdark": "#15625d", "mouth": "#7a2320",
     "light_head": "#fff3d0", "light_tail": "#d4161c",
 }
 
@@ -45,7 +51,14 @@ class Section:
     """Collects faces by material and turns them into one object."""
 
     def __init__(self, name):
-        self.name, self.verts, self.faces, self.mats, self.smooth = name, [], [], [], []
+        self.name, self.verts, self.faces, self.mats, self.smooth, self.leaves = name, [], [], [], [], {}
+
+    def leaf(self, side, way):
+        """The door leaves on one side that slide the same way."""
+        key = ("l" if side > 0 else "r") + ("f" if way > 0 else "b")
+        if key not in self.leaves:
+            self.leaves[key] = Section(f"{self.name}-{key}")
+        return self.leaves[key]
 
     def face(self, pts, mat, smooth=False):
         i = len(self.verts)
@@ -135,6 +148,8 @@ class Section:
         bpy.ops.object.mode_set(mode="OBJECT")
         mesh.set_sharp_from_angle(angle=math.radians(32))
         obj.select_set(False)
+        for leaf in self.leaves.values():
+            leaf.finish().parent = obj
         return obj
 
 
@@ -156,15 +171,22 @@ def glazing(s, x0, x1, y, z, every, pillar="black", width=0.09):
 
 
 def door(s, x, y, z, width, sides=(1, -1), frame="black", leaves=2):
-    """A glazed door standing just proud of the side."""
+    """A glazed door standing just proud of the side. Its leaves are parts of their own, which slide aside over a dark
+    doorway; see DOORS in src/client/consist.ts."""
     for side in sides:
-        lo, hi = sorted((side * (y - 0.04), side * (y + 0.012)))
-        s.box((x - width / 2, x + width / 2), (lo, hi), z, frame)
-        lo, hi = sorted((side * y, side * (y + 0.024)))
-        leaf = width / leaves
+        def on(part, x0, x1, y0, y1, z0, z1, mat):
+            lo, hi = sorted((side * (y + y0), side * (y + y1)))
+            part.box((x0, x1), (lo, hi), (z0, z1), mat)
+        x0, x1 = x - width / 2, x + width / 2
+        on(s, x0, x1, -0.04, 0.006, *z, "doorway")
+        on(s, x0, x1, -0.04, 0.010, z[0], z[0] + 0.05, "metroyellow")  # edge of the step
+        on(s, x - 0.02, x + 0.02, -0.04, 0.009, z[0] + 0.05, z[1], "brass")  # pole to hold on to
+        size = width / leaves
         for k in range(leaves):
-            a = x - width / 2 + k * leaf
-            s.box((a + 0.06, a + leaf - 0.06), (lo, hi), (z[0] + 0.14, z[1] - 0.12), "glass")
+            a = x0 + k * size
+            leaf = s.leaf(side, 1 if k else -1)
+            on(leaf, a, a + size, 0.011, 0.016, *z, frame)
+            on(leaf, a + 0.06, a + size - 0.06, 0.014, 0.026, z[0] + 0.14, z[1] - 0.12, "glass")
 
 
 # ---------------------------------------------------------------- vehicles
@@ -666,7 +688,11 @@ def tram():
     return [s.finish()]
 
 
-BUILDERS = {f.__name__: f for f in (bus, citybus, unirbus, articulated, doubledecker, ecity, zhongtong, mini, metrobus, tram, eurotram, cp3400, alfa, intercidades)}
+def traveller():
+    return build_traveller(material)
+
+
+BUILDERS = {f.__name__: f for f in (bus, citybus, unirbus, articulated, doubledecker, ecity, zhongtong, mini, metrobus, tram, eurotram, cp3400, alfa, intercidades, traveller)}
 
 
 def preview(objects, folder, name):
@@ -709,7 +735,8 @@ def main():
         bpy.ops.wm.read_factory_settings(use_empty=True)
         objects = BUILDERS[name]()
         for o in objects:
-            o.select_set(True)
+            for part in (o, *o.children_recursive):
+                part.select_set(True)
         bpy.ops.export_scene.gltf(filepath=os.path.join(target, name + ".glb"), export_format="GLB", use_selection=True, export_yup=True, export_apply=False)
         print("BUILT", name, [(o.name, len(o.data.polygons), tuple(round(d, 2) for d in o.dimensions)) for o in objects])
         if folder:

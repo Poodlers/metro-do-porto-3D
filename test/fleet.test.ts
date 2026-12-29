@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Fleet, progress, carrier, type Vehicle } from '../src/client/fleet.ts';
+import { Fleet, predict, progress, carrier, type Vehicle } from '../src/client/fleet.ts';
 import type { BusReport, Day, Live, LonLat, Network, Pattern } from '../src/shared/types.ts';
 import { Path } from '../src/shared/geo.ts';
 
@@ -248,5 +248,27 @@ describe('the vehicle behind an arrival', () => {
     expect(found.filter(Boolean).length).toBeGreaterThan(0);
     found.forEach((c, i) => c && expect([c.vehicle.trip, c.before]).toEqual([due[i].trip, false]));
     expect(carrier(due[0], running.map((v) => ({ ...v, guessed: true })))).toBeNull();
+  });
+});
+
+describe('for the Trip Planner', () => {
+  it('tells how late each Trip on the road is, by name', () => {
+    const f = new Fleet(day);
+    f.report(live([bus()], [{ trip: 'train', delay: 120, time: EPOCH }]), 1200, EPOCH);
+    f.update(1200, EPOCH);
+    const late = f.lateness(1200);
+    expect(late['train@1000']).toBe(120);
+    expect(Object.keys(late).sort()).toEqual(['200_0_1|350|D1|T1|N1@1000', 'train@1000']);
+  });
+
+  it('predicts the very bus when it is known, and the usual one when it is not', () => {
+    const f = new Fleet(day);
+    f.report(live([bus({ id: '1335' })]), 1200, EPOCH);
+    const running = f.update(1200, EPOCH);
+    const [now, later, other] = [day.trips[0], day.trips[1], day.trips[2]];
+    expect(predict(now, day.patterns[0], running)).toMatchObject({ model: 'zhongtong', fleetNumber: '1335' });
+    // Two Trips on, on the same duty.
+    expect(predict(later, day.patterns[0], running).model).toBe('zhongtong');
+    expect(predict({ ...other, id: '300_0_1|1|D1|T9|N1' }, day.patterns[1], running)).toEqual({ model: 'bus' });
   });
 });
