@@ -9,6 +9,7 @@ import { LiveFeeds, quickFetch, readArrivals } from './live.ts';
 import { BusStream } from './stream.ts';
 import { carrier, Fleet, progress, type Vehicle } from './fleet.ts';
 import { MODELS_FROM, VehicleLayer } from './layer.ts';
+import { HereControl } from './here.ts';
 import { language, rememberedLanguage, setLanguage, t, type Language } from './i18n.ts';
 import { NETWORKS } from './lines.ts';
 import { addLayers, createMap, pixelsPerMetre, showConstruction, showNetworks, showRoofs, showRoute, showRoutes } from './map.ts';
@@ -162,6 +163,12 @@ function home(): void {
 function glide(v: Vehicle): void {
   approach = performance.now();
   map.easeTo({ center: v.at, zoom: Math.max(map.getZoom(), 17.3), pitch: Math.max(map.getPitch(), 58), padding: room(), duration: APPROACH });
+}
+
+/** Looks at where the person is, leaving any Vehicle that was being followed. */
+function goHere(at: LonLat, zoom: number): void {
+  following = false;
+  map.easeTo({ center: at, zoom: Math.max(map.getZoom(), zoom), padding: room(), duration: 1200 });
 }
 
 function select(v: Vehicle): void {
@@ -357,7 +364,7 @@ function speak(l: Language): void {
   $('present-text').textContent = t.present;
   $('picker').setAttribute('aria-label', t.pickTime);
   if (!day) loading.textContent = t.loading;
-  for (const [part, text] of [['zoom-in', t.zoomIn], ['zoom-out', t.zoomOut], ['compass', t.north], ['attrib-button', t.credits]])
+  for (const [part, text] of [['zoom-in', t.zoomIn], ['zoom-out', t.zoomOut], ['here', t.here], ['compass', t.north], ['attrib-button', t.credits]])
     for (const el of document.querySelectorAll(`.maplibregl-ctrl-${part}`)) {
       el.setAttribute('title', text);
       el.setAttribute('aria-label', text);
@@ -377,6 +384,10 @@ async function start(): Promise<void> {
   speak(rememberedLanguage());
   for (const b of document.querySelectorAll<HTMLButtonElement>('#language button')) b.addEventListener('click', () => speak(b.value as Language));
   map = await createMap();
+  // Added last, it stands above the zoom buttons.
+  map.addControl(new HereControl(goHere), 'bottom-right');
+  // On a phone these buttons stand above the menu.
+  new ResizeObserver(() => document.body.style.setProperty('--menu', `${$('panel').offsetHeight}px`)).observe($('panel'));
   // The map's own buttons exist only now.
   speak(language);
   layer = new VehicleLayer();

@@ -162,6 +162,17 @@ h3 { font-size: 13px; font-weight: 600; color: var(--mute); margin: 16px 0 4px; 
   /* The panel opens upwards here. */
   .fold svg { transform: rotate(180deg); }
   .panel.folded .fold svg { transform: none; }
-  body:has(.panel.folded) .maplibregl-ctrl-bottom-right { bottom: 130px; }
+  /* The map's buttons stand above the menu, however tall it is. */
+  body .maplibregl-ctrl-bottom-right { bottom: calc(var(--menu, 0px) + 78px); }
 }
+
+/* Where the person is */
+.maplibregl-ctrl-here svg { display: block; width: 20px; height: 20px; margin: auto; fill: none; stroke: #333; stroke-width: 2; stroke-linecap: round; }
+.maplibregl-ctrl-here .full { fill: #333; stroke: none; }
+.maplibregl-ctrl-here.busy svg { animation: seek 1s ease-in-out infinite alternate; }
+@keyframes seek { to { opacity: 0.25; } }
+.here { width: 18px; height: 18px; border-radius: 50%; background: #1a73e8; border: 3px solid #fff; box-shadow: 0 0 0 7px rgb(26 115 232 / 0.22), 0 1px 5px rgb(0 0 0 / 0.4); pointer-events: none; }
+.here-note { left: 50%; bottom: 84px; transform: translateX(-50%); padding: 12px 18px; font-weight: 600; width: max-content; max-width: min(420px, calc(100vw - 32px)); z-index: 4; }
+
+@media (max-width: 720px) { .here-note { bottom: auto; top: 120px; } }
 @media (prefers-reduced-motion: reduce) { .switch, .switch::after, .fold svg { transition: none; } }

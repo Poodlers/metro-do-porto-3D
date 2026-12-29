@@ -87,6 +87,11 @@ const en = {
     : 'A CP Cut-off Station is missing from the timetable, so some trains may show too far out.',
   zoomIn: 'Zoom in',
   zoomOut: 'Zoom out',
+  here: 'Go to my location',
+  hereYou: 'You are here',
+  hereDenied: 'Your browser is not letting this site see your location. You can allow it in the site settings, next to the address.',
+  hereUnknown: 'Your location could not be found.',
+  hereOutside: 'You are outside the area of this map.',
   north: 'Drag to rotate map, click to reset north',
   credits: 'Toggle attribution',
 };
@@ -171,6 +176,11 @@ const pt: typeof en = {
     : 'Falta no horário uma das estações onde o mapa da CP termina, por isso alguns comboios podem aparecer demasiado longe.',
   zoomIn: 'Aproximar',
   zoomOut: 'Afastar',
+  here: 'Ir para a minha localização',
+  hereYou: 'Está aqui',
+  hereDenied: 'O navegador não permite que este site veja a sua localização. Pode autorizá-lo nas definições do site, junto ao endereço.',
+  hereUnknown: 'Não foi possível encontrar a sua localização.',
+  hereOutside: 'Está fora da área deste mapa.',
   north: 'Arraste para rodar o mapa, clique para repor o norte',
   credits: 'Mostrar ou ocultar créditos',
 };
