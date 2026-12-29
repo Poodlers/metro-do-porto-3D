@@ -15,7 +15,7 @@ const ROUTES: [Network, string, LonLat[]][] = [
   ['metro', 'A', []], ['metro', 'B', []], ['metro', 'Bx', []], ['stcp', '200', []], ['stcp', '204', []], ['stcp', '305', []], ['stcp', '1M', []], ['stcp', '10M', []], ['stcp', 'ZC', []],
   ['cp', 'marco', [BENTO, CAMPANHA, ERMESINDE, MARCO]], ['cp', 'braga', [BENTO, CAMPANHA, ERMESINDE, TROFA, LOUSADO, NINE]], ['cp', 'guimaraes', [CAMPANHA, ERMESINDE, TROFA, LOUSADO]],
   ['cp', 'aveiro', [CAMPANHA, OVAR]], ['cp', 'leixoes', [LECA, CAMPANHA, OVAR]], ['cp', 'intercidades', [NINE, LOUSADO, TROFA, ERMESINDE, CAMPANHA, OVAR]],
-  ['unir', '8027', []], ['metrobus', 'metroBus', []],
+  ['unir', '8027', []], ['unir', '8001', []], ['unir', '5013', []], ['metrobus', 'metroBus', []],
 ];
 const day = {
   shapes: ROUTES.map(([, , pts]) => ({ pts, tunnels: [] })),
@@ -45,7 +45,7 @@ describe('picking lines', () => {
     f.toggle('metro', 'B');
     expect(routes('metro')).toEqual(['B', 'Bx']);
     expect([f.active(), f.active('metro'), f.active('stcp')]).toEqual([true, true, false]);
-    expect([routes('stcp').length, routes('unir').length, routes('metrobus').length]).toEqual([6, 1, 1]);
+    expect([routes('stcp').length, routes('unir').length, routes('metrobus').length]).toEqual([6, 3, 1]);
     f.clear();
     expect(f.active()).toBe(false);
     expect(routes('metro')).toEqual(['A', 'B', 'Bx']);
@@ -57,13 +57,24 @@ describe('picking lines', () => {
     f.toggle('stcp', '204');
     const again = new LineFilter();
     again.useDay(day);
-    expect(day.patterns.filter((p) => p.network !== 'cp' && again.route(p)).map((p) => p.name)).toEqual(['A', '204', '8027', 'metroBus']);
+    expect(day.patterns.filter((p) => p.network !== 'cp' && again.route(p)).map((p) => p.name)).toEqual(['A', '204', '8027', '8001', '5013', 'metroBus']);
     again.clear();
     expect(new LineFilter().active()).toBe(false);
     for (const rubbish of ['{', '3', '{"metro": 4, "stcp": [1, null]}']) {
       saved.lines = rubbish;
       expect(new LineFilter().active()).toBe(false);
     }
+  });
+
+  it('picks UNIR lines by the thousand', () => {
+    expect(f.choices('unir').map((c) => c.id)).toEqual(['5xxx', '8xxx']);
+    f.toggle('unir', '8xxx');
+    expect(routes('unir')).toEqual(['8027', '8001']);
+    expect(routes('stcp')).toHaveLength(6);
+    const again = new LineFilter();
+    expect(again.has('unir', '8xxx')).toBe(true);
+    f.toggle('unir', '8xxx');
+    expect(routes('unir')).toHaveLength(3);
   });
 
   it('narrows an STCP group down to single lines', () => {

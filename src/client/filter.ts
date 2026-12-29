@@ -3,7 +3,7 @@ import { recall, remember, words } from './storage.ts';
 import type { Day, LonLat, Network, Pattern } from '../shared/types.ts';
 
 /** Networks whose lines can be picked one by one. The others are only on or off. */
-export const FILTERED = ['metro', 'stcp', 'cp'] as const;
+export const FILTERED = ['metro', 'stcp', 'unir', 'cp'] as const;
 export type Filtered = (typeof FILTERED)[number];
 export const canFilter = (n: Network): n is Filtered => (FILTERED as readonly Network[]).includes(n);
 
@@ -41,6 +41,9 @@ export function cpLines(pts: LonLat[]): string[] {
 /** "2xx" for 200 to 299, "M" for the night lines; anything else stands alone. */
 export const stcpGroup = (line: string) => (/^\d{3}$/.test(line) ? `${line[0]}xx` : /^\d+M$/.test(line) ? 'M' : line);
 
+/** "5xxx" for 5000 to 5999. */
+export const unirGroup = (line: string) => (/^\d{4}$/.test(line) ? `${line[0]}xxx` : line);
+
 const KEY = 'lines';
 
 export interface Choice {
@@ -50,7 +53,7 @@ export interface Choice {
 
 /** Which lines the map is narrowed down to. Nothing picked means everything. */
 export class LineFilter {
-  private picked: Record<Filtered, Set<string>> = { metro: new Set(), stcp: new Set(), cp: new Set() };
+  private picked: Record<Filtered, Set<string>> = { metro: new Set(), stcp: new Set(), unir: new Set(), cp: new Set() };
   private day: Day | null = null;
   private trains = new Map<Pattern, string[]>();
 
@@ -98,6 +101,7 @@ export class LineFilter {
     const set = this.picked[n];
     if (n === 'metro') return set.has(p.line[0]);
     if (n === 'cp') return (this.trains.get(p) ?? []).every((l) => set.has(l));
+    if (n === 'unir') return set.has(unirGroup(p.name));
     const group = stcpGroup(p.name);
     if (!set.has(group)) return false;
     return set.has(p.name) || ![...set].some((l) => l !== group && stcpGroup(l) === group);
@@ -110,10 +114,11 @@ export class LineFilter {
     return (this.trains.get(p) ?? []).some(on) && cpLinesAt(at).some(on);
   }
 
-  /** What can be picked: metro lines, STCP groups, CP lines. */
+  /** What can be picked: metro lines, STCP and UNIR groups, CP lines. */
   choices(n: Filtered): Choice[] {
     const found = new Map<string, string>();
-    for (const p of this.patterns(n)) for (const id of n === 'cp' ? (this.trains.get(p) ?? []) : [n === 'metro' ? p.line[0] : stcpGroup(p.name)]) if (!found.has(id)) found.set(id, n === 'cp' ? COLORS.cp : p.color);
+    const ids = (p: Pattern) => (n === 'cp' ? (this.trains.get(p) ?? []) : [n === 'metro' ? p.line[0] : n === 'unir' ? unirGroup(p.name) : stcpGroup(p.name)]);
+    for (const p of this.patterns(n)) for (const id of ids(p)) if (!found.has(id)) found.set(id, n === 'cp' ? COLORS.cp : p.color);
     // What was picked on another day stays within reach.
     for (const id of this.picked[n]) if (!found.has(id) && (n !== 'stcp' || stcpGroup(id) === id)) found.set(id, '#555555');
     const list = [...found].map(([id, color]) => ({ id, color }));
