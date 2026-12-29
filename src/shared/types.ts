@@ -44,14 +44,20 @@ export interface Trip {
   dep: number[];
 }
 
+/** Something the user should know about the timetables shown. */
+export type Notice =
+  /** `date` is not covered, so the timetable of the day `used` stands in. */
+  | { kind: 'reused'; timetable: string; date: string; used: string }
+  | { kind: 'missing'; timetable: string }
+  | { kind: 'cut-off' };
+
 export interface Day {
   date: string;
   stops: Record<string, Stop>;
   shapes: Shape[];
   patterns: Pattern[];
   trips: Trip[];
-  /** Things the user should know, such as an expired timetable. */
-  notices: string[];
+  notices: Notice[];
 }
 
 /** What a bus last said about itself. */

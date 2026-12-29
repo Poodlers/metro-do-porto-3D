@@ -89,7 +89,7 @@ describe('choosing the trips of a day', () => {
   it('reuses the same weekday when the timetable has expired, and says so', () => {
     const day = builder.build('2027-02-09', { cp: g });
     expect(day.trips.some((t) => t.id === 'late')).toBe(true);
-    expect(day.notices.join()).toContain('2027-01-26');
+    expect(JSON.stringify(day.notices)).toContain('2027-01-26');
     expect(new Date('2027-01-26').getUTCDay()).toBe(new Date('2027-02-09').getUTCDay());
   });
 
@@ -160,5 +160,5 @@ it("fills a gap in one UNIR company's calendar from an earlier week, and leaves 
   const day = new NetworkBuilder().build('2026-12-29', { unir: g });
   expect(day.trips.filter((t) => day.patterns[t.pattern].network === 'unir').map((t) => t.id)).toEqual(['ut1t', 'ut4t']);
   expect(day.stops['unir:mat-1'].name).toBe('One');
-  expect(day.notices.filter((n) => n.includes('does not cover'))).toEqual(['The UNIR (Gaia and Espinho) timetable does not cover 2026-12-29, so 2026-12-15 is used instead.']);
+  expect(day.notices.filter((n) => n.kind === 'reused')).toEqual([{ kind: 'reused', timetable: 'UNIR (Gaia/Espinho)', date: '2026-12-29', used: '2026-12-15' }]);
 });

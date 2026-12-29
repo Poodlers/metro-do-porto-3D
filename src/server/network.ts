@@ -117,7 +117,7 @@ function addGtfs(b: Builder, network: Network, label: string, g: Gtfs, make: (t:
       return make(trip, stops);
     });
   }
-  if (reused) b.day.notices.push(`The ${label} timetable does not cover ${b.day.date}, so ${reused} is used instead.`);
+  if (reused) b.day.notices.push({ kind: 'reused', timetable: label, date: b.day.date, used: reused });
 }
 
 // ---------- Metro ----------
@@ -201,7 +201,7 @@ function addStcp(b: Builder, g: Gtfs, onStreets: (pts: LonLat[]) => Shape): void
 // ---------- UNIR ----------
 
 /** Each area is run by a company with a calendar of its own. Area 6 is a river crossing by boat, and left out. */
-const UNIR_AREAS = [['ut1', 'UNIR'], ['ut2', 'UNIR'], ['ut3', 'UNIR'], ['ut4', 'UNIR (Gaia and Espinho)'], ['ut5', 'UNIR']];
+const UNIR_AREAS = [['ut1', 'UNIR'], ['ut2', 'UNIR'], ['ut3', 'UNIR'], ['ut4', 'UNIR (Gaia/Espinho)'], ['ut5', 'UNIR']];
 
 function addUnir(b: Builder, g: Gtfs): void {
   for (const [area, label] of UNIR_AREAS) {
@@ -269,7 +269,7 @@ function addCp(b: Builder, g: Gtfs, tunnels: LonLat[][]): void {
     const stop = [...g.stops.values()].find((s) => plain(s.name) === plain(c.name) || plain(s.name) === plain(c.name).replace('canaveses', 'canavezes'));
     return { ...c, at: stop?.at };
   }).filter((c): c is typeof c & { at: LonLat } => !!c.at);
-  if (cuts.length < CUTS.length) b.day.notices.push('A CP Cut-off Station is missing from the timetable, so some trains may show too far out.');
+  if (cuts.length < CUTS.length) b.day.notices.push({ kind: 'cut-off' });
   addGtfs(b, 'cp', 'CP', g, (t, all) => {
     // Platforms such as 94_2006_4 belong to one station.
     const stops = all.map((s) => ({ ...s, id: s.id.replace(/^(cp:\d+_\d+)_.*$/, '$1') }));
@@ -400,14 +400,14 @@ export class NetworkBuilder {
   build(date: string, sources: Sources): Day {
     const b = new Builder(date);
     if (sources.metro) addMetro(b, sources.metro, this.metro);
-    else b.day.notices.push('No Metro timetable could be loaded.');
+    else b.day.notices.push({ kind: 'missing', timetable: 'Metro' });
     addMetrobus(b, this.metrobus, isHoliday(date));
     if (sources.cp) addCp(b, sources.cp, this.tunnels);
-    else b.day.notices.push('No CP timetable could be loaded.');
+    else b.day.notices.push({ kind: 'missing', timetable: 'CP' });
     if (sources.stcp) addStcp(b, sources.stcp, (pts) => this.onStreets(pts));
-    else b.day.notices.push('No STCP timetable could be loaded.');
+    else b.day.notices.push({ kind: 'missing', timetable: 'STCP' });
     if (sources.unir) addUnir(b, sources.unir);
-    else b.day.notices.push('No UNIR timetable could be loaded.');
+    else b.day.notices.push({ kind: 'missing', timetable: 'UNIR' });
     return b.day;
   }
 

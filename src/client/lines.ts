@@ -92,10 +92,10 @@ export function stopPoints(day: Day): FeatureCollection {
   };
 }
 
-export const NETWORKS: { id: Network; name: string; color: string }[] = [
-  { id: 'metro', name: 'Metro', color: COLORS.metro },
-  { id: 'stcp', name: 'STCP buses', color: COLORS.stcp },
-  { id: 'unir', name: 'UNIR buses', color: COLORS.unir },
-  { id: 'metrobus', name: 'metroBus', color: COLORS.metrobus },
-  { id: 'cp', name: 'CP Trains', color: COLORS.cp },
+export const NETWORKS: { id: Network; color: string }[] = [
+  { id: 'metro', color: COLORS.metro },
+  { id: 'stcp', color: COLORS.stcp },
+  { id: 'unir', color: COLORS.unir },
+  { id: 'metrobus', color: COLORS.metrobus },
+  { id: 'cp', color: COLORS.cp },
 ];

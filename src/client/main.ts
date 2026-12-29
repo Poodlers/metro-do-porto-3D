@@ -5,6 +5,7 @@ import { isBus, type Day, type Live, type LonLat, type Network, type Stop } from
 import { Clock, clockText } from './clock.ts';
 import { Fleet, progress, type Vehicle } from './fleet.ts';
 import { VehicleLayer } from './layer.ts';
+import { language, rememberedLanguage, setLanguage, t, type Language } from './i18n.ts';
 import { NETWORKS } from './lines.ts';
 import { addLayers, createMap, showDay, showNetworks, showRoofs, showRoute } from './map.ts';
 import { Roofs } from './roofs.ts';
@@ -18,7 +19,7 @@ const on = new Set<Network>(NETWORKS.map((n) => n.id));
 
 async function getJson<T>(url: string): Promise<T> {
   const res = await fetch(url);
-  if (!res.ok) throw new Error(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? `The server answered ${res.status}`);
+  if (!res.ok) throw new Error(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? t.answered(res.status));
   return (await res.json()) as T;
 }
 
@@ -178,7 +179,7 @@ async function useDate(date: string): Promise<void> {
     loading.hidden = true;
   } catch (e) {
     if (fetching !== date) return;
-    loading.textContent = `The timetables could not be loaded: ${(e as Error).message}. Trying again shortly.`;
+    loading.textContent = t.loadFailed((e as Error).message);
     loading.hidden = false;
     setTimeout(() => { if (fetching === date) fetching = ''; }, 5000);
   }
@@ -228,7 +229,7 @@ function frame(at: number): void {
   // Buses get a popup with more in it instead.
   if (v && !isBus(v.network)) {
     const p = progress(v, day);
-    caption = p.atStop ? [day.stops[v.pattern.stops[v.motion.stop]].name, v.network === 'metrobus' ? ' · at the stop' : ' · at the station'] : [p.to, ` · ${metresText(p.left)}`];
+    caption = p.atStop ? [day.stops[v.pattern.stops[v.motion.stop]].name, ` · ${v.network === 'metrobus' ? t.atStop : t.atStation}`] : [p.to, ` · ${metresText(p.left)}`];
   }
   overlay.draw(vehicles, selected, caption);
   ui.bubble(v && isBus(v.network) ? v : null, day, overlay.anchor);
@@ -236,12 +237,36 @@ function frame(at: number): void {
   map.triggerRepaint();
 }
 
+/** Changes the language of everything on screen, keeping open what is open. */
+function speak(l: Language): void {
+  setLanguage(l);
+  document.documentElement.lang = l === 'pt' ? 'pt-PT' : 'en';
+  for (const b of document.querySelectorAll<HTMLButtonElement>('#language button')) b.setAttribute('aria-pressed', String(b.value === language));
+  $('present-text').textContent = t.present;
+  $('picker').setAttribute('aria-label', t.pickTime);
+  if (!day) loading.textContent = t.loading;
+  for (const [part, text] of [['zoom-in', t.zoomIn], ['zoom-out', t.zoomOut], ['compass', t.north], ['attrib-button', t.credits]])
+    for (const el of document.querySelectorAll(`.maplibregl-ctrl-${part}`)) {
+      el.setAttribute('title', text);
+      el.setAttribute('aria-label', text);
+    }
+  ui.relabel();
+  if (!day || ui.searching) return;
+  if (current()) ui.vehicle(current, day, () => following);
+  else if (opened) showStop(opened);
+  else home();
+}
+
 function setPresent(): void {
   $('present').setAttribute('aria-pressed', String(clock.present));
 }
 
 async function start(): Promise<void> {
+  speak(rememberedLanguage());
+  for (const b of document.querySelectorAll<HTMLButtonElement>('#language button')) b.addEventListener('click', () => speak(b.value as Language));
   map = await createMap();
+  // The map's own buttons exist only now.
+  speak(language);
   layer = new VehicleLayer();
   addLayers(map, layer);
   overlay = new Overlay($<HTMLCanvasElement>('overlay'), map);
@@ -299,5 +324,5 @@ async function start(): Promise<void> {
 }
 
 start().catch((e: Error) => {
-  loading.textContent = `The map could not start: ${e.message}`;
+  loading.textContent = t.startFailed(e.message);
 });

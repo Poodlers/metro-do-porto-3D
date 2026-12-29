@@ -28,6 +28,11 @@ button { border: 0; background: none; padding: 0; cursor: pointer; text-align: l
 .panel { left: 16px; top: 16px; width: 344px; max-width: calc(100vw - 32px); max-height: calc(100vh - 100px); display: flex; flex-direction: column; padding: 14px 16px 6px; }
 #view { overflow-y: auto; margin: 0 -16px; padding: 0 16px 8px; scrollbar-width: thin; }
 h1 { font-size: 22px; line-height: 1; letter-spacing: -0.025em; margin: 2px 0 12px; }
+.title { display: flex; justify-content: space-between; align-items: center; margin: -2px 0 10px; flex: none; }
+.title h1 { margin: 0; }
+.language { display: flex; padding: 2px; border-radius: 8px; background: var(--fill); }
+.language button { height: 24px; min-width: 30px; border-radius: 6px; font-size: 12px; font-weight: 600; text-align: center; color: var(--mute); }
+.language button[aria-pressed='true'] { background: var(--ink); color: #fff; }
 h1 span { color: var(--mute); font-weight: 500; }
 h2 { font-size: 18px; line-height: 1.2; letter-spacing: -0.015em; margin: 0; flex: 1; overflow-wrap: anywhere; }
 h3 { font-size: 13px; font-weight: 600; color: var(--mute); margin: 16px 0 4px; }

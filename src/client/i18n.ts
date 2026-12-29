@@ -1,0 +1,158 @@
+import type { Network, Notice } from '../shared/types.ts';
+
+export type Language = 'pt' | 'en';
+
+const lateness = (late: number) => {
+  const s = Math.abs(Math.round(late));
+  return `${s >= 60 ? `${Math.floor(s / 60)} min ` : ''}${s % 60} s`;
+};
+
+const en = {
+  networks: { metro: 'Metro', stcp: 'STCP buses', unir: 'UNIR buses', metrobus: 'metroBus', cp: 'CP Trains' } as Record<Network, string>,
+  search: 'Stop or station',
+  noMatch: 'No stop or station matches that.',
+  stcpStop: (code: string) => `STCP stop ${code}`,
+  present: 'Now',
+  pickTime: 'Show another time',
+  loading: "Loading today's timetables…",
+  loadFailed: (why: string) => `The timetables could not be loaded: ${why}. Trying again shortly.`,
+  startFailed: (why: string) => `The map could not start: ${why}`,
+  answered: (status: number) => `the server answered ${status}`,
+  hint: 'Click a vehicle to follow it, or a stop to see what comes next.',
+  none: 'None running now',
+  running: (all: number, live: number) => (live === all ? `${all} running, live` : live ? `${all} running, ${live} live` : `${all} running, scheduled`),
+
+  now: 'now',
+  decimal: '.',
+  onTime: 'On time',
+  lateUnknown: 'Delay unknown',
+  late: (s: number) => `${lateness(s)} ${s > 0 ? 'late' : 'early'}`,
+  scheduled: 'Scheduled, not live',
+
+  asking: 'Asking STCP for live arrivals…',
+  nothing: 'Nothing in the next three hours.',
+  live: 'Live',
+  someLive: 'A green dot means the time is live. The rest are scheduled.',
+  allScheduled: 'Scheduled times, from the timetable.',
+  fromStcp: 'Live arrivals from STCP.',
+
+  back: 'Back',
+  follow: 'Follow',
+  unfollow: 'Stop following',
+  stop: 'Stop',
+  fullLine: 'Full line',
+  to: (place: string) => `to ${place}`,
+  next: 'Next',
+  at: (place: string) => `At: ${place}`,
+  stopped: (place: string) => `Stopped at ${place}`,
+  arrived: (place: string) => `Arrived at ${place}`,
+  atStop: 'at the stop',
+  atStation: 'at the station',
+  gone: 'No longer on the map',
+  upcoming: (stations: boolean) => `Upcoming ${stations ? 'stations' : 'stops'}`,
+  more: (n: number, stations: boolean, last: string) => `${n} more ${stations ? 'station' : 'stop'}${n === 1 ? '' : 's'} to ${last}`,
+  source: (n: Network): string => (n === 'cp' ? 'the CP live feed' : n === 'unir' ? 'UNIR' : 'STCP'),
+  heard: (source: string, age: number, late: string | null) => `Live from ${source}, last heard ${age} s ago.${late ? ` ${late}.` : ''} Between reports the position is estimated.`,
+  notHeard: 'Scheduled: this position comes from the timetable, not from the vehicle.',
+  unirBus: 'UNIR bus',
+  typeUnknown: 'Type unknown',
+  type: (name: string) => name,
+  fleetNumber: (n: string) => `no. ${n}`,
+
+  notice: (n: Notice) =>
+    n.kind === 'reused' ? `The ${n.timetable} timetable does not cover ${n.date}, so ${n.used} is used instead.`
+    : n.kind === 'missing' ? `No ${n.timetable} timetable could be loaded.`
+    : 'A CP Cut-off Station is missing from the timetable, so some trains may show too far out.',
+  zoomIn: 'Zoom in',
+  zoomOut: 'Zoom out',
+  north: 'Drag to rotate map, click to reset north',
+  credits: 'Toggle attribution',
+};
+
+const pt: typeof en = {
+  networks: { metro: 'Metro', stcp: 'Autocarros STCP', unir: 'Autocarros UNIR', metrobus: 'metroBus', cp: 'Comboios CP' },
+  search: 'Paragem ou estação',
+  noMatch: 'Nenhuma paragem ou estação encontrada.',
+  stcpStop: (code) => `Paragem STCP ${code}`,
+  present: 'Agora',
+  pickTime: 'Mostrar outra hora',
+  loading: 'A carregar os horários de hoje…',
+  loadFailed: (why) => `Não foi possível carregar os horários: ${why}. Nova tentativa dentro de momentos.`,
+  startFailed: (why) => `Não foi possível abrir o mapa: ${why}`,
+  answered: (status) => `o servidor respondeu ${status}`,
+  hint: 'Clique num veículo para o seguir, ou numa paragem para ver o que vem a seguir.',
+  none: 'Nenhum em circulação',
+  running: (all, live) => (live === all ? `${all} em circulação, em direto` : live ? `${all} em circulação, ${live} em direto` : `${all} em circulação, pelo horário`),
+
+  now: 'agora',
+  decimal: ',',
+  onTime: 'A horas',
+  lateUnknown: 'Atraso desconhecido',
+  late: (s) => (s > 0 ? `${lateness(s)} de atraso` : `${lateness(s)} adiantado`),
+  scheduled: 'Pelo horário, não em direto',
+
+  asking: 'A pedir à STCP as chegadas em direto…',
+  nothing: 'Nada nas próximas três horas.',
+  live: 'Em direto',
+  someLive: 'Um ponto verde indica uma hora em direto. As restantes são do horário.',
+  allScheduled: 'Horas previstas, segundo o horário.',
+  fromStcp: 'Chegadas em direto da STCP.',
+
+  back: 'Voltar',
+  follow: 'Seguir',
+  unfollow: 'Deixar de seguir',
+  stop: 'Parar',
+  fullLine: 'Linha completa',
+  to: (place) => `para ${place}`,
+  next: 'Próxima',
+  at: (place) => `Na paragem: ${place}`,
+  stopped: (place) => `Parado em ${place}`,
+  arrived: (place) => `Chegou a ${place}`,
+  atStop: 'na paragem',
+  atStation: 'na estação',
+  gone: 'Já não está no mapa',
+  upcoming: (stations) => `Próximas ${stations ? 'estações' : 'paragens'}`,
+  more: (n, stations, last) => `Mais ${n} ${stations ? (n === 1 ? 'estação' : 'estações') : n === 1 ? 'paragem' : 'paragens'} até ${last}`,
+  source: (n) => (n === 'cp' ? 'dados da CP' : n === 'unir' ? 'dados da UNIR' : 'dados da STCP'),
+  heard: (source, age, late) => `Em direto, com ${source} de há ${age} s.${late ? ` ${late}.` : ''} Entre atualizações, a posição é estimada.`,
+  notHeard: 'Pelo horário: esta posição vem do horário, não do veículo.',
+  unirBus: 'Autocarro UNIR',
+  typeUnknown: 'Modelo desconhecido',
+  type: (name) => name.replace('articulated', 'articulado').replace('double-decker', 'de dois pisos').replace('electric', 'elétrico'),
+  fleetNumber: (n) => `n.º ${n}`,
+
+  notice: (n) =>
+    n.kind === 'reused' ? `O horário ${n.timetable} não abrange ${n.date}, por isso é usado o de ${n.used}.`
+    : n.kind === 'missing' ? `Não foi possível carregar o horário ${n.timetable}.`
+    : 'Falta no horário uma das estações onde o mapa da CP termina, por isso alguns comboios podem aparecer demasiado longe.',
+  zoomIn: 'Aproximar',
+  zoomOut: 'Afastar',
+  north: 'Arraste para rodar o mapa, clique para repor o norte',
+  credits: 'Mostrar ou ocultar créditos',
+};
+
+const TEXTS = { pt, en };
+const KEY = 'language';
+
+export let language: Language = 'en';
+/** Every text of the interface, in the language chosen. */
+export let t = en;
+
+export function setLanguage(l: Language): void {
+  language = l;
+  t = TEXTS[l];
+  try {
+    localStorage.setItem(KEY, l);
+  } catch {
+    // Not remembered, then.
+  }
+}
+
+/** The language chosen last time. */
+export function rememberedLanguage(): Language {
+  try {
+    return localStorage.getItem(KEY) === 'pt' ? 'pt' : 'en';
+  } catch {
+    return 'en';
+  }
+}
