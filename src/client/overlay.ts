@@ -1,0 +1,150 @@
+import type { Map as MapLibre } from 'maplibre-gl';
+import { lengthOf } from './consist.ts';
+import type { Vehicle } from './fleet.ts';
+import { enlarge, MODELS_FROM } from './layer.ts';
+import { pixelsPerMetre } from './map.ts';
+
+/** Black or white, whichever reads better on a colour. */
+export function inkOn(hex: string): string {
+  const [r, g, b] = [1, 3, 5].map((i) => {
+    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.3 ? '#16191d' : '#ffffff';
+}
+
+/** Flat badges above the 3D scene: line numbers over vehicles, dots when zoomed out, and the followed vehicle's label. */
+export class Overlay {
+  private ctx: CanvasRenderingContext2D;
+  /** Where the followed Vehicle's popup should point, in pixels, while it is on screen. */
+  anchor: [number, number] | null = null;
+  private spots: { v: Vehicle; pts: [number, number][] }[] = [];
+
+  constructor(
+    private canvas: HTMLCanvasElement,
+    private map: MapLibre,
+  ) {
+    this.ctx = canvas.getContext('2d')!;
+  }
+
+  draw(vehicles: Vehicle[], followed: string | null, caption: [string, string] | null): void {
+    const { canvas, ctx, map } = this;
+    const ratio = devicePixelRatio;
+    const [w, h] = [canvas.clientWidth, canvas.clientHeight];
+    if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(h * ratio)) {
+      canvas.width = Math.round(w * ratio);
+      canvas.height = Math.round(h * ratio);
+    }
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    this.spots = [];
+    this.anchor = null;
+    const zoom = map.getZoom();
+    const models = zoom >= MODELS_FROM;
+    const centre = map.getCenter();
+    const bounds = map.getBounds();
+    const reach = bounds.getNorthEast().distanceTo(bounds.getSouthWest()) * 0.6;
+    const far = (v: Vehicle) => Math.hypot((v.at[0] - centre.lng) * 83800, (v.at[1] - centre.lat) * 111200) > reach;
+    // Trains over buses, and the followed one over everything.
+    const rank = (v: Vehicle) => (v.key === followed ? 9 : v.network === 'stcp' ? 0 : 1);
+    for (const v of [...vehicles].sort((a, b) => rank(a) - rank(b))) {
+      if (far(v)) continue;
+      const p = map.project(v.at);
+      if (p.x < -60 || p.y < -60 || p.x > w + 60 || p.y > h + 60) continue;
+      const pts: [number, number][] = [[p.x, p.y]];
+      const color = v.pattern.color;
+      const small = !models && v.network === 'stcp' && zoom < 12.8;
+      if (small) this.dot(p.x, p.y, 3.2, color);
+      else {
+        const lift = models ? 13 + 3.6 * enlarge(zoom, v.pattern.model) * pixelsPerMetre(zoom) * Math.sin((map.getPitch() * Math.PI) / 180) : 0;
+        const y = p.y - lift;
+        this.badge(p.x, y, v.pattern.name.length > 4 ? v.pattern.line : v.network === 'stcp' ? v.pattern.name : v.pattern.line, color, models);
+        pts.push([p.x, y]);
+        if (models) {
+          const half = (lengthOf(v.pattern.model) / 2) * enlarge(zoom, v.pattern.model);
+          for (const f of [-0.9, -0.45, 0.45, 0.9]) {
+            const q = map.project(v.path.at(v.motion.m + half * f));
+            pts.push([q.x, q.y]);
+          }
+        }
+        if (v.key === followed) {
+          this.anchor = [p.x, y - 13];
+          if (caption) this.caption(p.x, y - 27, caption);
+        }
+      }
+      this.spots.push({ v, pts });
+    }
+  }
+
+  /** The vehicle drawn nearest to a point on screen, if any is close enough to have been meant. */
+  pick(x: number, y: number): Vehicle | null {
+    let best: Vehicle | null = null;
+    let least = 18;
+    for (const s of this.spots)
+      for (const [px, py] of s.pts) {
+        const d = Math.hypot(px - x, py - y);
+        if (d <= least) [best, least] = [s.v, d];
+      }
+    return best;
+  }
+
+  private dot(x: number, y: number, r: number, color: string): void {
+    const { ctx } = this;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, 7);
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = '#fff';
+    ctx.stroke();
+  }
+
+  private badge(x: number, y: number, text: string, color: string, pointer: boolean): void {
+    const { ctx } = this;
+    ctx.font = "700 11px 'Segoe UI', system-ui, sans-serif";
+    const r = 10;
+    const half = Math.max(r, ctx.measureText(text).width / 2 + 5.5);
+    ctx.beginPath();
+    ctx.roundRect(x - half, y - r, half * 2, r * 2, r);
+    if (pointer) {
+      ctx.moveTo(x - 4, y + r - 0.5);
+      ctx.lineTo(x, y + r + 5);
+      ctx.lineTo(x + 4, y + r - 0.5);
+    }
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#fff';
+    ctx.stroke();
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.fillStyle = inkOn(color);
+    ctx.fillText(text, x, y + 0.5);
+  }
+
+  private caption(x: number, y: number, [strong, rest]: [string, string]): void {
+    const { ctx } = this;
+    const bold = "700 13px 'Segoe UI', system-ui, sans-serif";
+    const normal = "400 13px 'Segoe UI', system-ui, sans-serif";
+    ctx.font = bold;
+    const a = ctx.measureText(strong).width;
+    ctx.font = normal;
+    const b = ctx.measureText(rest).width;
+    const width = a + b + 26;
+    ctx.beginPath();
+    ctx.roundRect(x - width / 2, y - 14, width, 28, 14);
+    ctx.fillStyle = '#fff';
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#16191d';
+    ctx.stroke();
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#16191d';
+    ctx.font = bold;
+    ctx.fillText(strong, x - width / 2 + 13, y + 0.5);
+    ctx.font = normal;
+    ctx.fillStyle = '#5b6168';
+    ctx.fillText(rest, x - width / 2 + 13 + a, y + 0.5);
+    ctx.textAlign = 'center';
+  }
+}

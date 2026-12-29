@@ -1,0 +1,79 @@
+export type Network = 'metro' | 'stcp' | 'metrobus' | 'cp';
+export type Model = 'bus' | 'eurotram' | 'metrobus' | 'cp3400' | 'alfa' | 'intercidades';
+export type LonLat = [number, number];
+
+export interface Stop {
+  id: string;
+  name: string;
+  network: Network;
+  at: LonLat;
+}
+
+export interface Shape {
+  pts: LonLat[];
+  /** Underground stretches, as [from, to] metres along the shape. */
+  tunnels: [number, number][];
+}
+
+/** Trips that share a line, a route and a list of stops. */
+export interface Pattern {
+  line: string;
+  name: string;
+  color: string;
+  network: Network;
+  model: Model;
+  shape: number;
+  stops: string[];
+  /** Metres along the shape of each stop. */
+  at: number[];
+  /** Part of the shape inside the Coverage Area, in metres. */
+  visible: [number, number];
+}
+
+/** Times are seconds after midnight of the day asked for; they may be negative or exceed 24 h. */
+export interface Trip {
+  id: string;
+  pattern: number;
+  headsign: string;
+  arr: number[];
+  dep: number[];
+}
+
+export interface Day {
+  date: string;
+  stops: Record<string, Stop>;
+  shapes: Shape[];
+  patterns: Pattern[];
+  trips: Trip[];
+  /** Things the user should know, such as an expired timetable. */
+  notices: string[];
+}
+
+/** What a bus last said about itself. */
+export interface BusReport {
+  id: string;
+  line: string;
+  direction: string;
+  trip: string;
+  at: LonLat;
+  /** Metres per second. */
+  speed: number;
+  heading: number;
+  /** When its trip was due to start, in seconds after midnight; may exceed 24 h. */
+  start?: number;
+  /** Epoch milliseconds. */
+  time: number;
+}
+
+/** How late a CP Train is running. */
+export interface TrainReport {
+  trip: string;
+  /** Seconds; negative means early. */
+  delay: number;
+  time: number;
+}
+
+export interface Live {
+  stcp: { ok: boolean; reports: BusReport[] };
+  cp: { ok: boolean; reports: TrainReport[] };
+}

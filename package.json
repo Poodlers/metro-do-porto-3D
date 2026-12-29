@@ -1,0 +1,26 @@
+{
+  "name": "metro-do-porto-3d",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/server/index.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "fflate": "^0.8.4",
+    "gtfs-realtime-bindings": "^2.2.0",
+    "maplibre-gl": "^6.23.1",
+    "mqtt": "^5.18.1",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/geojson": "^7946.0.16",
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.188.0",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}

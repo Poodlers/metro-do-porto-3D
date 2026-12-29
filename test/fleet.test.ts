@@ -1,0 +1,137 @@
+import { describe, expect, it } from 'vitest';
+import { Fleet, progress } from '../src/client/fleet.ts';
+import type { BusReport, Day, Live, LonLat, Network, Pattern } from '../src/shared/types.ts';
+import { Path } from '../src/shared/geo.ts';
+
+const street = (lat: number): LonLat[] => Array.from({ length: 41 }, (_, i) => [-8.65 + i * 0.001, lat]);
+const shapes = [street(41.15), [...street(41.15)].reverse(), street(41.16), street(41.17)].map((pts) => ({ pts, tunnels: [[500, 900]] as [number, number][] }));
+const length = new Path(shapes[0].pts).length;
+const pattern = (shape: number, network: Network, line: string): Pattern => ({
+  line, name: line, color: '#123456', network, model: 'bus', shape, stops: ['a', 'b', 'c'], at: [0, length / 2, length], visible: [0, length],
+});
+const times = (start: number) => [start, start + 300, start + 600];
+const trip = (id: string, p: number, start: number) => ({ id, pattern: p, headsign: `to ${id}`, arr: times(start), dep: times(start) });
+const day: Day = {
+  date: '2026-12-29', notices: [], shapes,
+  stops: Object.fromEntries(['a', 'b', 'c'].map((id, i) => [id, { id, name: id.toUpperCase(), network: 'stcp', at: [-8.65 + i * 0.02, 41.15] }])),
+  patterns: [pattern(0, 'stcp', '200'), pattern(1, 'stcp', '200'), pattern(2, 'cp', 'U'), pattern(3, 'metrobus', 'metroBus')],
+  trips: [
+    trip('200_0_1|350|D1|T1|N1', 0, 1000), trip('200_0_1|350|D1|T1|N3', 0, 3000), trip('200_1_1|350|D1|T1|N2', 1, 1000),
+    trip('train', 2, 1000), trip('mb', 3, 1000),
+  ],
+};
+const EPOCH = 1e12;
+const bus = (over: Partial<BusReport> = {}): BusReport => ({
+  id: '3518', line: '200', direction: '0', trip: '200_0_1|355|D6|T1|N1', at: [-8.645, 41.15], speed: 6, heading: 90, time: EPOCH, ...over,
+});
+const live = (reports: BusReport[], delays: Live['cp']['reports'] = []): Live => ({
+  stcp: { ok: reports.length > 0, reports }, cp: { ok: delays.length > 0, reports: delays },
+});
+const keys = (f: Fleet, now: number) => f.update(now, EPOCH).map((v) => `${v.network}${v.live ? '*' : ''}`).sort();
+
+describe('what is on the map', () => {
+  it('follows the timetable when nothing is Live', () => {
+    const f = new Fleet(day);
+    expect(keys(f, 1200)).toEqual(['cp', 'metrobus', 'stcp', 'stcp']);
+    expect(keys(f, 2500)).toEqual([]);
+  });
+
+  it('shows only Live buses while the feed works, and scheduled ones again when it drops', () => {
+    const f = new Fleet(day);
+    f.report(live([bus()]), 1200, EPOCH);
+    expect(keys(f, 1200)).toEqual(['cp', 'metrobus', 'stcp*']);
+    f.report(live([]), 1230, EPOCH + 30_000);
+    expect(keys(f, 1230)).toEqual(['cp', 'metrobus', 'stcp', 'stcp']);
+  });
+
+  it('matches a bus to its own trip although the calendar part differs', () => {
+    const f = new Fleet(day);
+    f.report(live([bus({ trip: '200_0_1|355|D6|T1|N3' })]), 1200, EPOCH);
+    expect(f.update(1200, EPOCH).find((v) => v.live)!.trip.id).toBe('200_0_1|350|D1|T1|N3');
+  });
+
+  it('matches an unknown trip by direction and time', () => {
+    const f = new Fleet(day);
+    f.report(live([bus({ trip: '200_1_9|355|D6|T8|N8', direction: '1', heading: 270 })]), 1200, EPOCH);
+    expect(f.update(1200, EPOCH).find((v) => v.live)!.trip.id).toBe('200_1_1|350|D1|T1|N2');
+  });
+
+  it('matches by start time first, across midnight too, and then knows how late the bus is', () => {
+    const f = new Fleet(day);
+    f.report(live([bus({ trip: '200_0_1|355|D6|T8|N9', start: 3000 + 86400 })]), 3400, EPOCH);
+    const v = f.update(3400, EPOCH).find((x) => x.live)!;
+    expect(v).toMatchObject({ unit: '3518', trip: { id: '200_0_1|350|D1|T1|N3' } });
+    // A quarter of the way to B, which is 75 s into the trip, 400 s after it started.
+    expect(v.late).toBeGreaterThan(300);
+    expect(v.late).toBeLessThan(350);
+  });
+
+  it('does not claim to know the delay of a bus whose trip it had to guess', () => {
+    const f = new Fleet(day);
+    f.report(live([bus({ trip: '200_1_9|355|D6|T8|N8', direction: '1', heading: 270 })]), 1200, EPOCH);
+    expect(f.update(1200, EPOCH).find((v) => v.live)!.late).toBeUndefined();
+  });
+
+  it('replaces scheduled metroBuses when a bus of an unknown line runs on their lanes', () => {
+    const f = new Fleet(day);
+    f.report(live([bus({ line: 'MB1', trip: 'x', at: [-8.645, 41.17] })]), 1200, EPOCH);
+    expect(keys(f, 1200)).toEqual(['cp', 'metrobus*']);
+  });
+
+  it('drops a bus that goes silent', () => {
+    const f = new Fleet(day);
+    f.report(live([bus()]), 1200, EPOCH);
+    expect(f.update(1600, EPOCH + 400_000).some((v) => v.live)).toBe(false);
+  });
+
+  it('runs a late train late, and lets a new delay in gradually', () => {
+    const f = new Fleet(day);
+    const train = (now: number) => f.update(now, EPOCH).find((v) => v.network === 'cp')!;
+    const onTime = train(1200).motion.m;
+    f.report(live([], [{ trip: 'train', delay: 60, time: EPOCH }]), 1200, EPOCH);
+    expect(train(1260)).toMatchObject({ live: true, late: 60 });
+    expect(train(1260).motion.m).toBeCloseTo(onTime, 0);
+    f.report(live([], [{ trip: 'train', delay: 120, time: EPOCH }]), 1260, EPOCH);
+    let m = train(1260).motion.m;
+    for (let t = 1261; t < 1420; t++) {
+      const next = train(t).motion.m;
+      expect(next).toBeGreaterThanOrEqual(m);
+      m = next;
+    }
+    expect(train(1420).late).toBe(120);
+  });
+});
+
+describe('progress between stops', () => {
+  const at = (now: number) => {
+    const f = new Fleet(day);
+    return progress(f.update(now, EPOCH).find((v) => v.network === 'cp')!, day);
+  };
+
+  it('fills towards the next stop', () => {
+    const [a, b] = [at(1100), at(1200)];
+    expect(a).toMatchObject({ from: 'A', to: 'B', atStop: false });
+    expect(b.share).toBeGreaterThan(a.share);
+    expect(b.left).toBeLessThan(a.left);
+    expect(b.ahead.map((s) => s.name)).toEqual(['B', 'C']);
+    // The time shown is when it really pulls in.
+    expect(at(1200 + b.ahead[0].in - 2).atStop).toBe(false);
+    expect(at(1200 + b.ahead[0].in + 1)).toMatchObject({ atStop: true, from: 'B' });
+  });
+
+  it('empties at a stop and lists it as now', () => {
+    const p = at(1295);
+    expect(p).toMatchObject({ from: 'B', to: 'C', share: 0, atStop: true });
+    expect(p.ahead[0].in).toBe(0);
+    expect(p.ahead[1].in).toBeGreaterThan(60);
+  });
+
+  it('is full at the end of the line', () => {
+    expect(at(1610)).toMatchObject({ share: 1, atStop: true, ahead: [{ name: 'C', in: 0 }] });
+  });
+});
+
+it('lists the next departures from a stop, soonest first', () => {
+  const list = new Fleet(day).departures('b', 1200, 9);
+  expect(list.map((d) => d.in)).toEqual([100, 100, 100, 100, 2100]);
+});

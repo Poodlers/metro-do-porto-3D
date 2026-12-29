@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Metro do Porto 3D</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='9' fill='%2316191d'/><path d='M8 23V10l8 8 8-8v13' fill='none' stroke='%23ebbc14' stroke-width='3.6' stroke-linejoin='round' stroke-linecap='round'/></svg>" />
+    <link rel="stylesheet" href="/src/client/style.css" />
+  </head>
+  <body>
+    <div id="map"></div>
+    <canvas id="overlay"></canvas>
+    <aside class="glass panel" id="panel">
+      <h1>Metro do Porto <span>3D</span></h1>
+      <label class="search">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5" /><path d="m13.2 13.2 4 4" /></svg>
+        <input id="search" type="search" placeholder="Stop or station" aria-label="Stop or station" autocomplete="off" />
+        <kbd>/</kbd>
+      </label>
+      <div id="view"></div>
+    </aside>
+    <section class="bubble" id="bubble" hidden></section>
+    <section class="glass ride" id="ride" hidden></section>
+    <footer class="glass bar" id="bar">
+      <button id="present" class="chip" aria-pressed="true"><i class="dot"></i>Now</button>
+      <output id="time">--:--</output>
+      <input id="picker" type="datetime-local" aria-label="Show another time" />
+    </footer>
+    <div class="glass loading" id="loading" role="status">Loading today's timetables…</div>
+    <script type="module" src="/src/client/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,280 @@
+import { Path } from '../shared/geo.ts';
+import { LiveBus, locate } from '../shared/live.ts';
+import { motionAt, timeAt, type Motion } from '../shared/motion.ts';
+import type { BusReport, Day, Live, LonLat, Network, Pattern, Trip } from '../shared/types.ts';
+
+export interface Vehicle {
+  key: string;
+  network: Network;
+  pattern: Pattern;
+  path: Path;
+  trip: Trip;
+  /** Its own place in the timetable, seconds after midnight; subtract from a stop's time for how long it will take. */
+  clock: number;
+  motion: Motion;
+  live: boolean;
+  /** Seconds since its last report, when Live. */
+  age?: number;
+  /** Seconds late, when known; negative is early. */
+  late?: number;
+  /** Fleet number, when Live. */
+  unit?: string;
+  at: LonLat;
+}
+
+interface Tracked {
+  bus: LiveBus;
+  /** Is this the very trip it is running, so that its lateness means something? */
+  exact: boolean;
+  report: BusReport;
+  time: number;
+}
+
+/** Seconds a Vehicle is shown at its first stop before leaving and at its last after arriving. */
+const LINGER = 45;
+/** Seconds after which a silent bus is dropped. */
+const SILENT = 300;
+/** Fastest a change in a train's delay is worked in, in seconds per second. */
+const DELAY_RATE = 0.5;
+const DAY = 86400;
+
+/** "205_0_2|355|D6|T16|N7" without the calendar part, which differs between the live feed and the timetable. */
+const tripKey = (id: string) => {
+  const p = id.split('|');
+  return p.length >= 5 ? [p[0], p[p.length - 2], p[p.length - 1]].join('|') : id;
+};
+
+/** Every Vehicle on the map at a given moment, from the timetable and whatever is Live. */
+export class Fleet {
+  readonly paths: Path[];
+  private tracked = new Map<string, Tracked>();
+  private delays = new Map<string, { shown: number; wanted: number; time: number }>();
+  private byLine = new Map<string, number[]>();
+  private byPattern: Trip[][];
+  private byKey = new Map<string, Trip>();
+  private byRoute = new Map<string, Trip[]>();
+  private active: Trip[] = [];
+  private scanned = NaN;
+  private stcpLive = false;
+  private last = NaN;
+
+  constructor(readonly day: Day) {
+    this.paths = day.shapes.map((s) => new Path(s.pts));
+    this.byPattern = day.patterns.map(() => []);
+    day.patterns.forEach((p, i) => {
+      const key = `${p.network}:${p.line}`;
+      this.byLine.set(key, [...(this.byLine.get(key) ?? []), i]);
+    });
+    for (const t of day.trips) {
+      this.byPattern[t.pattern].push(t);
+      if (day.patterns[t.pattern].network !== 'stcp') continue;
+      this.byKey.set(tripKey(t.id), t);
+      const route = t.id.split('|')[0];
+      const list = this.byRoute.get(route);
+      if (list) list.push(t);
+      else this.byRoute.set(route, [t]);
+    }
+  }
+
+  /** Takes in live reports. `now` is seconds after midnight of the day shown; `epoch` the same moment in milliseconds. */
+  report(live: Live | null, now: number, epoch: number): void {
+    this.stcpLive = !!live?.stcp.ok;
+    if (!live?.stcp.ok) this.tracked.clear();
+    for (const r of live?.stcp.reports ?? []) {
+      const time = now - (epoch - r.time) / 1000;
+      const known = this.tracked.get(r.id);
+      if (known && known.report.time === r.time) continue;
+      const same = known && known.report.trip === r.trip && known.report.line === r.line && known.report.direction === r.direction && known.report.start === r.start;
+      if (same && known.bus.report(r, time, now)) {
+        known.report = r;
+        known.time = time;
+        continue;
+      }
+      const found = this.match(r, time);
+      if (found?.bus.report(r, time, now)) this.tracked.set(r.id, { ...found, report: r, time });
+      else this.tracked.delete(r.id);
+    }
+    const heard = new Set<string>();
+    if (live?.cp.ok)
+      for (const r of live.cp.reports) {
+        heard.add(r.trip);
+        const d = this.delays.get(r.trip);
+        if (!d || Math.abs(d.shown - r.delay) > 240) this.delays.set(r.trip, { shown: r.delay, wanted: r.delay, time: r.time });
+        else Object.assign(d, { wanted: r.delay, time: r.time });
+      }
+    for (const trip of this.delays.keys()) if (!heard.has(trip)) this.delays.delete(trip);
+    this.scanned = NaN;
+  }
+
+  /** Finds the timetabled trip a bus is running, or the most similar one. */
+  private match(r: BusReport, time: number): { bus: LiveBus; exact: boolean } | null {
+    const named = this.byKey.get(tripKey(r.trip));
+    const exact = this.starting(r, time) ?? named;
+    // The same trip name may belong to another time of day on another kind of day.
+    if (exact && Math.abs(exact.dep[0] - time) < DAY / 4) {
+      const path = this.paths[this.day.patterns[exact.pattern].shape];
+      if (locate(path, r) !== null) return { bus: new LiveBus(exact, this.day.patterns[exact.pattern], path), exact: true };
+    }
+    const own = this.byLine.get(`stcp:${r.line}`);
+    // A line the STCP timetable does not know may be a metroBus.
+    const patterns = own ?? this.byLine.get('metrobus:metroBus') ?? [];
+    const prefix = r.trip.split('|')[0];
+    let best: { trip: Trip; pattern: Pattern; path: Path } | null = null;
+    let least = Infinity;
+    for (const i of patterns) {
+      const pattern = this.day.patterns[i];
+      const path = this.paths[pattern.shape];
+      const m = locate(path, r);
+      if (m === null) continue;
+      if (!own && Math.abs(path.project(r.at).off) > 25) continue;
+      const share = m / path.length;
+      for (const trip of this.byPattern[i]) {
+        const id = trip.id.split('|')[0];
+        const wrong = !own ? 0 : id === prefix ? 0 : id.startsWith(`${r.line}_${r.direction}_`) ? 1e5 : 1e6;
+        const end = trip.arr[trip.arr.length - 1];
+        const cost = wrong + Math.abs(trip.dep[0] + (end - trip.dep[0]) * share - time);
+        if (cost < least) [best, least] = [{ trip, pattern, path }, cost];
+      }
+    }
+    return best && { bus: new LiveBus(best.trip, best.pattern, best.path), exact: false };
+  }
+
+  /** The trip on the reported route that starts at the reported time. After midnight that may be yesterday's 24:10. */
+  private starting(r: BusReport, time: number): Trip | undefined {
+    if (r.start === undefined) return undefined;
+    const same = (t: Trip) => Math.abs(((((t.dep[0] - r.start!) % DAY) + DAY + 60) % DAY) - 60) < 60;
+    return this.byRoute
+      .get(r.trip.split('|')[0])
+      ?.filter((t) => same(t) && Math.abs(t.dep[0] - time) < DAY / 4)
+      .sort((a, b) => Math.abs(a.dep[0] - time) - Math.abs(b.dep[0] - time))[0];
+  }
+
+  /** Moves everything to `now` and returns every Vehicle inside the Coverage Area. */
+  update(now: number, epoch: number): Vehicle[] {
+    const dt = now - this.last;
+    this.last = now;
+    const out: Vehicle[] = [];
+    let metrobusLive = false;
+    for (const [id, t] of this.tracked) {
+      const age = now - t.time;
+      if (age > SILENT) {
+        this.tracked.delete(id);
+        continue;
+      }
+      const { bus } = t;
+      bus.advance(now);
+      const motion = bus.motion();
+      if (bus.pattern.network === 'metrobus') metrobusLive = true;
+      out.push(this.vehicle(`live:${id}`, bus.trip, bus.pattern, bus.path, motion, bus.time, { live: true, age, unit: id, ...(t.exact && { late: bus.lateness(now) }) }));
+    }
+    for (const d of this.delays.values()) {
+      const step = dt > 0 && dt < 30 ? DELAY_RATE * dt : Infinity;
+      d.shown += Math.max(-step, Math.min(step, d.wanted - d.shown));
+    }
+    // Which trips are running changes slowly; look every few seconds.
+    if (!(Math.abs(now - this.scanned) < 5)) {
+      this.scanned = now;
+      this.active = this.day.trips.filter((t) => {
+        const late = this.delays.get(t.id)?.shown ?? 0;
+        return t.dep[0] + late - LINGER - 6 <= now && t.arr[t.arr.length - 1] + late + LINGER + 6 >= now;
+      });
+    }
+    for (const trip of this.active) {
+      const pattern = this.day.patterns[trip.pattern];
+      if (pattern.network === 'stcp' && this.stcpLive) continue;
+      if (pattern.network === 'metrobus' && metrobusLive) continue;
+      const delay = this.delays.get(trip.id);
+      const clock = now - (delay?.shown ?? 0);
+      if (clock < trip.dep[0] - LINGER || clock > trip.arr[trip.arr.length - 1] + LINGER) continue;
+      const motion = motionAt(trip, pattern, clock);
+      if (motion.m < pattern.visible[0] || motion.m > pattern.visible[1]) continue;
+      const path = this.paths[pattern.shape];
+      out.push(
+        this.vehicle(`${pattern.network}:${trip.id}:${trip.dep[0]}`, trip, pattern, path, motion, clock, {
+          live: !!delay,
+          ...(delay && { age: (epoch - delay.time) / 1000, late: delay.shown }),
+        }),
+      );
+    }
+    return out;
+  }
+
+  private vehicle(key: string, trip: Trip, pattern: Pattern, path: Path, motion: Motion, clock: number, rest: Pick<Vehicle, 'live' | 'age' | 'late' | 'unit'>): Vehicle {
+    return { key, network: pattern.network, pattern, path, trip, clock, motion, at: path.at(motion.m), ...rest };
+  }
+
+  /** Is a place along this shape underground? */
+  underground(pattern: Pattern, m: number): boolean {
+    return this.day.shapes[pattern.shape].tunnels.some(([a, b]) => a <= m && m <= b);
+  }
+
+  /** The next departures from a stop, from the timetable and known delays. */
+  departures(stop: string, now: number, count: number): { line: string; color: string; headsign: string; in: number; live: boolean }[] {
+    const out: ReturnType<Fleet['departures']> = [];
+    this.day.patterns.forEach((p, i) => {
+      p.stops.forEach((s, k) => {
+        if (s !== stop || k === p.stops.length - 1) return;
+        if (p.at[k] < p.visible[0] - 100 || p.at[k] > p.visible[1] + 100) return;
+        for (const t of this.byPattern[i]) {
+          const delay = this.delays.get(t.id);
+          const wait = t.dep[k] + (delay?.shown ?? 0) - now;
+          if (wait >= 0 && wait < 3 * 3600) out.push({ line: p.line, color: p.color, headsign: t.headsign, in: wait, live: !!delay });
+        }
+      });
+    });
+    return out.sort((a, b) => a.in - b.in).slice(0, count);
+  }
+}
+
+/** Where a Vehicle is between two stops, for the panels. */
+export interface Progress {
+  from: string;
+  to: string;
+  /** 0 to 1. */
+  share: number;
+  /** Metres to the next stop. */
+  left: number;
+  /** Seconds to the next stop. */
+  wait: number;
+  atStop: boolean;
+  /** Stops still to come, soonest first, starting with the one it is at. */
+  ahead: { id: string; name: string; in: number }[];
+}
+
+export function progress(v: Vehicle, day: Day): Progress {
+  const { pattern: p, motion, trip } = v;
+  const name = (i: number) => day.stops[p.stops[i]].name;
+  const last = p.stops.length - 1;
+  const atStop = motion.waiting;
+  const next = atStop ? Math.min(motion.stop + 1, last) : motion.stop;
+  const from = Math.max(0, next - 1);
+  const span = p.at[next] - p.at[from];
+  const left = Math.max(0, p.at[next] - motion.m);
+  const first = atStop ? motion.stop : next;
+  // When it will pull in, which is a little before the time it is due to leave.
+  const until = (i: number) => Math.max(0, timeAt(trip, p, p.at[i]) - v.clock);
+  const ahead: Progress['ahead'] = [];
+  for (let i = first; i <= last; i++) {
+    if (p.at[i] > p.visible[1] + 100) break;
+    ahead.push({ id: p.stops[i], name: name(i), in: atStop && i === motion.stop ? 0 : until(i) });
+  }
+  const ended = atStop && motion.stop === last;
+  return {
+    from: name(from),
+    to: name(next),
+    share: ended ? 1 : span > 0 ? Math.min(1, Math.max(0, (motion.m - p.at[from]) / span)) : 0,
+    left,
+    wait: until(next),
+    atStop,
+    ahead,
+  };
+}
+
+/** Points a vehicle's front and back axles stand on, extended straight past the ends of the path. */
+export function standOn(path: Path, m: number): LonLat {
+  const end = path.length;
+  if (m >= 0 && m <= end) return path.at(m);
+  const [a, b, over] = m < 0 ? [path.at(8), path.at(0), -m] : [path.at(end - 8), path.at(end), m - end];
+  return [b[0] + ((b[0] - a[0]) * over) / 8, b[1] + ((b[1] - a[1]) * over) / 8];
+}
+

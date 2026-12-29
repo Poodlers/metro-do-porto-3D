@@ -1,0 +1,411 @@
+import { readFileSync } from 'node:fs';
+import { addDays } from '../shared/dates.ts';
+import { distance, Path, placeStops } from '../shared/geo.ts';
+import type { Day, LonLat, Model, Network, Pattern, Shape, Stop, Trip } from '../shared/types.ts';
+import { servicesOn, usableDate, type Gtfs, type GtfsTrip } from './gtfs.ts';
+import { Streets } from './streets.ts';
+import { lighten, Track, tunnelsAlong, type Way } from './track.ts';
+
+const DAY = 86400;
+const load = (file: string) => JSON.parse(readFileSync(new URL(`../../data/osm/${file}`, import.meta.url), 'utf8'));
+
+interface Placed {
+  shape: Shape;
+  at: number[];
+  visible?: [number, number];
+  /** Which of the trip's stops are kept, when only part of the trip is on the map. */
+  keep?: [number, number];
+}
+
+/** Collects patterns and trips from several timetables into one Day. */
+class Builder {
+  readonly day: Day;
+  private patterns = new Map<string, { index: number; keep?: [number, number] } | null>();
+
+  constructor(date: string) {
+    this.day = { date, stops: {}, shapes: [], patterns: [], trips: [], notices: [] };
+  }
+
+  /** Adds a trip whose times are already relative to this day. `place` is asked once per distinct route. */
+  add(key: string, trip: Omit<Trip, 'pattern'>, make: () => { info: Omit<Pattern, 'shape' | 'at' | 'visible' | 'stops'>; stops: Stop[]; placed: Placed } | null): void {
+    let known = this.patterns.get(key);
+    if (known === undefined) {
+      const made = make();
+      known = null;
+      if (made) {
+        const { info, placed } = made;
+        const [a, b] = placed.keep ?? [0, made.stops.length - 1];
+        const stops = made.stops.slice(a, b + 1);
+        for (const s of stops) this.day.stops[s.id] = s;
+        const { shape, at } = lighten(placed.shape, placed.at, 0.7);
+        const length = new Path(shape.pts).length;
+        const index =
+          this.day.patterns.push({
+            ...info,
+            shape: this.day.shapes.push(shape) - 1,
+            stops: stops.map((s) => s.id),
+            at: at.map((m) => +m.toFixed(1)),
+            visible: placed.visible ?? [0, length],
+          }) - 1;
+        known = { index, keep: placed.keep };
+      }
+      this.patterns.set(key, known);
+    }
+    if (!known) return;
+    const [a, b] = known.keep ?? [0, trip.arr.length - 1];
+    const arr = trip.arr.slice(a, b + 1);
+    const dep = trip.dep.slice(a, b + 1);
+    ease(arr, dep, this.day.patterns[known.index].at);
+    this.day.trips.push({ ...trip, pattern: known.index, arr, dep });
+  }
+}
+
+/** Metres per second no trip here can average between two stops. */
+const TOO_FAST = 45;
+
+/** Some timetables give neighbouring stops the same time. Leaves earlier where that would mean an impossible speed. */
+export function ease(arr: number[], dep: number[], at: number[]): void {
+  for (let i = at.length - 1; i > 0; i--) {
+    const d = at[i] - at[i - 1];
+    if (d <= TOO_FAST * (arr[i] - dep[i - 1])) continue;
+    dep[i - 1] = arr[i] - Math.round(d / 10);
+    arr[i - 1] = Math.min(arr[i - 1], dep[i - 1]);
+  }
+}
+
+/** Every trip of a timetable that runs at some point during `date`, after-midnight ones from the day before included. */
+function tripsOn(g: Gtfs, date: string): { trip: GtfsTrip; shift: number; reused: string | null }[] {
+  const out: { trip: GtfsTrip; shift: number; reused: string | null }[] = [];
+  for (const shift of [0, DAY]) {
+    const wanted = addDays(date, shift ? -1 : 0);
+    const used = usableDate(g, wanted);
+    if (!used) continue;
+    const services = servicesOn(g, used);
+    for (const trip of g.trips) {
+      if (!services.has(trip.service)) continue;
+      if (shift && trip.arr[trip.arr.length - 1] <= DAY) continue;
+      out.push({ trip, shift, reused: used === wanted ? null : used });
+    }
+  }
+  return out;
+}
+
+const shifted = (t: GtfsTrip, shift: number): Omit<Trip, 'pattern'> => ({
+  id: t.id,
+  headsign: t.headsign,
+  arr: t.arr.map((x) => x - shift),
+  dep: t.dep.map((x) => x - shift),
+});
+
+function addGtfs(b: Builder, network: Network, label: string, g: Gtfs, make: (t: GtfsTrip, stops: Stop[]) => ReturnType<Parameters<Builder['add']>[2]>): void {
+  let reused: string | null = null;
+  for (const { trip, shift, reused: r } of tripsOn(g, b.day.date)) {
+    if (!shift) reused ??= r;
+    b.add([network, trip.route, trip.shape, ...trip.stops].join('|'), shifted(trip, shift), () => {
+      const stops = trip.stops.map((id): Stop => {
+        const s = g.stops.get(id)!;
+        return { id: `${network}:${id}`, name: s.name, network, at: s.at };
+      });
+      return make(trip, stops);
+    });
+  }
+  if (reused) b.day.notices.push(`The ${label} timetable does not cover ${b.day.date}, so ${reused} is used instead.`);
+}
+
+// ---------- Metro ----------
+
+interface OsmMetro {
+  ways: { id: number; tunnel: boolean; pts: LonLat[] }[];
+  relations: { ref: string; name: string; ways: number[]; stops: LonLat[] }[];
+}
+
+/** Traces Metro routes along real track, using the track mapped for that line and direction. */
+export class MetroTracer {
+  private tracks = new Map<number, Track>();
+
+  constructor(private osm: OsmMetro = load('metro.json')) {}
+
+  /** How well a mapped route serves these stops in this order. */
+  private fit(relation: OsmMetro['relations'][number], stops: LonLat[]): number {
+    let score = 0;
+    let previous = -1;
+    for (const s of stops) {
+      let best = 300;
+      let index = -1;
+      relation.stops.forEach((r, i) => {
+        const d = distance(r, s);
+        if (d < best) [best, index] = [d, i];
+      });
+      if (index < 0) score -= 1;
+      else {
+        if (previous >= 0) score += index > previous ? 1 : -2;
+        previous = index;
+      }
+    }
+    return score;
+  }
+
+  trace(line: string, stops: LonLat[]): { shape: Shape; at: number[] } {
+    const ranked = this.osm.relations
+      .map((r, i) => ({ i, score: this.fit(r, stops) + (r.ref === line ? 0.5 : 0) }))
+      .sort((a, b) => b.score - a.score);
+    const chosen = ranked[0].i;
+    let track = this.tracks.get(chosen);
+    if (!track) {
+      const own = new Set(this.osm.relations[chosen].ways);
+      track = new Track(this.osm.ways.map((w): Way => ({ ...w, cost: own.has(w.id) ? 1 : 12 })));
+      this.tracks.set(chosen, track);
+    }
+    return track.trace(stops, 200);
+  }
+}
+
+const METRO_NAMES: Record<string, string> = { Bx: 'B expresso' };
+
+function addMetro(b: Builder, g: Gtfs, tracer: MetroTracer): void {
+  addGtfs(b, 'metro', 'Metro', g, (t, stops) => {
+    const route = g.routes.get(t.route)!;
+    return {
+      info: { line: route.name, name: `Line ${METRO_NAMES[route.name] ?? route.name}`, color: route.color, network: 'metro', model: 'eurotram' },
+      stops,
+      placed: tracer.trace(route.name, stops.map((s) => s.at)),
+    };
+  });
+}
+
+// ---------- STCP ----------
+
+const SMALL = new Set(['a', 'as', 'à', 'às', 'ao', 'da', 'das', 'de', 'do', 'dos', 'e', 'em', 'o', 'os']);
+const KEPT = /^(?:[IVX]+|IPO|ISEP|ISCAP|ISMAI|FEUP|CTT|EDP|EN\d*|STCP|RTP|GNR|PSP|ISLA|ESE|CGD|IC\d+|A\d+)$/;
+
+/** "PR. DA LIBERDADE" as "Pr. da Liberdade". Names already in mixed case are left alone. */
+export function calmName(name: string): string {
+  if (name !== name.toUpperCase()) return name;
+  return name.replace(/[\p{L}\d]+/gu, (word, at: number) => {
+    const low = word.toLowerCase();
+    if (KEPT.test(word)) return word;
+    if (at > 0 && SMALL.has(low) && name[at + word.length] !== '.') return low;
+    return low.charAt(0).toUpperCase() + low.slice(1);
+  });
+}
+
+function addStcp(b: Builder, g: Gtfs, onStreets: (pts: LonLat[]) => Shape): void {
+  addGtfs(b, 'stcp', 'STCP', g, (t, stops) => {
+    const route = g.routes.get(t.route)!;
+    const pts = g.shapes.get(t.shape);
+    if (!pts || pts.length < 2) return null;
+    const shape = onStreets(pts);
+    for (const s of stops) s.name = calmName(s.name);
+    return {
+      info: { line: t.route, name: route.name, color: route.color || '#187EC2', network: 'stcp', model: 'bus' },
+      stops,
+      placed: { shape, at: placeStops(new Path(shape.pts), stops.map((s) => s.at)) },
+    };
+  });
+}
+
+// ---------- CP ----------
+
+const CAMPANHA: LonLat = [-8.584835, 41.148719];
+/** Cut-off Stations. `unless` names a station that means the train is not on the line being cut. */
+const CUTS: { name: string; at?: LonLat; unless?: string }[] = [
+  { name: 'Nine' },
+  { name: 'Ovar' },
+  { name: 'Marco de Canaveses' },
+  { name: 'Lousado', unless: 'Nine' },
+];
+const CP_NAMES: Record<string, [string, Model, string]> = {
+  AP: ['Alfa Pendular', 'alfa', '#b3202c'],
+  IC: ['Intercidades', 'intercidades', '#2b6ca8'],
+  IR: ['InterRegional', 'cp3400', '#4a7d3a'],
+  R: ['Regional', 'cp3400', '#4a7d3a'],
+  U: ['Urbano', 'cp3400', '#1f9e55'],
+};
+const plain = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+/** The part of a CP route inside the Coverage Area, or null when it never comes near Porto. */
+export function coverage(path: Path, cuts: { at: LonLat; name: string; unless?: string }[]): [number, number] | null {
+  const core = path.project(CAMPANHA);
+  const near = cuts.map((c) => ({ ...c, p: path.project(c.at) })).filter((c) => c.p.off < 400);
+  const passes = (name: string) => near.some((c) => c.name === name);
+  let from = 0;
+  let to = path.length;
+  let cut = false;
+  for (const c of near) {
+    if (c.unless && passes(c.unless)) continue;
+    cut = true;
+    if (c.p.m > core.m + 300) to = Math.min(to, c.p.m);
+    else if (c.p.m < core.m - 300) from = Math.max(from, c.p.m);
+    else return null; // The Cut-off Station is as close to Porto as this train gets.
+  }
+  if (core.off > 1000 && !cut) return null;
+  return to - from > 1000 ? [from, to] : null;
+}
+
+function addCp(b: Builder, g: Gtfs, tunnels: LonLat[][]): void {
+  const cuts = CUTS.map((c) => {
+    const stop = [...g.stops.values()].find((s) => plain(s.name) === plain(c.name) || plain(s.name) === plain(c.name).replace('canaveses', 'canavezes'));
+    return { ...c, at: stop?.at };
+  }).filter((c): c is typeof c & { at: LonLat } => !!c.at);
+  if (cuts.length < CUTS.length) b.day.notices.push('A CP Cut-off Station is missing from the timetable, so some trains may show too far out.');
+  addGtfs(b, 'cp', 'CP', g, (t, all) => {
+    // Platforms such as 94_2006_4 belong to one station.
+    const stops = all.map((s) => ({ ...s, id: s.id.replace(/^(cp:\d+_\d+)_.*$/, '$1') }));
+    const pts = g.shapes.get(t.shape) ?? stops.map((s) => s.at);
+    const path = new Path(pts);
+    const visible = coverage(path, cuts);
+    if (!visible) return null;
+    const at = placeStops(path, stops.map((s) => s.at));
+    // Keep one stop beyond each end, so trains arrive at the edge at the right speed.
+    let a = 0;
+    let z = at.length - 1;
+    while (a < z - 1 && at[a + 1] <= visible[0]) a++;
+    while (z > a + 1 && at[z - 1] >= visible[1]) z--;
+    const start = Math.min(at[a], visible[0]);
+    const end = Math.max(at[z], visible[1]);
+    const cropped = path.slice(start, end);
+    const [name, model, color] = CP_NAMES[g.routes.get(t.route)?.name ?? ''] ?? CP_NAMES.R;
+    return {
+      info: { line: g.routes.get(t.route)?.name || 'R', name, color, network: 'cp', model },
+      stops,
+      placed: {
+        shape: { pts: cropped, tunnels: tunnelsAlong(new Path(cropped), tunnels) },
+        at: at.slice(a, z + 1).map((m) => m - start),
+        visible: [visible[0] - start, visible[1] - start],
+        keep: [a, z],
+      },
+    };
+  });
+}
+
+// ---------- metroBus ----------
+
+interface OsmMetrobus {
+  ways: { id: number; name: string; busway: boolean; oneway: boolean; pts: LonLat[] }[];
+  stops: { name: string; at: LonLat }[];
+}
+
+/** Published stations, in order. */
+const METROBUS_STATIONS = ['Casa da Música', 'Guerra Junqueiro', 'Bessa', 'Pinheiro Manso', 'Serralves', 'João de Barros', 'Império'];
+const ANEMONA: LonLat[] = [
+  [-8.6529, 41.1619],
+  [-8.663, 41.16351],
+  [-8.6782, 41.16625],
+  [-8.6879, 41.1677],
+];
+const METROBUS_RIDE = 12 * 60;
+
+export class MetrobusRoute {
+  private track: Track;
+  readonly stations: { name: string; at: LonLat }[];
+
+  constructor(osm: OsmMetrobus = load('metrobus.json')) {
+    this.track = new Track(osm.ways.map((w): Way => ({ ...w, cost: w.busway ? 0.3 : 1 })));
+    this.stations = METROBUS_STATIONS.map((name) => {
+      const platforms = osm.stops.filter((s) => s.name === name).map((s) => s.at);
+      if (!platforms.length) throw new Error(`metroBus station ${name} is not mapped`);
+      const mean = (i: 0 | 1) => platforms.reduce((sum, p) => sum + p[i], 0) / platforms.length;
+      return { name, at: [mean(0), mean(1)] };
+    });
+  }
+
+  outbound() {
+    return this.track.trace(this.stations.map((s) => s.at), 60);
+  }
+
+  inbound() {
+    return this.track.trace(this.stations.map((s) => s.at).reverse(), 60);
+  }
+
+  /** The section still being built. */
+  underConstruction(): LonLat[] {
+    return this.track.trace(ANEMONA, 80).shape.pts;
+  }
+}
+
+/** Published service: 06:30 to 22:00, every 10 minutes at weekday peaks and every 15 otherwise. */
+export function metrobusDepartures(date: string, holiday: boolean): number[] {
+  const weekday = new Date(`${date}T12:00:00Z`).getUTCDay();
+  const workday = weekday >= 1 && weekday <= 5 && !holiday;
+  const out: number[] = [];
+  for (let t = 6.5 * 3600; t <= 22 * 3600; ) {
+    out.push(t);
+    const h = t / 3600;
+    const peak = workday && ((h >= 7.5 && h < 10) || (h >= 17 && h < 19.5));
+    t += (peak ? 10 : 15) * 60;
+  }
+  return out;
+}
+
+function addMetrobus(b: Builder, route: MetrobusRoute, holiday: boolean): void {
+  const stops = route.stations.map((s, i): Stop => ({ id: `metrobus:${i}`, name: s.name, network: 'metrobus', at: s.at }));
+  const directions = [
+    { key: 'out', stops, placed: route.outbound() },
+    { key: 'in', stops: [...stops].reverse(), placed: route.inbound() },
+  ];
+  for (const d of directions) {
+    const { placed } = d;
+    const total = placed.at[placed.at.length - 1];
+    for (const start of metrobusDepartures(b.day.date, holiday)) {
+      const times = placed.at.map((m) => Math.round(start + (METROBUS_RIDE * m) / total));
+      b.add(
+        `metrobus|${d.key}`,
+        { id: `metrobus-${d.key}-${start}`, headsign: d.stops[d.stops.length - 1].name, arr: times, dep: times },
+        () => ({ info: { line: 'metroBus', name: 'metroBus', color: '#c2187a', network: 'metrobus', model: 'metrobus' }, stops: d.stops, placed }),
+      );
+    }
+  }
+}
+
+// ---------- everything ----------
+
+export interface Sources {
+  metro?: Gtfs;
+  stcp?: Gtfs;
+  cp?: Gtfs;
+}
+
+export class NetworkBuilder {
+  private metro = new MetroTracer();
+  private metrobus = new MetrobusRoute();
+  private tunnels: LonLat[][] = load('cp-tunnels.json');
+  private streets = new Streets(load('roads.json'));
+  /** Routes already put on the streets; the same ones run every day. */
+  private snapped = new Map<string, Shape>();
+  readonly construction = this.metrobus.underConstruction();
+
+  build(date: string, sources: Sources): Day {
+    const b = new Builder(date);
+    if (sources.metro) addMetro(b, sources.metro, this.metro);
+    else b.day.notices.push('No Metro timetable could be loaded.');
+    addMetrobus(b, this.metrobus, isHoliday(date));
+    if (sources.cp) addCp(b, sources.cp, this.tunnels);
+    else b.day.notices.push('No CP timetable could be loaded.');
+    if (sources.stcp) addStcp(b, sources.stcp, (pts) => this.onStreets(pts));
+    else b.day.notices.push('No STCP timetable could be loaded.');
+    return b.day;
+  }
+
+  private onStreets(pts: LonLat[]): Shape {
+    const key = pts.join(' ');
+    let shape = this.snapped.get(key);
+    if (!shape) this.snapped.set(key, (shape = this.streets.match(pts)));
+    return shape;
+  }
+}
+
+/** National holidays with a fixed date, plus those that follow Easter. */
+export function isHoliday(date: string): boolean {
+  const [y, m, d] = date.split('-').map(Number);
+  const fixed = ['1-1', '4-25', '5-1', '6-10', '6-24', '8-15', '10-5', '11-1', '12-1', '12-8', '12-25'];
+  if (fixed.includes(`${m}-${d}`)) return true;
+  const a = y % 19;
+  const c = Math.floor(y / 100);
+  const h = (c - Math.floor(c / 4) - Math.floor((8 * c + 13) / 25) + 19 * a + 15) % 30;
+  const i = h - Math.floor(h / 28) * (1 - Math.floor(29 / (h + 1)) * Math.floor((21 - a) / 11));
+  const j = (y + Math.floor(y / 4) + i + 2 - c + Math.floor(c / 4)) % 7;
+  const l = i - j;
+  const month = 3 + Math.floor((l + 40) / 44);
+  const easter = `${y}-${String(month).padStart(2, '0')}-${String(l + 28 - 31 * Math.floor(month / 4)).padStart(2, '0')}`;
+  return [-2, 0, 60].some((n) => addDays(easter, n) === date);
+}

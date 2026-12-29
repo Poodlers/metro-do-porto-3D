@@ -1,0 +1,255 @@
+import { LngLat, LngLatBounds, type Map as MapLibre } from 'maplibre-gl';
+import type { Day, Live, LonLat, Network, Stop } from '../shared/types.ts';
+import { Clock, clockText } from './clock.ts';
+import { Fleet, progress, type Vehicle } from './fleet.ts';
+import { VehicleLayer } from './layer.ts';
+import { NETWORKS } from './lines.ts';
+import { addLayers, createMap, showDay, showNetworks, showRoofs, showRoute } from './map.ts';
+import { Roofs } from './roofs.ts';
+import { Overlay } from './overlay.ts';
+import { metresText, Ui } from './ui.ts';
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const loading = $('loading');
+const clock = new Clock();
+const on = new Set<Network>(NETWORKS.map((n) => n.id));
+
+async function getJson<T>(url: string): Promise<T> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? `The server answered ${res.status}`);
+  return (await res.json()) as T;
+}
+
+let map: MapLibre;
+let overlay: Overlay;
+let layer: VehicleLayer;
+let day: Day | null = null;
+let fleet: Fleet | null = null;
+let roofs: Roofs | null = null;
+let fetching = '';
+let live: Live | null = null;
+let vehicles: Vehicle[] = [];
+let selected: string | null = null;
+let following = false;
+/** When the camera started moving towards the followed vehicle, and how long that takes, in milliseconds. */
+let approach = 0;
+const APPROACH = 900;
+
+const current = () => vehicles.find((v) => v.key === selected) ?? null;
+
+const ui = new Ui({
+  follow(yes) {
+    following = yes;
+    const v = current();
+    if (yes && v) glide(v);
+  },
+  wholeLine() {
+    const v = current();
+    if (!v) return;
+    following = false;
+    const pts = v.path.slice(...v.pattern.visible);
+    const bounds = pts.reduce((b, p) => b.extend(p), new LngLatBounds(pts[0], pts[0]));
+    map.fitBounds(bounds, { padding: 50, pitch: 30, duration: 1100 });
+  },
+  openStop,
+  home,
+  toggle(n) {
+    if (on.has(n)) on.delete(n);
+    else on.add(n);
+    showNetworks(map, on);
+    layer.stops = busStops();
+  },
+});
+
+const busStops = (): LonLat[] => (day && on.has('stcp') ? Object.values(day.stops).filter((s) => s.network === 'stcp').map((s) => s.at) : []);
+
+function clearSelection(): void {
+  selected = null;
+  following = false;
+  showRoute(map, null);
+}
+
+function home(): void {
+  clearSelection();
+  const counts = () => {
+    const c = new Map<Network, { all: number; live: number }>();
+    for (const v of running) {
+      const n = c.get(v.network) ?? { all: 0, live: 0 };
+      n.all++;
+      if (v.live) n.live++;
+      c.set(v.network, n);
+    }
+    return c;
+  };
+  ui.home(on, counts, day?.notices ?? []);
+}
+
+function glide(v: Vehicle): void {
+  approach = performance.now();
+  map.easeTo({ center: v.at, zoom: Math.max(map.getZoom(), 17.3), pitch: Math.max(map.getPitch(), 58), duration: APPROACH });
+}
+
+function select(v: Vehicle): void {
+  selected = v.key;
+  following = true;
+  showRoute(map, v.network === 'stcp' ? v.path.slice(...v.pattern.visible) : null, v.pattern.color);
+  glide(v);
+  ui.vehicle(current, day!, () => following);
+}
+
+function openStop(id: string): void {
+  const stop: Stop | undefined = day?.stops[id];
+  if (!stop || !fleet) return;
+  clearSelection();
+  map.easeTo({ center: stop.at, zoom: Math.max(map.getZoom(), 16.2), duration: 900 });
+  const code = id.split(':')[1];
+  const colors = new Map(day!.patterns.map((p) => [p.name, p.color]));
+  const ask =
+    stop.network === 'stcp' && clock.present
+      ? async () => {
+          const list = await getJson<{ line: string; headsign: string; time: number }[]>(`/api/arrivals?stop=${encodeURIComponent(code)}`);
+          return list.map((a) => ({ line: a.line, color: colors.get(a.line) ?? '#187ec2', headsign: a.headsign, in: (a.time - Date.now()) / 1000, live: true }));
+        }
+      : null;
+  ui.stop(stop, () => fleet!.departures(id, clock.now().sec, 10), ask);
+}
+
+/** Loads the timetable of a date and, once it is there, switches to it. */
+async function useDate(date: string): Promise<void> {
+  if (fetching === date) return;
+  fetching = date;
+  try {
+    const next = await getJson<Day & { construction: LonLat[] }>(`/api/day?date=${date}`);
+    if (fetching !== date) return;
+    day = next;
+    fleet = new Fleet(next);
+    layer.fleet = fleet;
+    layer.stops = busStops();
+    showDay(map, next, fleet.paths, next.construction);
+    roofs = new Roofs(next, fleet.paths);
+    findRoofs();
+    ui.useDay(next, (s) => on.has(s.network));
+    applyLive();
+    home();
+    loading.hidden = true;
+  } catch (e) {
+    loading.textContent = `The timetables could not be loaded: ${(e as Error).message}. Trying again shortly.`;
+    loading.hidden = false;
+    setTimeout(() => (fetching = ''), 5000);
+  }
+}
+
+function findRoofs(): void {
+  if (roofs && map.getZoom() >= 14 && roofs.scan(map)) showRoofs(map, roofs);
+}
+
+function applyLive(): void {
+  fleet?.report(clock.present ? live : null, clock.now().sec, Date.now());
+}
+
+async function poll(): Promise<void> {
+  try {
+    if (clock.present && !document.hidden) {
+      live = await getJson<Live>('/api/live');
+      applyLive();
+    }
+  } catch {
+    // Our own server is unreachable: carry on from the timetable.
+    live = null;
+    applyLive();
+  }
+  setTimeout(poll, 5000);
+}
+
+let running: Vehicle[] = [];
+let shownTime = '';
+
+function frame(at: number): void {
+  requestAnimationFrame(frame);
+  const now = clock.now();
+  const text = clockText(now.sec);
+  if (text !== shownTime) $('time').textContent = shownTime = text;
+  if (now.date !== day?.date) void useDate(now.date);
+  if (!fleet || now.date !== day?.date) return;
+  running = fleet.update(now.sec, Date.now());
+  vehicles = running.filter((v) => on.has(v.network));
+  layer.vehicles = vehicles;
+  const v = current();
+  if (v && following && !map.isMoving()) map.jumpTo({ center: v.at });
+  let caption: [string, string] | null = null;
+  // Buses get a popup with more in it instead.
+  if (v && v.network !== 'stcp') {
+    const p = progress(v, day);
+    caption = p.atStop ? [day.stops[v.pattern.stops[v.motion.stop]].name, v.network === 'metrobus' ? ' · at the stop' : ' · at the station'] : [p.to, ` · ${metresText(p.left)}`];
+  }
+  overlay.draw(vehicles, selected, caption);
+  ui.bubble(v?.network === 'stcp' ? v : null, day, overlay.anchor);
+  ui.tick(at);
+  map.triggerRepaint();
+}
+
+function setPresent(): void {
+  $('present').setAttribute('aria-pressed', String(clock.present));
+}
+
+async function start(): Promise<void> {
+  map = await createMap();
+  layer = new VehicleLayer();
+  addLayers(map, layer);
+  overlay = new Overlay($<HTMLCanvasElement>('overlay'), map);
+  // While following, every camera change (zoom, turn, tilt) stays centred on the vehicle,
+  // and the approach glides onto it even though it keeps moving.
+  map.setTransformCameraUpdate(({ center }) => {
+    const v = following ? current() : null;
+    if (!v) return {};
+    const f = Math.min(1, (performance.now() - approach) / APPROACH) ** 2;
+    return { center: new LngLat(center.lng + (v.at[0] - center.lng) * f, center.lat + (v.at[1] - center.lat) * f) };
+  });
+  map.on('dragstart', () => (following = false));
+  // New map tiles bring new buildings. The map never rests while Vehicles move, so listen for the tiles themselves.
+  let pending = 0;
+  map.on('sourcedata', (e) => {
+    if (e.sourceId !== 'openmaptiles' || pending) return;
+    pending = window.setTimeout(() => {
+      pending = 0;
+      findRoofs();
+    }, 400);
+  });
+  // Keep whatever is being looked at clear of the panel.
+  const clear = () => map.setPadding(innerWidth > 720 ? { left: 368, top: 40, right: 0, bottom: 60 } : { left: 0, top: 100, right: 0, bottom: innerHeight * 0.45 });
+  clear();
+  addEventListener('resize', clear);
+  map.on('click', (e) => {
+    const v = overlay.pick(e.point.x, e.point.y);
+    if (v) return select(v);
+    const { x, y } = e.point;
+    const stop = map.queryRenderedFeatures([[x - 7, y - 7], [x + 7, y + 7]], { layers: ['stops-rail', 'names-rail', 'stops-bus', 'names-bus'] })[0];
+    if (stop) openStop(String(stop.properties.id));
+  });
+  map.on('mousemove', (e) => (map.getCanvas().style.cursor = overlay.pick(e.point.x, e.point.y) ? 'pointer' : ''));
+  for (const id of ['stops-rail', 'stops-bus']) map.on('mouseenter', id, () => (map.getCanvas().style.cursor = 'pointer'));
+
+  const picker = $<HTMLInputElement>('picker');
+  picker.addEventListener('change', () => {
+    const m = /^(\d{4}-\d\d-\d\d)T(\d\d):(\d\d)/.exec(picker.value);
+    if (!m) return;
+    clock.pick({ date: m[1], sec: +m[2] * 3600 + +m[3] * 60 });
+    applyLive();
+    home();
+    setPresent();
+  });
+  $('present').addEventListener('click', () => {
+    clock.backToPresent();
+    picker.value = '';
+    applyLive();
+    home();
+    setPresent();
+  });
+  if (import.meta.env.DEV) Object.assign(window, { debug: { map, clock, get vehicles() { return vehicles; }, select, openStop } });
+  void poll();
+  requestAnimationFrame(frame);
+}
+
+start().catch((e: Error) => {
+  loading.textContent = `The map could not start: ${e.message}`;
+});

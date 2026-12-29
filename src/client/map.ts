@@ -1,0 +1,182 @@
+import { AttributionControl, Map as MapLibre, NavigationControl, type ExpressionSpecification, type FillExtrusionLayerSpecification, type LayerSpecification, type StyleSpecification } from 'maplibre-gl';
+import 'maplibre-gl/dist/maplibre-gl.css';
+import type { Day, LonLat, Network } from '../shared/types.ts';
+import type { Path } from '../shared/geo.ts';
+import { stopPoints, stripes, trackBeds } from './lines.ts';
+import type { Roofs } from './roofs.ts';
+import type { VehicleLayer } from './layer.ts';
+
+const STYLE = 'https://tiles.openfreemap.org/styles/positron';
+const EMPTY = { type: 'FeatureCollection' as const, features: [] };
+
+/** Pixels per metre at Porto's latitude. */
+export const pixelsPerMetre = (zoom: number) => 2 ** zoom / (78271.517 * Math.cos((41.16 * Math.PI) / 180));
+/** A line width that stays the same in metres on the ground, but never thinner than `least` pixels. */
+const metres = (width: number, least = 0): ExpressionSpecification => [
+  'interpolate', ['exponential', 2], ['zoom'],
+  ...[12, 14, 15, 16, 17, 18, 20, 22].flatMap((z) => [z, Math.max(least, width * pixelsPerMetre(z))]),
+] as unknown as ExpressionSpecification;
+
+const STRIPE = [[10, 2], [13, 3.2], [15.5, 3.4], [17, 4], [18, 7], [20, 26], [22, 100]] as const;
+const stripe = (scale: number | ExpressionSpecification): ExpressionSpecification =>
+  ['interpolate', ['exponential', 1.6], ['zoom'], ...STRIPE.flatMap(([z, w]) => [z, ['*', scale, w]])] as unknown as ExpressionSpecification;
+
+/** Thin and readable from afar, true to size from street level. */
+const roadWidth = (width: number): ExpressionSpecification =>
+  ['interpolate', ['exponential', 2], ['zoom'], 10, width / 7, 13, width / 4, 16, Math.max(width / 1.6, width * pixelsPerMetre(16)), 17.5, width * pixelsPerMetre(17.5), 22, width * pixelsPerMetre(22)] as unknown as ExpressionSpecification;
+
+export async function createMap(): Promise<MapLibre> {
+  const style = (await (await fetch(STYLE)).json()) as StyleSpecification;
+  // Our own buildings replace the style's flat ones.
+  style.layers = style.layers.filter((l) => !/building/.test(l.id));
+  // The style draws roads as thin lines however close you are. Give them their real width, so buses fit in their lanes.
+  for (const l of style.layers) {
+    if (l.type !== 'line') continue;
+    const wide = /^highway_minor/.test(l.id) ? 7 : /^highway_major_inner/.test(l.id) ? 10 : /^highway_major_casing/.test(l.id) ? 11 : /^highway_motorway.*inner/.test(l.id) ? 11 : /^highway_motorway.*casing/.test(l.id) ? 12.5 : 0;
+    if (wide) l.paint = { ...l.paint, 'line-width': roadWidth(wide) };
+  }
+  const map = new MapLibre({
+    container: 'map',
+    style,
+    center: [-8.6113, 41.1492],
+    zoom: 15.1,
+    pitch: 58,
+    bearing: -18,
+    maxPitch: 78,
+    minZoom: 9,
+    maxBounds: [[-9.3, 40.6], [-7.7, 41.75]],
+    canvasContextAttributes: { antialias: true },
+    attributionControl: false,
+    hash: 'c',
+  });
+  map.addControl(new AttributionControl({ compact: true, customAttribution: 'STCP and Metro do Porto open data · CP' }), 'bottom-right');
+  map.addControl(new NavigationControl({ visualizePitch: true }), 'bottom-right');
+  await new Promise<void>((done) => map.once('load', () => done()));
+  // Credits start folded behind their (i) button, clear of the time bar.
+  document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
+  return map;
+}
+
+export function addLayers(map: MapLibre, vehicles: VehicleLayer): void {
+  const labels = map.getStyle().layers.find((l) => l.type === 'symbol')?.id;
+  for (const id of ['beds', 'stripes', 'construction', 'route', 'stops', 'apart']) map.addSource(id, { type: 'geojson', data: EMPTY });
+  const add = (layer: LayerSpecification) => map.addLayer(layer, labels);
+  const tunnel = (under: string, over: string): ExpressionSpecification => ['case', ['get', 'tunnel'], under, over];
+
+  add({
+    id: 'beds', type: 'line', source: 'beds', minzoom: 14,
+    layout: { 'line-join': 'round', 'line-sort-key': ['case', ['get', 'tunnel'], 0, 1] },
+    paint: {
+      'line-color': ['case', ['==', ['get', 'network'], 'metrobus'], '#8f6a78', tunnel('#d2d0cc', '#4b5059')],
+      'line-width': metres(3.5, 2.5),
+      'line-opacity': ['interpolate', ['linear'], ['zoom'], 14, 0, 14.8, 1],
+    },
+  });
+  // Two rails, drawn as the edges of a gauge-wide line.
+  add({
+    id: 'rails', type: 'line', source: 'beds', minzoom: 16.5, filter: ['!=', ['get', 'network'], 'metrobus'],
+    paint: { 'line-color': tunnel('#bdbbb6', '#a9adb3'), 'line-gap-width': metres(1.435), 'line-width': metres(0.13, 0.7) },
+  });
+  add({
+    id: 'route', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' },
+    paint: { 'line-color': ['get', 'color'], 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 3.5, 17, 7], 'line-opacity': 0.75 },
+  });
+  add({
+    id: 'stripes', type: 'line', source: 'stripes', layout: { 'line-join': 'round' },
+    paint: {
+      'line-color': ['get', 'color'],
+      'line-width': stripe(['case', ['==', ['get', 'network'], 'metro'], 1, 0.75]),
+      'line-offset': stripe(['get', 'slot']),
+      'line-opacity': ['case', ['get', 'tunnel'], 0.6, 1],
+    },
+  });
+  add({
+    id: 'construction', type: 'line', source: 'construction',
+    paint: { 'line-color': '#c2187a', 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 2, 17, 5], 'line-dasharray': [1.6, 1.4], 'line-opacity': 0.75 },
+  });
+  add({
+    id: 'stops-bus', type: 'circle', source: 'stops', minzoom: 13, filter: ['==', ['get', 'network'], 'stcp'],
+    paint: {
+      'circle-radius': ['interpolate', ['linear'], ['zoom'], 13, 1.6, 15, 3.4, 18, 7],
+      'circle-color': '#ffffff', 'circle-stroke-color': '#187ec2',
+      'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 13, 0.9, 16, 2],
+      'circle-pitch-alignment': 'map',
+    },
+  });
+  add({
+    id: 'stops-rail', type: 'circle', source: 'stops', filter: ['!=', ['get', 'network'], 'stcp'],
+    paint: {
+      'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 2.2, 13, 4.2, 17, 8],
+      'circle-color': '#ffffff', 'circle-stroke-color': ['get', 'color'],
+      'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 10, 1.3, 14, 2.6],
+    },
+  });
+  const solid = (height: ExpressionSpecification): FillExtrusionLayerSpecification['paint'] => ({
+      'fill-extrusion-color': '#dcd9d3',
+      'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 13.5, 0, 14.5, height],
+      'fill-extrusion-opacity': 0.88,
+      'fill-extrusion-vertical-gradient': true,
+    });
+  add({
+    id: 'buildings', type: 'fill-extrusion', source: 'openmaptiles', 'source-layer': 'building', minzoom: 13.5,
+    filter: ['!=', ['get', 'hide_3d'], true],
+    paint: { ...solid(['coalesce', ['get', 'render_height'], 6]), 'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0] },
+  });
+  add({ id: 'buildings-apart', type: 'fill-extrusion', source: 'apart', minzoom: 13.5, filter: ['!', ['get', 'roof']], paint: solid(['get', 'height']) });
+  // Station roofs and covered terminals: a canopy to see through, with nothing underneath.
+  add({
+    id: 'roofs', type: 'fill-extrusion', source: 'apart', minzoom: 14.5, filter: ['get', 'roof'],
+    paint: {
+      'fill-extrusion-color': '#c9d0d6',
+      'fill-extrusion-height': ['max', 5.6, ['get', 'height']],
+      'fill-extrusion-base': ['-', ['max', 5.6, ['get', 'height']], 0.4],
+      'fill-extrusion-opacity': 0.3,
+    },
+  });
+  map.addLayer(vehicles, 'roofs');
+  const font = ['Noto Sans Bold'];
+  map.addLayer({
+    id: 'names-bus', type: 'symbol', source: 'stops', minzoom: 16.4, filter: ['==', ['get', 'network'], 'stcp'],
+    layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Regular'], 'text-size': 11, 'text-anchor': 'left', 'text-offset': [0.9, 0] },
+    paint: { 'text-color': '#14598a', 'text-halo-color': '#ffffff', 'text-halo-width': 1.4 },
+  });
+  map.addLayer({
+    id: 'names-rail', type: 'symbol', source: 'stops', minzoom: 11.6, filter: ['!=', ['get', 'network'], 'stcp'],
+    layout: { 'text-field': ['get', 'name'], 'text-font': font, 'text-size': ['interpolate', ['linear'], ['zoom'], 12, 11, 16, 14], 'text-anchor': 'left', 'text-offset': [0.8, 0] },
+    paint: { 'text-color': '#16191d', 'text-halo-color': '#ffffff', 'text-halo-width': 1.6 },
+  });
+}
+
+type Setter = { setData(data: unknown): void };
+
+export function showDay(map: MapLibre, day: Day, paths: Path[], construction: LonLat[]): void {
+  const set = (id: string, data: unknown) => (map.getSource(id) as unknown as Setter).setData(data);
+  set('beds', trackBeds(day, paths));
+  set('stripes', stripes(day, paths));
+  set('stops', stopPoints(day));
+  set('construction', { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: construction } });
+}
+
+/** Draws station roofs as canopies, and the buildings the map data had joined to them as before. */
+export function showRoofs(map: MapLibre, roofs: Roofs): void {
+  map.setFilter('buildings', ['all', ['!=', ['get', 'hide_3d'], true], ['!', ['in', ['id'], ['literal', [...roofs.ids]]]]]);
+  (map.getSource('apart') as unknown as Setter).setData({ type: 'FeatureCollection', features: roofs.buildings });
+}
+
+/** Highlights one whole route, or none. */
+export function showRoute(map: MapLibre, pts: LonLat[] | null, color = ''): void {
+  (map.getSource('route') as unknown as Setter).setData(
+    pts ? { type: 'Feature', properties: { color }, geometry: { type: 'LineString', coordinates: pts } } : EMPTY,
+  );
+}
+
+export function showNetworks(map: MapLibre, on: Set<Network>): void {
+  const among: ExpressionSpecification = ['in', ['get', 'network'], ['literal', [...on]]];
+  const bus: ExpressionSpecification = ['==', ['get', 'network'], 'stcp'];
+  map.setFilter('beds', among);
+  map.setFilter('rails', ['all', among, ['!=', ['get', 'network'], 'metrobus']]);
+  map.setFilter('stripes', among);
+  for (const id of ['stops-bus', 'names-bus']) map.setFilter(id, ['all', among, bus]);
+  for (const id of ['stops-rail', 'names-rail']) map.setFilter(id, ['all', among, ['!', bus]]);
+  map.setLayoutProperty('construction', 'visibility', on.has('metrobus') ? 'visible' : 'none');
+}
