@@ -71,9 +71,9 @@ h3 { font-size: 13px; font-weight: 600; color: var(--mute); margin: 16px 0 4px; 
 .ends span:last-child { text-align: right; }
 .actions { display: flex; gap: 9px; margin: 14px 0 0; }
 .actions button { flex: 1; height: 40px; border-radius: 10px; font-weight: 600; text-align: center; background: var(--fill); }
-.actions .bell { flex: 0 0 44px; display: grid; place-items: center; }
-.actions .bell svg { width: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-.actions .bell[aria-pressed='false'] { color: var(--mute); background: linear-gradient(to top right, transparent calc(50% - 1px), currentColor calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px)) center / 22px 22px no-repeat var(--fill); }
+.actions .sound { flex: 0 0 44px; display: grid; place-items: center; }
+.actions .sound svg { width: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.actions .sound[aria-pressed='false'] { color: var(--mute); background: linear-gradient(to top right, transparent calc(50% - 1px), currentColor calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px)) center / 22px 22px no-repeat var(--fill); }
 .actions button.main, .ride .stop { background: var(--ink); color: #fff; }
 
 .stops { list-style: none; margin: 6px 0 0; padding: 0; }

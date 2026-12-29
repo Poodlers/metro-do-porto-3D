@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
-import { EVERY, Rings } from '../src/client/bell.ts';
+import { existsSync } from 'node:fs';
+import { EVERY, Rings, SOUNDS } from '../src/client/horn.ts';
 
 const heard = (rings: Rings, from: number, to: number, tram: string | null) => {
   let n = 0;
@@ -22,4 +23,10 @@ it('is silent while no tram is followed up close, and does not ring again at onc
   expect(heard(rings, 31_000, 33_000, 'a')).toBe(1);
   expect(heard(rings, 33_000, 36_000, 'b')).toBe(1);
   expect(heard(rings, 36_000, 200_000, null)).toBe(0);
+});
+
+it('has a recording for the Metro, the trams and every CP train, each its own', () => {
+  const files = (['tram', 'eurotram', 'cp3400', 'alfa', 'intercidades'] as const).map((m) => SOUNDS[m]!.file);
+  expect(new Set(files).size).toBe(5);
+  for (const f of files) expect(existsSync(`public/sounds/${f}.mp3`)).toBe(true);
 });

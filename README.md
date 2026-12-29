@@ -25,7 +25,7 @@ Its next stop, how late it is, and which type of bus it is.
 
 ### Ride the Metro, or a train
 
-The camera stays with the vehicle, with the stations ahead and the minutes to each. Lines that share track run side by side.
+The camera stays with the vehicle, with the stations ahead and the minutes to each. Lines that share track run side by side. Up close you hear them, every half minute: the Metro's bell, and a different horn for urban trains, the Alfa Pendular and Intercidades locomotives. A button turns the sound off.
 
 <p>
   <img src="media/metro.jpg" width="49%" alt="Following a Metro train">
@@ -34,7 +34,7 @@ The camera stays with the vehicle, with the stations ahead and the minutes to ea
 
 ### Hop on the elétrico
 
-Lines 1, 18 and 22, with a model of the old Brill trams. Follow one up close and its bell rings now and then; a button turns it off.
+Lines 1, 18 and 22, with a model of the old Brill trams. Follow one up close and its bell rings now and then.
 
 ![Following tram 1 along the river](media/tram.jpg)
 
@@ -101,4 +101,9 @@ A live bus reports about every 12 seconds, some 30 seconds after the fact. In be
 - CP timetable: cp-gtfs-enhanced by joaodcp, from CP's published data. Delays: the GTFS-RT exporters at rt.gtfs.baguette.pirnet.si, with joaodcp's cp-gtfsrt as backup.
 - Tram hours and frequencies: [transportes-online.info](https://www.transportes-online.info/2026/07/), [ECO](https://eco.sapo.pt/2026/07/27/eletrico-22-volta-a-circular-entre-o-carmo-e-a-batalha-no-porto-a-partir-de-sabado/), [Porto Secreto](https://portosecreto.co/eletrico-18-historica-linha-reposta), [busmaps](https://busmaps.com/en/portugal/public_transit-line-1-326394867-1350453217) and [Portoalities](https://portoalities.com/en/how-to-travel-by-tram-in-porto/). They disagree in places.
 - Tram bell: cut from ["tram journey from Batalha to Carmo"](https://freesound.org/people/digitopia/sounds/76977/) by digitopia on Freesound, under [Sampling Plus 1.0](https://creativecommons.org/licenses/sampling+/1.0/), with the rumble filtered out.
+- Other bells and horns, all cut and cleaned from recordings on Freesound:
+  - Metro: ["Metro arriving at station"](https://freesound.org/people/Seconds_Elsewhere/sounds/621203/) by Seconds_Elsewhere (CC0).
+  - Urban and regional trains: ["Soundwalk Sao Bento"](https://freesound.org/people/digitopia/sounds/77622/) by digitopia (Sampling Plus 1.0). The recording does not say which train sounded its horn.
+  - Alfa Pendular: ["Pendolino Train 20090429"](https://freesound.org/people/Nuno_Mor%C3%A3o/sounds/76723/) by Nuno Morão ([CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)).
+  - Intercidades: ["Electric Freight Train 20090429"](https://freesound.org/people/Nuno_Mor%C3%A3o/sounds/76722/) by Nuno Morão (CC BY-NC 4.0), an electric locomotive whose class is not stated.
 - The vehicle models are our own, built in Blender from photographs and published dimensions.

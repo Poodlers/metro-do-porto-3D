@@ -9,6 +9,7 @@ import { canFilter, type Choice, type Filtered, type LineFilter } from './filter
 import { language, t } from './i18n.ts';
 import { NETWORKS } from './lines.ts';
 import { recall, remember } from './storage.ts';
+import { SOUNDS } from './horn.ts';
 import { inkOn } from './overlay.ts';
 
 export interface Actions {
@@ -23,9 +24,9 @@ export interface Actions {
   /** Follows a Vehicle picked from a stop. */
   ride(vehicle: Vehicle): void;
   toggle(network: Network): void;
-  /** Is the trams' bell to be heard? */
-  bell(): boolean;
-  ring(on: boolean): void;
+  /** Are bells and horns to be heard? */
+  sound(): boolean;
+  setSound(on: boolean): void;
   /** Picks a line, or lets it go. */
   pick(network: Filtered, id: string): void;
   clearFilters(): void;
@@ -380,10 +381,10 @@ export class Ui {
     const more = h('button', { class: 'more', onclick: () => { all = true; this.ticked = 0; } });
     const target = h('button', { class: 'icon', 'aria-label': t.follow, onclick: () => this.act.follow(!following()) }, icon('target'));
     const main = h('button', { class: 'main', onclick: () => this.act.follow(!following()) });
-    const bell = h('button', { class: 'bell', onclick: () => { this.act.ring(!this.act.bell()); label(); } }, icon('bell'));
+    const sound = h('button', { class: 'sound', onclick: () => { this.act.setSound(!this.act.sound()); label(); } }, icon('bell'));
     const label = () => {
-      const on = this.act.bell();
-      for (const [k, v] of [['aria-pressed', String(on)], ['aria-label', t.bell], ['title', on ? t.bellOff : t.bellOn]]) bell.setAttribute(k, v);
+      const on = this.act.sound();
+      for (const [k, v] of [['aria-pressed', String(on)], ['aria-label', t.sound], ['title', on ? t.soundOff : t.soundOn]]) sound.setAttribute(k, v);
     };
     label();
     const stopRide = h('button', { class: 'stop', onclick: () => this.act.follow(false) }, t.stop);
@@ -445,7 +446,7 @@ export class Ui {
       h('p', { class: 'status' }, h('i', { class: 'dot' }), status, pill1),
       h('div', { class: 'track' }, bar1),
       h('div', { class: 'ends' }, from1, to1),
-      h('div', { class: 'actions' }, main, h('button', { onclick: () => this.act.wholeLine() }, t.fullLine), first.network === 'tram' && bell),
+      h('div', { class: 'actions' }, main, h('button', { onclick: () => this.act.wholeLine() }, t.fullLine), !!SOUNDS[first.model] && sound),
       h('h3', {}, t.upcoming(stations)),
       list,
       more,

@@ -2,8 +2,8 @@ import { LngLat, LngLatBounds, type Map as MapLibre } from 'maplibre-gl';
 import { addDays, DAYS_AHEAD, DAYS_BACK, inPorto } from '../shared/dates.ts';
 import { COLORS } from '../shared/names.ts';
 import { inStreet, isBus, type Day, type Live, type LonLat, type Network, type Pattern, type Stop } from '../shared/types.ts';
-import { Bell, HEARD_FROM } from './bell.ts';
 import { Clock, clockText } from './clock.ts';
+import { HEARD_FROM, Horn } from './horn.ts';
 import { LineFilter } from './filter.ts';
 import { LiveFeeds, quickFetch, readArrivals } from './live.ts';
 import { BusStream } from './stream.ts';
@@ -23,7 +23,7 @@ const clock = new Clock();
 const off = words(recall('off'));
 const on = new Set<Network>(NETWORKS.map((n) => n.id).filter((n) => !off.includes(n)));
 const filter = new LineFilter();
-const bell = new Bell();
+const horn = new Horn();
 /** Stops the routes on the map call at. */
 let served = new Set<string>();
 
@@ -89,9 +89,10 @@ const ui = new Ui({
     if (origin) openStop(origin);
     else home();
   },
-  bell: () => !bell.muted,
-  ring(yes) {
-    bell.muted = !yes;
+  sound: () => !horn.muted,
+  setSound(yes) {
+    const v = current();
+    if (v) horn.mute(!yes, v.model);
   },
   carrier: (a) => carrier(a, running),
   ride(v) {
@@ -167,7 +168,7 @@ function select(v: Vehicle): void {
   origin = null;
   following = true;
   opened = null;
-  if (v.network === 'tram') bell.wake();
+  void horn.wake(v.model);
   showVehicle(v);
   // Last, as showing it may fold the menu and move the map.
   glide(v);
@@ -298,7 +299,7 @@ function frame(at: number): void {
   if (at - placed >= pause() && place()) {
     placed = at;
     const v = current();
-    bell.tick(at, v?.network === 'tram' && following && map.getZoom() >= HEARD_FROM ? v.key : null);
+    horn.tick(at, following && map.getZoom() >= HEARD_FROM ? v : null);
     // A bus followed to the end of its trip sets off on another.
     if (v && v.pattern !== shown && !ui.searching) showVehicle(v);
     if (v && following && !map.isMoving()) map.jumpTo({ center: v.at });
