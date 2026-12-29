@@ -110,6 +110,11 @@ export class TripPlanner {
     if (this.when === 'now' || (date === now.date && Math.abs(at - now.sec) < 2 * 3600)) this.plan(true);
   }
 
+  /** Is it about today? */
+  get today(): boolean {
+    return this.moment().date === inPorto(Date.now()).date;
+  }
+
   /** The Vehicle that will make the next ride of the chosen Journey, if it is on the road. */
   next(): Vehicle | null {
     const j = this.journey;
@@ -219,7 +224,10 @@ export class TripPlanner {
     this.draw();
     this.map.show(this.open ? this.journey : null);
     this.around.changed();
-    if (!again) this.frame();
+    if (again) return;
+    this.frame();
+    // On a phone they would be out of sight.
+    if (innerWidth <= 720 && this.journeys.length) this.root.scrollTo({ top: this.results.offsetTop - this.root.offsetTop, behavior: 'smooth' });
   }
 
   private take(found: Journey[], again: boolean, late: Record<string, number>, today: boolean): void {

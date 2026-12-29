@@ -7,17 +7,18 @@ import { HEARD_FROM, Horn } from './horn.ts';
 import { LineFilter } from './filter.ts';
 import { LiveFeeds, quickFetch, readArrivals } from './live.ts';
 import { BusStream } from './stream.ts';
-import { carrier, Fleet, progress, type Vehicle } from './fleet.ts';
+import { carrier, Fleet, predict, progress, type Vehicle } from './fleet.ts';
 import { MODELS_FROM, VehicleLayer } from './layer.ts';
 import { language, rememberedLanguage, setLanguage, t, type Language } from './i18n.ts';
 import { NETWORKS } from './lines.ts';
-import { addLayers, createMap, pixelsPerMetre, showConstruction, showNetworks, showRoofs, showRoute, showRoutes } from './map.ts';
+import { addLayers, createMap, pixelsPerMetre, seeThrough, showConstruction, showNetworks, showRoofs, showRoute, showRoutes } from './map.ts';
 import { Roofs } from './roofs.ts';
 import { standsOf, type Stand } from '../shared/stands.ts';
 import { Overlay } from './overlay.ts';
 import { recall, remember, words } from './storage.ts';
 import { metresText, Ui } from './ui.ts';
 import { TripPlanner } from './planner.ts';
+import { Playback } from './playback.ts';
 import { unzipped } from '../shared/unzip.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -72,6 +73,7 @@ const APPROACH = 900;
 /** The Trip Planner, once the map is there. While it is open it has the map to itself. */
 let planner: TripPlanner | null = null;
 const planning = () => !!planner?.open;
+let playback: Playback | null = null;
 
 /** The selected Vehicle, even one of a network that is switched off. */
 const current = () => planning() ? null : running.find((v) => v.key === selected) ?? null;
@@ -346,6 +348,15 @@ function frame(at: number): void {
     fetching = day.date;
     loading.hidden = true;
   }
+  if (playback?.playing) {
+    playback.tick(at);
+    if (layer.clear !== playback.close) seeThrough(map, (layer.clear = playback.close));
+    layer.star = playback.star;
+    vehicles = playback.star ? [playback.star.vehicle] : [];
+    layer.vehicles = vehicles;
+    layer.selected = playback.star?.vehicle.key ?? null;
+    return;
+  }
   if (at - placed >= pause() && place()) {
     placed = at;
     const v = current();
@@ -386,7 +397,8 @@ function drawOverlay(): void {
     const p = progress(v, day);
     caption = p.atStop ? [day.stops[v.pattern.stops[v.motion.stop]].name, ` · ${v.network === 'metrobus' || v.network === 'tram' ? t.atStop : t.atStation}`] : [p.to, ` · ${metresText(p.left)}`];
   }
-  overlay.draw(vehicles, planning() ? null : selected, caption);
+  // In a Playback the Vehicle itself is there to be seen.
+  overlay.draw(playback?.playing ? [] : vehicles, planning() ? null : selected, caption);
   ui.bubble(v && isBus(v.network) ? v : null, day, overlay.anchor);
 }
 
@@ -432,9 +444,20 @@ async function start(): Promise<void> {
     late: () => { const now = clock.present && fleet && day && secondsInto(day); return now ? fleet!.lateness(now) : {}; },
     running: () => (clock.present ? running : []),
     room,
-    play: () => {},
+    play: (j) => {
+      const known = clock.present && planner!.today ? running : [];
+      void playback!.start(j, (l) => predict(l.trip, l.pattern, known).model).then(() => document.body.classList.add('playing'), (e: Error) => console.warn('No Playback', e));
+    },
     changed: () => { layer.stands = shownStands(); placed = 0; },
   });
+  playback = new Playback(map, () => {
+    document.body.classList.remove('playing');
+    layer.star = null;
+    seeThrough(map, (layer.clear = false));
+    placed = 0;
+    planner!.frame();
+  });
+  layer.traveller = playback.traveller;
   for (const b of document.querySelectorAll<HTMLButtonElement>('#modes button')) b.addEventListener('click', () => setMode(b.value === 'plan'));
   // While following, every camera change (zoom, turn, tilt) stays centred on the vehicle,
   // and the approach glides onto it even though it keeps moving.
@@ -503,7 +526,7 @@ async function start(): Promise<void> {
     home();
     setPresent();
   });
-  if (import.meta.env.DEV) Object.assign(window, { debug: { map, clock, planner, get vehicles() { return vehicles; }, select, openStop } });
+  if (import.meta.env.DEV) Object.assign(window, { debug: { map, clock, planner, playback, get vehicles() { return vehicles; }, select, openStop } });
   const listen = () => stream.listen(!document.hidden);
   document.addEventListener('visibilitychange', listen);
   listen();

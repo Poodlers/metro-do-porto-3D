@@ -230,6 +230,11 @@ export function showRoute(map: MapLibre, pts: LonLat[] | null, color = ''): void
   );
 }
 
+/** Buildings one can look through, or solid ones. */
+export function seeThrough(map: MapLibre, yes: boolean): void {
+  for (const id of ['buildings', 'buildings-apart']) map.setPaintProperty(id, 'fill-extrusion-opacity', yes ? 0.32 : 1);
+}
+
 export function showNetworks(map: MapLibre, on: Set<Network>): void {
   const among: ExpressionSpecification = ['in', ['get', 'network'], ['literal', [...on]]];
   map.setFilter('beds', among);

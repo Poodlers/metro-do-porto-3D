@@ -48,6 +48,8 @@ Search for a stop or click one. Click an arrival to follow the vehicle that will
 
 The Trip Planner tab finds the way from one place to another. Type a place, an address or a stop, or drop pins on the map, and compare up to five ways to get there, with every walk, wait and ride. Delays known now are counted in. Everything is worked out in the browser, so nobody else learns where you are going.
 
+Press play on a suggestion to watch it in 3D: a little traveller walks to the stop, waits impatiently, gets on when the doors open, rides along and walks on to the destination, all in about a minute.
+
 ### On a phone
 
 <img src="media/phone.jpg" width="300" alt="The map on a phone">

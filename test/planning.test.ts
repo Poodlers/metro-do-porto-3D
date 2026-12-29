@@ -9,7 +9,7 @@ import type { Day, LonLat, Network, Pattern } from '../src/shared/types.ts';
 // One long street running east, with a point every kilometre or so. Everything stops along it.
 const LAT = 41.15;
 const x = (km: number): LonLat => [-8.7 + km / 83.83, LAT];
-const street = new Walks(unpack(pack(Array.from({ length: 200 }, (_, i) => ({ name: 'Rua Longa', pts: [x(i / 10), x((i + 1) / 10)] as LonLat[] })))));
+const street = new Walks(unpack(pack(Array.from({ length: 300 }, (_, i) => ({ name: 'Rua Longa', pts: [x(i / 10 - 10), x((i + 1) / 10 - 10)] as LonLat[] })))));
 
 const H = 3600;
 const noon = 12 * H;
@@ -79,6 +79,21 @@ it('also offers other lines that are nearly as good, but not the same way on ano
   const twin: Line = { ...direct, line: '201', starts: every(15, 6 * H + 300) };
   const other: Line = { ...direct, line: '300', network: 'unir', ride: 13, starts: every(15, 6 * H + 400), stops: [['u1', 0.35], ['u2', 5], ['u3', 9.7]] };
   expect(lines(ask(dayOf([direct, twin, other])))).toEqual(['201', '300']);
+});
+
+it('changes where two lines first meet, instead of riding on to come back', () => {
+  const there: Line = { line: 'T', network: 'cp', stops: [['s', 0.2], ['m', 3], ['n', 5]], ride: 5, starts: [noon + 600] };
+  // Starts at n, where T ends, and goes back through m towards the Destination.
+  const back: Line = { line: 'B', network: 'cp', stops: [['n', 5], ['m', 3], ['z', -6]], ride: 5, starts: [noon + 3000] };
+  const [j] = ask(dayOf([there, back]), { to: x(-6.1) });
+  const [a, b] = j.legs.filter((l) => l.kind === 'ride');
+  expect([a.stops[a.off].id, b.stops[b.on].id]).toEqual(['m', 'm']);
+});
+
+it('does not offer to leave far earlier only to arrive a little sooner', () => {
+  const crawl: Line = { ...direct, line: 'early', ride: 34, starts: [noon + 600] };
+  const quick: Line = { ...direct, line: 'quick', network: 'unir', stops: [['q1', 0.3], ['q2', 9.8]], ride: 25, starts: [noon + 3300] };
+  expect(lines(ask(dayOf([crawl, quick])))).toEqual(['quick']);
 });
 
 it('leaves out the networks it is told to', () => {

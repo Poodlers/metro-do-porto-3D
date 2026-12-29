@@ -298,7 +298,7 @@ class Search {
           rides.unshift(ride);
           i = rounds[r - 1].ready.get(this.lines[ride.line].stops[ride.on])!.from;
         }
-        const j = this.write(leave, this.tighten(rides));
+        const j = this.write(leave, this.shorten(this.tighten(rides)));
         if (j && !out.has(j.id)) out.set(j.id, j);
       });
     }
@@ -318,6 +318,27 @@ class Search {
         const now = out[r].trip;
         if (trip.arr[ride.off] + shift <= by && trip.dep[ride.on] + shift > now.dep[ride.on] + line.shift + this.delay(line, now)) out[r] = { ...ride, trip };
       }
+    }
+    return out;
+  }
+
+  /** Moves each change to where it saves the most riding, so that nobody rides past a stop only to come back through it. */
+  private shorten(rides: Ride[]): Ride[] {
+    const out = rides.map((r) => ({ ...r }));
+    for (let r = 0; r < out.length - 1; r++) {
+      const [a, b] = [out[r], out[r + 1]];
+      const [from, to] = [this.lines[a.line], this.lines[b.line]];
+      const [late, then] = [from.shift + this.delay(from, a.trip), to.shift + this.delay(to, b.trip)];
+      const usual = this.change(from.stops[a.off], to.stops[b.on]);
+      let [best, off, on] = [0, a.off, b.on];
+      for (let i = a.on + 1; i <= a.off; i++)
+        for (let k = b.on; k < b.off; k++) {
+          const metres = this.change(from.stops[i], to.stops[k]);
+          if (metres > usual + 100 || a.trip.arr[i] + late + metres / PACE + MARGIN > b.trip.dep[k] + then) continue;
+          const saved = a.trip.arr[a.off] - a.trip.arr[i] + b.trip.dep[k] - b.trip.dep[b.on] - (2 * (metres - usual)) / PACE;
+          if (saved > best) [best, off, on] = [saved, i, k];
+        }
+      [a.off, b.on] = [off, on];
     }
     return out;
   }
@@ -389,7 +410,7 @@ class Search {
       out.push(...last.filter((j) => time(j) - first <= NEARLY && took(j) <= Math.max(short * 1.6, short + 600)));
     }
     this.avoid.clear();
-    return out.slice(0, MOST).sort((a, b) => time(a) - time(b));
+    return thrifty(out).slice(0, MOST).sort((a, b) => time(a) - time(b));
   }
 
   private shun(l: RideLeg): void {
@@ -407,7 +428,7 @@ class Search {
     const beats = (a: Journey, b: Journey) =>
       a.transfers <= b.transfers && a.metres <= b.metres + 80 && time(a) <= time(b) + PER_TRANSFER * (b.transfers - a.transfers) + Math.max(0, b.metres - a.metres) * 0.2;
     const out: Journey[] = [];
-    const sorted = [...all].sort((a, b) => cost(a) - cost(b));
+    const sorted = thrifty(all).sort((a, b) => cost(a) - cost(b));
     const quickest = Math.min(...sorted.map(time));
     for (const j of sorted) {
       // Far later than the quickest is no use, however easy.
@@ -417,6 +438,10 @@ class Search {
     return out.slice(0, MOST);
   }
 }
+
+/** Leaves out Journeys that set off much earlier than another only to arrive a little sooner: that is time spent for nothing. */
+const thrifty = (all: Journey[]) =>
+  all.filter((j) => !all.some((o) => o.transfers <= j.transfers && o.end > j.end && o.end - j.end <= 600 && o.start - j.start >= 3 * (o.end - j.end)));
 
 const ORIGIN = (q: Question): Spot => ({ name: '', at: q.from });
 const DESTINATION = (q: Question): Spot => ({ name: '', at: q.to });

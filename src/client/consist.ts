@@ -45,6 +45,34 @@ export const lengthOf = (model: Model) => {
   return c[0].offset - c[c.length - 1].offset + (c[0].length + c[c.length - 1].length) / 2;
 };
 
+/** The doors of a model, as `door` in models/build.py paints them. */
+export interface Doors {
+  /** Where they are: metres from the middle of a section, towards its front. */
+  at: Record<string, number[]>;
+  /** From the middle of the Vehicle to its side, and from the ground to its floor. */
+  side: number;
+  floor: number;
+  /** How far each leaf slides; 0 for the open platforms of the historic trams. */
+  slide: number;
+}
+const CITY_DOORS: Doors = { at: { body: [4.85, 0.55, -3.25] }, side: 1.27, floor: 0.36, slide: 0.6 };
+export const DOORS: Record<Model, Doors> = {
+  bus: CITY_DOORS,
+  citybus: CITY_DOORS,
+  unirbus: CITY_DOORS,
+  ecity: { ...CITY_DOORS, at: { body: [4.75, 0.55, -3.6] } },
+  zhongtong: { ...CITY_DOORS, at: { body: [4.8, 0.4, -3.5] } },
+  mini: { ...CITY_DOORS, at: { body: [3.1, -0.3] }, slide: 0.5 },
+  doubledecker: { ...CITY_DOORS, at: { body: [5.55, 1.0] } },
+  articulated: { ...CITY_DOORS, at: { front: [3.9, -0.1, -4.0], rear: [1.6] } },
+  metrobus: { ...CITY_DOORS, at: { front: [3.55, 0.2, -3.6], rear: [0.9] } },
+  tram: { at: { body: [3.35, -3.35] }, side: 1.2, floor: 0.66, slide: 0 },
+  eurotram: { at: { long: [1.95, -1.95] }, side: 1.32, floor: 0.34, slide: 0.62 },
+  cp3400: { at: { cab: [2.5, -3.5], mid: [4.2, -4.0] }, side: 1.55, floor: 0.99, slide: 0.65 },
+  alfa: { at: { cab: [7.0], mid: [11.8, -11.8] }, side: 1.44, floor: 0.9, slide: 0.8 },
+  intercidades: { at: { coach: [12.0, -12.0] }, side: 1.41, floor: 1.12, slide: 0.8 },
+};
+
 /** A destination sign on a section, in the section's own metres: x forward from its middle, z up. */
 export type Sign = { look: LookName; width: number } & (
   /** Facing forwards, leaning back from its lower edge to its upper one. */
