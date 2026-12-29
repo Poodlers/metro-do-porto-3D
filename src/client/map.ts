@@ -1,4 +1,4 @@
-import { AttributionControl, Map as MapLibre, NavigationControl, setWorkerUrl, type ExpressionSpecification, type FillExtrusionLayerSpecification, type LayerSpecification, type StyleSpecification } from 'maplibre-gl';
+import { AttributionControl, type GeoJSONSource, Map as MapLibre, NavigationControl, setWorkerUrl, type ExpressionSpecification, type FillExtrusionLayerSpecification, type LayerSpecification, type StyleSpecification } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import { COLORS } from '../shared/names.ts';
@@ -217,10 +217,23 @@ export function showConstruction(map: MapLibre, construction: LonLat[]): void {
   set(map, 'construction', { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: construction } });
 }
 
+/** Buildings handed to MapLibre at once. Copying them to its worker holds up the map, and there can be tens of thousands. */
+const BATCH = 500;
+const without = (ids: Iterable<number>): ExpressionSpecification => ['all', ['!=', ['get', 'hide_3d'], true], ['!', ['in', ['id'], ['literal', [...ids]]]]];
+let drawn: Roofs | null = null;
+
 /** Draws station roofs as canopies, and the buildings the map data had joined to them as before. */
-export function showRoofs(map: MapLibre, roofs: Roofs): void {
-  map.setFilter('buildings', ['all', ['!=', ['get', 'hide_3d'], true], ['!', ['in', ['id'], ['literal', [...roofs.ids]]]]]);
-  (map.getSource('apart') as unknown as Setter).setData({ type: 'FeatureCollection', features: roofs.buildings });
+export async function showRoofs(map: MapLibre, roofs: Roofs): Promise<void> {
+  const apart = map.getSource('apart') as GeoJSONSource;
+  if (drawn !== roofs) {
+    drawn = roofs;
+    map.setFilter('buildings', without([]));
+    await apart.updateData({ removeAll: true });
+  }
+  const parts = roofs.take();
+  for (let i = 0; i < parts.length; i += BATCH) await apart.updateData({ add: parts.slice(i, i + BATCH) });
+  // Only now, so that no building is ever missing.
+  map.setFilter('buildings', without(roofs.ids));
 }
 
 /** Highlights one whole route, or none. */

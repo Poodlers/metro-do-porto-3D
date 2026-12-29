@@ -318,8 +318,17 @@ async function useDate(date: string): Promise<void> {
   }
 }
 
+/** One search at a time: the next starts when the one before is drawn. */
+let search = Promise.resolve();
 function findRoofs(): void {
-  if (roofs && map.getZoom() >= 14 && roofs.scan(map)) showRoofs(map, roofs);
+  search = search
+    .then(async () => {
+      const found = roofs;
+      if (!found || map.getZoom() < 14) return;
+      // The day may have changed meanwhile.
+      if ((await found.scan(map)) && found === roofs) await showRoofs(map, found);
+    })
+    .catch((e: Error) => console.warn('No roofs', e));
 }
 
 function applyLive(): void {

@@ -4,13 +4,26 @@ import type { Day, LonLat } from '../shared/types.ts';
 
 const CELL = 0.001;
 const STEP = 5;
+/** Milliseconds to work before letting the map draw. */
+const SLICE = 4;
 
 type Ring = LonLat[];
 
 interface Part {
   type: 'Feature';
+  id: number;
   properties: { height: number; roof: boolean };
   geometry: { type: 'Polygon'; coordinates: Ring[] };
+}
+
+/** Returns a function to call often in long work, which now and then waits a moment so that the map keeps moving. */
+function breather(): () => Promise<void> | null {
+  let since = performance.now();
+  return () =>
+    performance.now() - since < SLICE ? null : new Promise((done) => setTimeout(() => {
+      since = performance.now();
+      done();
+    }));
 }
 
 /** Is a point inside a polygon with holes? */
@@ -28,7 +41,11 @@ export function inside([x, y]: LonLat, rings: Ring[]): boolean {
 export class Roofs {
   private grid = new Map<string, LonLat[]>();
   private seen = new Set<string>();
+  /** Features looked at already, by tile. Reading their outlines again would take most of the time. */
+  private done = new Set<string>();
   private parts = new Map<number, Part[]>();
+  /** Parts of features with a roof in them, not yet taken to be drawn. */
+  private waiting: Part[] = [];
   /** Map features with at least one roof in them. */
   readonly ids = new Set<number>();
 
@@ -41,12 +58,9 @@ export class Roofs {
   async prepare(): Promise<void> {
     // Hundreds of routes share the main streets: one point every few metres is enough.
     const known = new Set<number>();
-    let since = performance.now();
+    const breathe = breather();
     for (const [i, path] of this.paths.entries()) {
-      if (performance.now() - since > 6) {
-        await new Promise((done) => setTimeout(done));
-        since = performance.now();
-      }
+      await breathe();
       const { tunnels } = this.day.shapes[i];
       let next = 0;
       for (let k = 1; k < path.pts.length; k++) {
@@ -79,32 +93,44 @@ export class Roofs {
   /**
    * Looks at buildings that have loaded since last time. Returns true when there is something new to draw.
    * The map data joins neighbouring buildings of equal height into one feature, so a feature with a roof in it
-   * is taken off the map whole, and `buildings` has what to draw instead.
+   * is to be taken off the map whole, and `take` has what to draw instead. One scan at a time.
    */
-  scan(map: MapLibre): boolean {
-    const changed = new Set<number>();
+  async scan(map: MapLibre): Promise<boolean> {
+    const breathe = breather();
     for (const f of map.querySourceFeatures('openmaptiles', { sourceLayer: 'building' })) {
       if (typeof f.id !== 'number') continue;
+      // MapLibre notes the tile on each feature, though its types do not say so.
+      const { tile } = f as { tile?: { z: number; x: number; y: number } };
+      const place = tile && `${tile.z}/${tile.x}/${tile.y}:${f.id}`;
+      if (place && this.done.has(place)) continue;
       const g = f.geometry;
       const parts = (g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : []) as Ring[][];
       for (const rings of parts) {
+        const wait = breathe();
+        if (wait) await wait;
         const key = `${f.id}:${rings[0][0]}:${rings[0].length}`;
         if (this.seen.has(key)) continue;
         this.seen.add(key);
         const roof = this.crossed(rings);
-        const part: Part = { type: 'Feature', properties: { height: Number(f.properties.render_height) || 6, roof }, geometry: { type: 'Polygon', coordinates: rings } };
-        const known = this.parts.get(f.id);
-        if (known) known.push(part);
-        else this.parts.set(f.id, [part]);
-        if (roof) this.ids.add(f.id);
-        changed.add(f.id);
+        const part: Part = { type: 'Feature', id: this.seen.size, properties: { height: Number(f.properties.render_height) || 6, roof }, geometry: { type: 'Polygon', coordinates: rings } };
+        const known = this.parts.get(f.id) ?? [];
+        known.push(part);
+        this.parts.set(f.id, known);
+        if (this.ids.has(f.id)) this.waiting.push(part);
+        else if (roof) {
+          this.ids.add(f.id);
+          this.waiting = this.waiting.concat(known);
+        }
       }
+      if (place) this.done.add(place);
     }
-    return [...changed].some((id) => this.ids.has(id));
+    return this.waiting.length > 0;
   }
 
-  /** Every building of the features taken off the map, marked as `roof` or not. */
-  get buildings(): Part[] {
-    return [...this.ids].flatMap((id) => this.parts.get(id)!);
+  /** The buildings, marked as `roof` or not, of the features in `ids` that were not taken before. */
+  take(): Part[] {
+    const taken = this.waiting;
+    this.waiting = [];
+    return taken;
   }
 }
