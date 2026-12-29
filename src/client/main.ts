@@ -175,6 +175,12 @@ function select(v: Vehicle): void {
   glide(v);
 }
 
+/** Stays with a Vehicle that has turned round, on the trip it makes next. */
+function carryOn(v: Vehicle): void {
+  selected = v.key;
+  showVehicle(v);
+}
+
 function showVehicle(v: Vehicle): void {
   shown = v.pattern;
   showRoute(map, isBus(v.network) ? v.path.slice(...v.pattern.visible) : null, v.pattern.color);
@@ -216,6 +222,9 @@ function place(): boolean {
   const now = day && secondsInto(day);
   if (!fleet || now === null) return false;
   running = fleet.update(now, Date.now());
+  // One that has turned round carries on as its next trip.
+  const turned = selected && !current() && running.find((v) => v.before === selected);
+  if (turned) carryOn(turned);
   vehicles = running.filter((v) => v.key === selected || (on.has(v.network) && filter.vehicle(v.pattern, v.at)));
   layer.vehicles = vehicles;
   layer.selected = selected;

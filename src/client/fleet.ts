@@ -2,6 +2,7 @@ import { busType } from '../shared/buses.ts';
 import { inTunnel, Path } from '../shared/geo.ts';
 import { LiveBus, locate } from '../shared/live.ts';
 import { motionAt, timeAt, type Motion } from '../shared/motion.ts';
+import { LINGER, stays, type Stay } from './termini.ts';
 import { isBus, type BusReport, type Day, type Live, type LonLat, type Model, type Network, type Pattern, type TrainReport, type Trip } from '../shared/types.ts';
 
 export interface Vehicle {
@@ -28,6 +29,8 @@ export interface Vehicle {
   reported?: string;
   /** A Live bus running a trip the timetable does not know, so that `trip` is only the most similar one. */
   guessed?: boolean;
+  /** Its key on the trip before, when it turned round and waited for this one. */
+  before?: string;
   at: LonLat;
 }
 
@@ -54,8 +57,6 @@ interface LiveEntry {
   time: number;
 }
 
-/** Seconds a Vehicle is shown at its first stop before leaving and at its last after arriving. */
-const LINGER = 45;
 /** Seconds after which a silent bus is dropped. */
 const SILENT = 300;
 /** Fastest a change in a train's delay is worked in, in seconds per second. */
@@ -112,6 +113,8 @@ const company = (line: string) => /^\[\w+\]/.exec(line)?.[0] ?? '';
 /** What a line is called on a badge. */
 export const badgeText = (p: Pattern) => (isBus(p.network) ? p.name : p.line);
 
+const keyOf = (p: Pattern, t: Trip) => `${p.network}:${t.id}:${(t.dep[0] + DAY) % DAY}`;
+
 /** Every Vehicle on the map at a given moment, from the timetable and whatever is Live. */
 export class Fleet {
   readonly paths: Path[];
@@ -123,6 +126,7 @@ export class Fleet {
   private byRoute = new Map<string, Trip[]>();
   /** CP trips by name; around midnight yesterday's and today's share one. */
   private trains = new Map<string, Trip[]>();
+  private stays: Map<Trip, Stay>;
   private active: Trip[] = [];
   private scanned = NaN;
   private stcpLive = false;
@@ -132,6 +136,7 @@ export class Fleet {
 
   constructor(readonly day: Day) {
     this.paths = day.shapes.map((s) => new Path(s.pts));
+    this.stays = stays(day, this.paths);
     this.byPattern = day.patterns.map(() => []);
     day.patterns.forEach((p, i) => {
       const key = `${p.network}:${p.line}`;
@@ -247,6 +252,10 @@ export class Fleet {
     return nearest(this.byRoute.get(r.trip.split('|')[0])?.filter(same), time);
   }
 
+  private stay(t: Trip): Stay {
+    return this.stays.get(t) ?? { from: t.dep[0] - LINGER, until: t.arr[t.arr.length - 1] + LINGER };
+  }
+
   /** Moves everything to `now` and returns every Vehicle inside the Coverage Area. */
   update(now: number, epoch: number): Vehicle[] {
     const dt = now - this.last;
@@ -275,7 +284,8 @@ export class Fleet {
       this.scanned = now;
       this.active = this.day.trips.filter((t) => {
         const late = this.delays.get(t.id)?.shown ?? 0;
-        return t.dep[0] + late - LINGER - 6 <= now && t.arr[t.arr.length - 1] + late + LINGER + 6 >= now;
+        const { from, until } = this.stay(t);
+        return from + late - 6 <= now && until + late + 6 >= now;
       });
     }
     for (const trip of this.active) {
@@ -285,13 +295,15 @@ export class Fleet {
       if (pattern.network === 'metrobus' && metrobusLive) continue;
       const delay = this.delays.get(trip.id);
       const clock = now - (delay?.shown ?? 0);
-      if (clock < trip.dep[0] - LINGER || clock > trip.arr[trip.arr.length - 1] + LINGER) continue;
+      const { from, until, after } = this.stay(trip);
+      if (clock < from || clock >= until) continue;
       const motion = motionAt(trip, pattern, clock);
       if (motion.m < pattern.visible[0] || motion.m > pattern.visible[1]) continue;
       const path = this.paths[pattern.shape];
       out.push(
-        this.vehicle(`${pattern.network}:${trip.id}:${(trip.dep[0] + DAY) % DAY}`, trip, pattern, path, motion, clock, {
+        this.vehicle(keyOf(pattern, trip), trip, pattern, path, motion, clock, {
           live: !!delay,
+          ...(after && { before: keyOf(this.day.patterns[after.pattern], after) }),
           ...(delay && { age: (epoch - delay.time) / 1000, late: delay.shown }),
         }),
       );
@@ -299,7 +311,7 @@ export class Fleet {
     return out;
   }
 
-  private vehicle(key: string, trip: Trip, pattern: Pattern, path: Path, motion: Motion, clock: number, rest: Pick<Vehicle, 'live' | 'age' | 'late' | 'fleetNumber' | 'reported' | 'guessed'>): Vehicle {
+  private vehicle(key: string, trip: Trip, pattern: Pattern, path: Path, motion: Motion, clock: number, rest: Pick<Vehicle, 'live' | 'before' | 'age' | 'late' | 'fleetNumber' | 'reported' | 'guessed'>): Vehicle {
     const type = pattern.network === 'stcp' && rest.fleetNumber ? busType(rest.fleetNumber) : null;
     return { key, network: pattern.network, pattern, model: type?.model ?? pattern.model, path, trip, clock, now: this.last, motion, at: path.at(motion.m), ...rest };
   }
