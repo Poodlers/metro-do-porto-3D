@@ -19,8 +19,7 @@ button { border: 0; background: none; padding: 0; cursor: pointer; text-align: l
 .glass {
   position: absolute;
   z-index: 2;
-  background: rgb(240 240 238 / 0.86);
-  backdrop-filter: blur(18px) saturate(1.4);
+  background: rgb(240 240 238 / 0.96);
   border: 1px solid rgb(0 0 0 / 0.06);
   border-radius: 14px;
   box-shadow: 0 6px 24px rgb(0 0 0 / 0.13);

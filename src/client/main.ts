@@ -7,10 +7,10 @@ import { LineFilter } from './filter.ts';
 import { LiveFeeds, quickFetch, readArrivals } from './live.ts';
 import { BusStream } from './stream.ts';
 import { carrier, Fleet, progress, type Vehicle } from './fleet.ts';
-import { VehicleLayer } from './layer.ts';
+import { MODELS_FROM, VehicleLayer } from './layer.ts';
 import { language, rememberedLanguage, setLanguage, t, type Language } from './i18n.ts';
 import { NETWORKS } from './lines.ts';
-import { addLayers, createMap, showConstruction, showNetworks, showRoofs, showRoute, showRoutes } from './map.ts';
+import { addLayers, createMap, pixelsPerMetre, showConstruction, showNetworks, showRoofs, showRoute, showRoutes } from './map.ts';
 import { Roofs } from './roofs.ts';
 import { Overlay } from './overlay.ts';
 import { recall, remember, words } from './storage.ts';
@@ -209,6 +209,7 @@ function place(): boolean {
   running = fleet.update(now, Date.now());
   vehicles = running.filter((v) => v.key === selected || (on.has(v.network) && filter.vehicle(v.pattern, v.at)));
   layer.vehicles = vehicles;
+  layer.selected = selected;
   return true;
 }
 
@@ -287,11 +288,38 @@ function frame(at: number): void {
     fetching = day.date;
     loading.hidden = true;
   }
-  if (!place() || !day) return;
+  if (at - placed >= pause() && place()) {
+    placed = at;
+    const v = current();
+    // A bus followed to the end of its trip sets off on another.
+    if (v && v.pattern !== shown && !ui.searching) showVehicle(v);
+    if (v && following && !map.isMoving()) map.jumpTo({ center: v.at });
+    // From afar only the dots move, and the map below can be left as it is.
+    if (map.getZoom() >= MODELS_FROM) map.triggerRepaint();
+    else drawOverlay();
+  }
+  ui.tick(at);
+}
+
+/** When Vehicles were last moved. */
+let placed = 0;
+/** Pixels a Vehicle may be behind before it is worth drawing everything again. */
+const STEP = 0.3;
+
+/** Milliseconds until something in view will have moved enough to be seen. More often than about 60 times a second is wasted. */
+function pause(): number {
+  const zoom = map.getZoom();
+  const slowest = zoom >= MODELS_FROM ? 100 : 250;
+  let speed = 0;
+  for (const { v } of overlay.spots) speed = Math.max(speed, v.motion.speed);
+  // Things in front of the middle of the view look larger.
+  return Math.min(slowest, Math.max(15, (1000 * STEP) / (speed * pixelsPerMetre(zoom) * 1.5)));
+}
+
+/** Draws what lies over the map. Right after the map itself, so that the two move as one. */
+function drawOverlay(): void {
+  if (!day) return;
   const v = current();
-  // A bus followed to the end of its trip sets off on another.
-  if (v && v.pattern !== shown && !ui.searching) showVehicle(v);
-  if (v && following && !map.isMoving()) map.jumpTo({ center: v.at });
   let caption: [string, string] | null = null;
   // Buses get a popup with more in it instead.
   if (v && !isBus(v.network)) {
@@ -300,8 +328,6 @@ function frame(at: number): void {
   }
   overlay.draw(vehicles, selected, caption);
   ui.bubble(v && isBus(v.network) ? v : null, day, overlay.anchor);
-  ui.tick(at);
-  map.triggerRepaint();
 }
 
 /** Changes the language of everything on screen, keeping open what is open. */
@@ -338,6 +364,7 @@ async function start(): Promise<void> {
   addLayers(map, layer);
   showNetworks(map, on);
   overlay = new Overlay($<HTMLCanvasElement>('overlay'), map);
+  map.on('render', drawOverlay);
   // While following, every camera change (zoom, turn, tilt) stays centred on the vehicle,
   // and the approach glides onto it even though it keeps moving.
   map.setTransformCameraUpdate(({ center }) => {
@@ -349,11 +376,20 @@ async function start(): Promise<void> {
   map.on('dragstart', () => (following = false));
   // New map tiles bring new buildings. The map never rests while Vehicles move, so listen for the tiles themselves.
   let pending = 0;
+  let waiting = false;
   map.on('sourcedata', (e) => {
     if (e.sourceId !== 'openmaptiles' || pending) return;
     pending = window.setTimeout(() => {
       pending = 0;
-      findRoofs();
+      // It takes long enough to be felt while the map is being moved.
+      if (!map.isMoving()) findRoofs();
+      else if (!waiting) {
+        waiting = true;
+        map.once('moveend', () => {
+          waiting = false;
+          findRoofs();
+        });
+      }
     }, 400);
   });
   const clear = () => map.setPadding(room());

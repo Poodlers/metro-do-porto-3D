@@ -77,7 +77,7 @@ function metroStripes(day: Day, paths: Path[], shown: Shown): Feature<LineString
     };
     for (let m = 0; m <= own.path.length; m += STEP) {
       const here = own.path.at(m);
-      const sharing = lines.filter((l) => l === own || l.path.project(here).off < 7);
+      const sharing = lines.filter((l) => l === own || l.path.near(here, 7));
       const place = sharing.indexOf(own) - (sharing.length - 1) / 2;
       if (place !== slot) {
         flush(m);

@@ -11,6 +11,9 @@ import type { VehicleLayer } from './layer.ts';
 // The built site has to be told where its worker file ended up.
 setWorkerUrl(workerUrl);
 
+/** Sharper than this costs a lot to draw and can hardly be seen. */
+export const pixelRatio = () => Math.min(devicePixelRatio, 2);
+
 const STYLE = 'https://tiles.openfreemap.org/styles/positron';
 const EMPTY = { type: 'FeatureCollection' as const, features: [] };
 
@@ -58,7 +61,9 @@ export async function createMap(): Promise<MapLibre> {
     maxPitch: 78,
     minZoom: 9,
     maxBounds: [[-9.3, 40.6], [-7.7, 41.75]],
-    canvasContextAttributes: { antialias: true },
+    // Pixels this small need no smoothing.
+    canvasContextAttributes: { antialias: devicePixelRatio < 2 },
+    pixelRatio: pixelRatio(),
     attributionControl: false,
     hash: 'c',
   });
@@ -127,9 +132,10 @@ export function addLayers(map: MapLibre, vehicles: VehicleLayer): void {
     },
   });
   const solid = (height: ExpressionSpecification): FillExtrusionLayerSpecification['paint'] => ({
-      'fill-extrusion-color': '#dcd9d3',
+      'fill-extrusion-color': '#dfdcd7',
       'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 13.5, 0, 14.5, height],
-      'fill-extrusion-opacity': 0.88,
+      // Anything see-through is drawn twice, and this is most of the scene.
+      'fill-extrusion-opacity': 1,
       'fill-extrusion-vertical-gradient': true,
     });
   add({

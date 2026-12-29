@@ -31,6 +31,9 @@ export interface Projection {
   bearing: number;
 }
 
+/** Segments to a box. */
+const RUN = 24;
+
 /** A polyline measured in metres. */
 export class Path {
   readonly cum: number[] = [0];
@@ -89,6 +92,38 @@ export class Path {
 
   project(p: LonLat, from = 0, to = Infinity): Projection {
     return this.passes(p, from, to)[0] ?? { m: from, off: Infinity, bearing: 0 };
+  }
+
+  /** For each run of segments, the box they lie in: west, south, east, north. */
+  private boxes: [number, number, number, number][] | null = null;
+
+  /** Does the path come closer than `reach` metres to `p`? The same as `project(p).off < reach`, but much faster. */
+  near(p: LonLat, reach: number): boolean {
+    const { pts, cum } = this;
+    if (!this.boxes) {
+      this.boxes = [];
+      for (let i = 0; i < pts.length - 1; i += RUN) {
+        const run = pts.slice(i, i + RUN + 1);
+        const [x, y] = [run.map((q) => q[0]), run.map((q) => q[1])];
+        this.boxes.push([Math.min(...x), Math.min(...y), Math.max(...x), Math.max(...y)]);
+      }
+    }
+    const kx = Math.cos(p[1] * RAD) * RAD * R;
+    const ky = RAD * R;
+    const [rx, ry] = [reach / kx, reach / ky];
+    for (const [k, b] of this.boxes.entries()) {
+      if (p[0] < b[0] - rx || p[0] > b[2] + rx || p[1] < b[1] - ry || p[1] > b[3] + ry) continue;
+      for (let i = k * RUN; i < Math.min((k + 1) * RUN, pts.length - 1); i++) {
+        if (cum[i + 1] === cum[i]) continue;
+        const ax = (pts[i][0] - p[0]) * kx;
+        const ay = (pts[i][1] - p[1]) * ky;
+        const dx = (pts[i + 1][0] - pts[i][0]) * kx;
+        const dy = (pts[i + 1][1] - pts[i][1]) * ky;
+        const f = Math.min(1, Math.max(0, -(ax * dx + ay * dy) / (dx * dx + dy * dy)));
+        if (Math.hypot(ax + dx * f, ay + dy * f) < reach) return true;
+      }
+    }
+    return false;
   }
 
   slice(from: number, to: number): LonLat[] {

@@ -37,12 +37,16 @@ export class Roofs {
     private paths: Path[],
   ) {}
 
-  /** Notes where every route runs, a few routes at a time so that the map keeps moving. */
+  /** Notes where every route runs, a few milliseconds at a time so that the map keeps moving. */
   async prepare(): Promise<void> {
     // Hundreds of routes share the main streets: one point every few metres is enough.
     const known = new Set<number>();
+    let since = performance.now();
     for (const [i, path] of this.paths.entries()) {
-      if (i % 8 === 7) await new Promise((done) => setTimeout(done));
+      if (performance.now() - since > 6) {
+        await new Promise((done) => setTimeout(done));
+        since = performance.now();
+      }
       const { tunnels } = this.day.shapes[i];
       let next = 0;
       for (let k = 1; k < path.pts.length; k++) {

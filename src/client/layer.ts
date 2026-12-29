@@ -1,10 +1,12 @@
 import { MercatorCoordinate, type CustomLayerInterface, type CustomRenderMethodInput, type Map as MapLibre } from 'maplibre-gl';
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { isBus, type LonLat, type Model, type Stop } from '../shared/types.ts';
 import { COLORS } from '../shared/names.ts';
 import { CONSISTS, lengthOf, SIGNS } from './consist.ts';
 import type { LookName } from './dots.ts';
+import { sight } from './fog.ts';
 import { standOn, type Fleet, type Vehicle } from './fleet.ts';
 import { signPanel, SignSheet, signText } from './signs.ts';
 
@@ -46,8 +48,12 @@ export class VehicleLayer implements CustomLayerInterface {
   readonly renderingMode = '3d' as const;
 
   vehicles: Vehicle[] = [];
+  /** The Vehicle shown however far away it is. */
+  selected: string | null = null;
   fleet: Fleet | null = null;
   stops: Stop[] = [];
+  /** Where, how far around and for which stops the poles were last placed. */
+  private planted: { stops: Stop[]; at: MercatorCoordinate; within: number } | null = null;
 
   private map!: MapLibre;
   private renderer!: THREE.WebGLRenderer;
@@ -98,17 +104,28 @@ export class VehicleLayer implements CustomLayerInterface {
       if (this.batches.has(key)) continue;
       const meshes = nodes.get(section.node) ?? [box(section.length)];
       const batch: Batch = { solid: [], ghost: [], solids: 0, ghosts: 0 };
+      // Parts are joined into one, painted corner by corner, so that a section takes one draw instead of one per colour. Lights glow, so they stay apart.
+      const joined = new Map<string, { glow: THREE.Color; parts: THREE.BufferGeometry[] }>();
       for (const mesh of meshes) {
         const source = mesh.material as THREE.MeshStandardMaterial;
-        const geometry = mesh.geometry.clone();
+        const geometry = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
+        for (const name of Object.keys(geometry.attributes)) if (name !== 'position' && name !== 'normal') geometry.deleteAttribute(name);
         mesh.updateWorldMatrix(true, false);
         geometry.applyMatrix4(mesh.matrixWorld);
         // glTF is Y-up; the map scene is east, north, up.
         if (nodes.has(section.node)) geometry.applyMatrix4(new THREE.Matrix4().makeRotationX(Math.PI / 2));
         const { color } = source;
         const glow = source.name.startsWith('light') ? source.color : new THREE.Color(0);
-        const solid = new THREE.MeshLambertMaterial({ color, emissive: glow });
-        const ghost = new THREE.MeshLambertMaterial({ color, emissive: glow, transparent: true, opacity: 0.42, depthTest: false });
+        const n = geometry.attributes.position.count;
+        geometry.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: n }, () => color.toArray()).flat(), 3));
+        const group = joined.get(glow.getHexString());
+        if (group) group.parts.push(geometry);
+        else joined.set(glow.getHexString(), { glow, parts: [geometry] });
+      }
+      for (const { glow, parts } of joined.values()) {
+        const geometry = mergeGeometries(parts);
+        const solid = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: glow });
+        const ghost = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: glow, transparent: true, opacity: 0.42, depthTest: false });
         for (const [list, material, order] of [[batch.solid, solid, 0], [batch.ghost, ghost, 1]] as const) {
           const m = new THREE.InstancedMesh(geometry, material, CAPACITY[model]);
           m.frustumCulled = false;
@@ -149,15 +166,15 @@ export class VehicleLayer implements CustomLayerInterface {
         for (const m of list) {
           m.count = Math.min(count, m.instanceMatrix.count);
           m.visible = count > 0;
-          m.instanceMatrix.needsUpdate = true;
+          send(m.instanceMatrix, m.count);
         }
     }
     for (const m of panels) {
       m.visible = m.count > 0;
-      m.instanceMatrix.needsUpdate = m.visible;
-      m.geometry.attributes.place.needsUpdate = m.visible;
+      send(m.instanceMatrix, m.count);
+      send(m.geometry.attributes.place as THREE.InstancedBufferAttribute, m.count);
     }
-    this.placePoles(zoom, local, reach);
+    this.placePoles(zoom, centre, unit, reach);
     this.renderer.resetState();
     this.renderer.render(this.scene, this.camera);
   }
@@ -171,7 +188,8 @@ export class VehicleLayer implements CustomLayerInterface {
   private place(v: Vehicle, zoom: number, local: (p: LonLat) => [number, number], reach: number): void {
     const k = enlarge(zoom, v);
     const [cx, cy] = local(v.at);
-    if (Math.hypot(cx, cy) > reach + 200) return;
+    const away = Math.hypot(cx, cy);
+    if (away > reach + 200 || (away > sight(zoom) && v.key !== this.selected)) return;
     // Buses share a road line in both directions: keep to the right.
     const aside = isBus(v.network) ? 1.7 * k : 0;
     const text = zoom >= SIGNS_FROM && SIGNS[v.model] ? signText(v) : null;
@@ -201,21 +219,44 @@ export class VehicleLayer implements CustomLayerInterface {
     }
   }
 
-  private placePoles(zoom: number, local: (p: LonLat) => [number, number], reach: number): void {
-    for (const mesh of Object.values(this.poles)) mesh.count = 0;
-    if (zoom >= 15.6)
+  /** Poles stand still, so they are only placed again once the view has moved well away from where they were. */
+  private placePoles(zoom: number, centre: MercatorCoordinate, unit: number, reach: number): void {
+    const poles = Object.values(this.poles);
+    if (zoom < 15.6) {
+      for (const mesh of poles) mesh.visible = false;
+      return;
+    }
+    const view = Math.min(reach, 1800);
+    const old = this.planted;
+    const moved = old ? Math.hypot(old.at.x - centre.x, old.at.y - centre.y) / unit : Infinity;
+    if (!old || old.stops !== this.stops || moved + view > old.within || old.within > view * 3 + 600) {
+      const within = view * 1.5 + 200;
+      for (const mesh of poles) mesh.count = 0;
       for (const { at, network } of this.stops) {
-        const [x, y] = local(at);
+        const c = MercatorCoordinate.fromLngLat(at);
+        const [x, y] = [(c.x - centre.x) / unit, (centre.y - c.y) / unit];
         const mesh = this.poles[network as 'stcp' | 'unir'];
-        if (Math.hypot(x, y) > Math.min(reach, 1800) || mesh.count >= mesh.instanceMatrix.count) continue;
+        if (Math.hypot(x, y) > within || mesh.count >= mesh.instanceMatrix.count) continue;
         matrix.makeScale(1.2, 1.2, 1.2).setPosition(x, y, 0);
         mesh.setMatrixAt(mesh.count++, matrix);
       }
-    for (const mesh of Object.values(this.poles)) {
+      for (const mesh of poles) send(mesh.instanceMatrix, mesh.count);
+      this.planted = { stops: this.stops, at: centre, within };
+    }
+    const { at } = this.planted!;
+    for (const mesh of poles) {
       mesh.visible = mesh.count > 0;
-      mesh.instanceMatrix.needsUpdate = true;
+      mesh.position.set((at.x - centre.x) / unit, (centre.y - at.y) / unit, 0);
     }
   }
+}
+
+/** Sends only the copies in use to the graphics card, not all there is room for. */
+function send(a: THREE.InstancedBufferAttribute, count: number): void {
+  if (!count) return;
+  a.clearUpdateRanges();
+  a.addUpdateRange(0, count * a.itemSize);
+  a.needsUpdate = true;
 }
 
 const matrix = new THREE.Matrix4();
