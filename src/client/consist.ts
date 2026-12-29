@@ -1,3 +1,4 @@
+import type { LookName } from './dots.ts';
 import type { Model } from '../shared/types.ts';
 
 /** One rigid body of a Vehicle: a bus, a coach, or a section between joints. Metres. */
@@ -43,17 +44,18 @@ export const lengthOf = (model: Model) => {
 };
 
 /** A destination sign on a section, in the section's own metres: x forward from its middle, z up. */
-export type Sign =
+export type Sign = { look: LookName; width: number } & (
   /** Facing forwards, leaning back from its lower edge to its upper one. */
-  | { face: 'front'; low: [x: number, z: number]; high: [x: number, z: number]; width: number }
-  | { face: 'left' | 'right'; x: number; y: number; z: number; width: number };
+  | { face: 'front'; low: [x: number, z: number]; high: [x: number, z: number] }
+  | { face: 'left' | 'right'; x: number; y: number; z: number }
+);
 
 /** How many times wider than tall every sign is. */
-export const SIGN_SHAPE = 4;
+export const SIGN_SHAPE = 6;
 
 const CITY_SIGNS: Sign[] = [
-  { face: 'front', low: [5.84, 2.42], high: [5.76, 2.82], width: 1.6 },
-  { face: 'right', x: 3.4, y: 1.292, z: 2.26, width: 1.2 },
+  { look: 'cream', face: 'front', low: [5.803, 2.61], high: [5.753, 2.86], width: 1.5 },
+  { look: 'cream', face: 'right', x: 3.4, y: 1.292, z: 2.26, width: 1.2 },
 ];
 
 /** Which nodes carry signs. The trains that show none on the real thing have none here. */
@@ -62,46 +64,46 @@ export const SIGNS: Partial<Record<Model, Record<string, Sign[]>>> = {
   citybus: { body: CITY_SIGNS },
   articulated: {
     front: [
-      { face: 'front', low: [4.89, 2.42], high: [4.81, 2.82], width: 1.6 },
-      { face: 'right', x: 2.45, y: 1.292, z: 2.26, width: 1.2 },
+      { look: 'amber', face: 'front', low: [4.853, 2.61], high: [4.803, 2.86], width: 1.5 },
+      { look: 'amber', face: 'right', x: 2.45, y: 1.292, z: 2.26, width: 1.2 },
     ],
   },
   doubledecker: {
     body: [
-      { face: 'front', low: [6.75, 2.1], high: [6.67, 2.5], width: 1.6 },
-      { face: 'right', x: 4.2, y: 1.292, z: 1.86, width: 1.2 },
+      { look: 'amber', face: 'front', low: [6.737, 2.167], high: [6.683, 2.433], width: 1.6 },
+      { look: 'amber', face: 'right', x: 4.2, y: 1.292, z: 1.86, width: 1.2 },
     ],
   },
   ecity: {
     body: [
-      { face: 'front', low: [5.9, 2.5], high: [5.83, 2.9], width: 1.6 },
-      { face: 'right', x: 3.4, y: 1.292, z: 2.28, width: 1.2 },
+      { look: 'white', face: 'front', low: [5.892, 2.546], high: [5.838, 2.854], width: 1.85 },
+      { look: 'white', face: 'right', x: 3.4, y: 1.292, z: 2.28, width: 1.2 },
     ],
   },
   zhongtong: {
     body: [
-      { face: 'front', low: [5.89, 2.46], high: [5.82, 2.86], width: 1.6 },
-      { face: 'right', x: 3.4, y: 1.284, z: 2.28, width: 1.2 },
+      { look: 'white', face: 'front', low: [5.881, 2.51], high: [5.829, 2.81], width: 1.8 },
+      { look: 'white', face: 'right', x: 3.4, y: 1.284, z: 2.28, width: 1.2 },
     ],
   },
   mini: {
     body: [
-      { face: 'front', low: [4.14, 2.46], high: [4.07, 2.86], width: 1.6 },
-      { face: 'right', x: 1.85, y: 1.284, z: 2.28, width: 1.2 },
+      { look: 'white', face: 'front', low: [4.131, 2.51], high: [4.079, 2.81], width: 1.8 },
+      { look: 'white', face: 'right', x: 1.85, y: 1.284, z: 2.28, width: 1.2 },
     ],
   },
   metrobus: {
     front: [
-      { face: 'front', low: [4.84, 2.5], high: [4.74, 2.9], width: 1.6 },
-      { face: 'right', x: 1.9, y: 1.292, z: 2.32, width: 1.2 },
+      { look: 'cream', face: 'front', low: [4.823, 2.567], high: [4.757, 2.833], width: 1.6 },
+      { look: 'cream', face: 'right', x: 1.9, y: 1.292, z: 2.32, width: 1.2 },
     ],
   },
   eurotram: {
-    cab: [{ face: 'front', low: [1.36, 2.4], high: [1.13, 2.7], width: 1.45 }],
+    cab: [{ look: 'lime', face: 'front', low: [1.341, 2.425], high: [1.149, 2.675], width: 1.5 }],
     long: [
-      { face: 'right', x: 0, y: 1.342, z: 2.33, width: 1.2 },
-      { face: 'left', x: 0, y: 1.342, z: 2.33, width: 1.2 },
+      { look: 'orange', face: 'right', x: 0, y: 1.342, z: 2.33, width: 1.2 },
+      { look: 'orange', face: 'left', x: 0, y: 1.342, z: 2.33, width: 1.2 },
     ],
   },
-  cp3400: { cab: [{ face: 'front', low: [7.72, 3.1], high: [7.45, 3.45], width: 1.7 }] },
+  cp3400: { cab: [{ look: 'olive', face: 'front', low: [7.707, 3.117], high: [7.463, 3.433], width: 1.9 }] },
 };

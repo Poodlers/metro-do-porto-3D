@@ -259,7 +259,7 @@ async function start(): Promise<void> {
     }, 400);
   });
   // Keep whatever is being looked at clear of the panel.
-  const clear = () => map.setPadding(innerWidth > 720 ? { left: 368, top: 40, right: 0, bottom: 60 } : { left: 0, top: 100, right: 0, bottom: innerHeight * 0.45 });
+  const clear = () => map.setPadding(innerWidth > 720 ? { left: 368, top: 190, right: 0, bottom: 60 } : { left: 0, top: 100, right: 0, bottom: innerHeight * 0.45 });
   clear();
   addEventListener('resize', clear);
   map.on('click', (e) => {

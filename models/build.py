@@ -3,8 +3,8 @@
   blender --background --factory-startup --python models/build.py -- [model ...] [--preview DIR]
 
 Our own low-detail models, drawn from photographs and published dimensions. Metres; +X is forward, +Y left, +Z up.
-Each section (see src/client/consist.ts) is one node centred on the origin. The material called "line" is
-recoloured by the map to the line's colour; materials starting with "light" glow.
+Each section (see src/client/consist.ts) is one node centred on the origin. Materials
+starting with "light" glow.
 """
 import math
 import os
@@ -15,7 +15,7 @@ import bpy
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 COLORS = {
-    "line": "#d0d0d0", "glass": "#15181c", "black": "#1d1f22", "tyre": "#141414", "under": "#2b2d30", "steel": "#8d9196",
+    "glass": "#15181c", "black": "#1d1f22", "tyre": "#141414", "under": "#2b2d30", "steel": "#8d9196",
     "white": "#eef0f0", "silver": "#c3c7ca", "grey": "#85898d", "dark": "#4a4e53", "roofbox": "#6a6e73",
     "metroyellow": "#f3b61c", "stcpblue": "#1479b8", "cpyellow": "#f2a31b", "cpnavy": "#39424f", "cpred": "#b3223a",
     "lime": "#b9d532", "red": "#c9252c", "mbyellow": "#f2e21b", "amber": "#c98a2b",
@@ -392,10 +392,10 @@ def metrobus():
 
 
 def eurotram():
-    # Dark underskirt, yellow bands under and over deep black windows, roof in the line's colour.
+    # Dark underskirt, yellow bands under and over deep black windows, silver roof.
     levels = [
         (0.22, 1.24, "dark"), (0.80, 1.315, "dark"), (0.98, 1.325, "metroyellow"), (1.16, 1.325, "glass"), (2.52, 1.30, "metroyellow"),
-        (2.80, 1.26, "dark"), (3.02, 1.12, "line"), (3.14, 0.86, "line"), (3.17, 0.45, "line"),
+        (2.80, 1.26, "dark"), (3.02, 1.12, "silver"), (3.14, 0.86, "silver"), (3.17, 0.45, "silver"),
     ]
     out = []
     for name, half, doors in (("long", 3.6, (-1.95, 1.95)), ("short", 1.2, ())):

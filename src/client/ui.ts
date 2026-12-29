@@ -193,7 +193,11 @@ export class Ui {
     const el = $('bubble');
     el.hidden = !v || !at;
     if (!v || !at) return;
-    el.style.transform = `translate(${at[0].toFixed(1)}px, ${at[1].toFixed(1)}px) translate(-50%, -100%)`;
+    // Keep clear of the card in the top corner.
+    const card = this.ride.getBoundingClientRect();
+    const under = !this.ride.hidden && at[0] + el.offsetWidth / 2 > card.left && card.top < 100;
+    const y = under ? Math.max(at[1], card.bottom + 8 + el.offsetHeight) : at[1];
+    el.style.transform = `translate(${at[0].toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
     const p = progress(v, day);
     const stop = day.stops[v.pattern.stops[v.motion.stop]].name;
     const mood = !v.live || v.late === undefined ? '' : v.late > 180 ? 'bad' : v.late > 60 ? 'fair' : 'good';

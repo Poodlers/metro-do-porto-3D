@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { LonLat, Model } from '../shared/types.ts';
 import { CONSISTS, lengthOf, SIGNS } from './consist.ts';
+import type { LookName } from './dots.ts';
 import { standOn, type Fleet, type Vehicle } from './fleet.ts';
 import { signPanel, SignSheet, signText } from './signs.ts';
 
@@ -18,6 +19,7 @@ const SIGN_CAPACITY = 300;
 
 /** Copies of one sign; those in tunnels are drawn faded, like the Vehicle. */
 interface Panel {
+  look: LookName;
   solid: THREE.InstancedMesh;
   ghost: THREE.InstancedMesh;
 }
@@ -25,8 +27,6 @@ interface Panel {
 interface Batch {
   solid: THREE.InstancedMesh[];
   ghost: THREE.InstancedMesh[];
-  /** Meshes that take the line's colour. */
-  tinted: Set<THREE.InstancedMesh>;
   solids: number;
   ghosts: number;
 }
@@ -71,7 +71,7 @@ export class VehicleLayer implements CustomLayerInterface {
     this.sheet = new SignSheet();
     for (const [model, nodes] of Object.entries(SIGNS))
       for (const [node, signs] of Object.entries(nodes)) {
-        const panels = signs.map((s) => ({ solid: signPanel(s, this.sheet, SIGN_CAPACITY, false), ghost: signPanel(s, this.sheet, SIGN_CAPACITY, true) }));
+        const panels = signs.map((s) => ({ look: s.look, solid: signPanel(s, this.sheet, SIGN_CAPACITY, false), ghost: signPanel(s, this.sheet, SIGN_CAPACITY, true) }));
         for (const p of panels) this.scene.add(p.solid, p.ghost);
         this.panels.set(`${model}/${node}`, panels);
       }
@@ -96,7 +96,7 @@ export class VehicleLayer implements CustomLayerInterface {
       const key = `${model}/${section.node}`;
       if (this.batches.has(key)) continue;
       const meshes = nodes.get(section.node) ?? [box(section.length)];
-      const batch: Batch = { solid: [], ghost: [], tinted: new Set(), solids: 0, ghosts: 0 };
+      const batch: Batch = { solid: [], ghost: [], solids: 0, ghosts: 0 };
       for (const mesh of meshes) {
         const source = mesh.material as THREE.MeshStandardMaterial;
         const geometry = mesh.geometry.clone();
@@ -104,8 +104,7 @@ export class VehicleLayer implements CustomLayerInterface {
         geometry.applyMatrix4(mesh.matrixWorld);
         // glTF is Y-up; the map scene is east, north, up.
         if (nodes.has(section.node)) geometry.applyMatrix4(new THREE.Matrix4().makeRotationX(Math.PI / 2));
-        const tint = source.name === 'line';
-        const color = tint ? new THREE.Color(0xffffff) : source.color;
+        const { color } = source;
         const glow = source.name.startsWith('light') ? source.color : new THREE.Color(0);
         const solid = new THREE.MeshLambertMaterial({ color, emissive: glow });
         const ghost = new THREE.MeshLambertMaterial({ color, emissive: glow, transparent: true, opacity: 0.42, depthTest: false });
@@ -114,10 +113,6 @@ export class VehicleLayer implements CustomLayerInterface {
           m.frustumCulled = false;
           m.renderOrder = order;
           m.count = 0;
-          if (tint) {
-            m.setColorAt(0, new THREE.Color());
-            batch.tinted.add(m);
-          }
           list.push(m);
           this.scene.add(m);
         }
@@ -154,7 +149,6 @@ export class VehicleLayer implements CustomLayerInterface {
           m.count = Math.min(count, m.instanceMatrix.count);
           m.visible = count > 0;
           m.instanceMatrix.needsUpdate = true;
-          if (m.instanceColor) m.instanceColor.needsUpdate = true;
         }
     }
     for (const m of panels) {
@@ -179,8 +173,7 @@ export class VehicleLayer implements CustomLayerInterface {
     if (Math.hypot(cx, cy) > reach + 200) return;
     // Buses share a road line in both directions: keep to the right.
     const aside = v.network === 'stcp' ? 1.7 * k : 0;
-    color.set(v.pattern.color);
-    const text = zoom >= SIGNS_FROM && SIGNS[v.model] ? this.sheet.place(...signText(v)) : null;
+    const text = zoom >= SIGNS_FROM && SIGNS[v.model] ? signText(v) : null;
     for (const s of CONSISTS[v.model]) {
       const batch = this.batches.get(`${v.model}/${s.node}`);
       if (!batch) continue;
@@ -195,16 +188,14 @@ export class VehicleLayer implements CustomLayerInterface {
       matrix.makeRotationZ(s.flipped ? angle + Math.PI : angle);
       matrix.scale(scale.set(k, k, k));
       matrix.setPosition((fx + bx) / 2 + Math.sin(angle) * aside, (fy + by) / 2 - Math.cos(angle) * aside, 0.12);
-      for (const mesh of list) {
-        mesh.setMatrixAt(index, matrix);
-        if (batch.tinted.has(mesh)) mesh.setColorAt(index, color);
-      }
+      for (const mesh of list) mesh.setMatrixAt(index, matrix);
       if (!text) continue;
       for (const panel of this.panels.get(`${v.model}/${s.node}`) ?? []) {
         const sign = under ? panel.ghost : panel.solid;
-        if (sign.count >= SIGN_CAPACITY) continue;
+        const place = sign.count < SIGN_CAPACITY && this.sheet.place(panel.look, ...text);
+        if (!place) continue;
         sign.setMatrixAt(sign.count, matrix);
-        (sign.geometry.attributes.place as THREE.InstancedBufferAttribute).setXY(sign.count++, ...text);
+        (sign.geometry.attributes.place as THREE.InstancedBufferAttribute).setXY(sign.count++, ...place);
       }
     }
   }
@@ -226,7 +217,6 @@ export class VehicleLayer implements CustomLayerInterface {
 
 const matrix = new THREE.Matrix4();
 const scale = new THREE.Vector3();
-const color = new THREE.Color();
 
 /** Stand-in for a section whose model has not loaded. */
 function box(length: number): THREE.Mesh {

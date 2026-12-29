@@ -32,6 +32,11 @@ export async function createMap(): Promise<MapLibre> {
   style.layers = style.layers.filter((l) => !/building/.test(l.id));
   // The style draws roads as thin lines however close you are. Give them their real width, so buses fit in their lanes.
   for (const l of style.layers) {
+    if (l.type === 'symbol' && l['source-layer'] === 'transportation_name') {
+      // Name a road once in a while, not every few metres, and leave road numbers out at street level.
+      l.layout = { ...l.layout, 'symbol-spacing': ['interpolate', ['exponential', 1.5], ['zoom'], 14, 400, 17, 1200, 22, 7000], 'text-padding': ['interpolate', ['linear'], ['zoom'], 14, 4, 17, 60] };
+      if (/shield/.test(l.id)) l.maxzoom = 16;
+    }
     if (l.type !== 'line') continue;
     const wide = /^highway_minor/.test(l.id) ? 7 : /^highway_major_inner/.test(l.id) ? 10 : /^highway_major_casing/.test(l.id) ? 11 : /^highway_motorway.*inner/.test(l.id) ? 11 : /^highway_motorway.*casing/.test(l.id) ? 12.5 : 0;
     if (wide) l.paint = { ...l.paint, 'line-width': roadWidth(wide) };
@@ -124,17 +129,6 @@ export function addLayers(map: MapLibre, vehicles: VehicleLayer): void {
     paint: { ...solid(['coalesce', ['get', 'render_height'], 6]), 'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0] },
   });
   add({ id: 'buildings-apart', type: 'fill-extrusion', source: 'apart', minzoom: 13.5, filter: ['!', ['get', 'roof']], paint: solid(['get', 'height']) });
-  // Station roofs and covered terminals: a canopy to see through, with nothing underneath.
-  add({
-    id: 'roofs', type: 'fill-extrusion', source: 'apart', minzoom: 14.5, filter: ['get', 'roof'],
-    paint: {
-      'fill-extrusion-color': '#c9d0d6',
-      'fill-extrusion-height': ['max', 5.6, ['get', 'height']],
-      'fill-extrusion-base': ['-', ['max', 5.6, ['get', 'height']], 0.4],
-      'fill-extrusion-opacity': 0.3,
-    },
-  });
-  map.addLayer(vehicles, 'roofs');
   const font = ['Noto Sans Bold'];
   map.addLayer({
     id: 'names-bus', type: 'symbol', source: 'stops', minzoom: 16.4, filter: ['==', ['get', 'network'], 'stcp'],
@@ -145,6 +139,18 @@ export function addLayers(map: MapLibre, vehicles: VehicleLayer): void {
     id: 'names-rail', type: 'symbol', source: 'stops', minzoom: 11.6, filter: ['!=', ['get', 'network'], 'stcp'],
     layout: { 'text-field': ['get', 'name'], 'text-font': font, 'text-size': ['interpolate', ['linear'], ['zoom'], 12, 11, 16, 14], 'text-anchor': 'left', 'text-offset': [0.8, 0] },
     paint: { 'text-color': '#16191d', 'text-halo-color': '#ffffff', 'text-halo-width': 1.6 },
+  });
+  // After every label, so that no name is written across a Vehicle.
+  map.addLayer(vehicles);
+  // Station roofs and covered terminals: a canopy to see through, with nothing underneath.
+  map.addLayer({
+    id: 'roofs', type: 'fill-extrusion', source: 'apart', minzoom: 14.5, filter: ['get', 'roof'],
+    paint: {
+      'fill-extrusion-color': '#c9d0d6',
+      'fill-extrusion-height': ['max', 5.6, ['get', 'height']],
+      'fill-extrusion-base': ['-', ['max', 5.6, ['get', 'height']], 0.4],
+      'fill-extrusion-opacity': 0.3,
+    },
   });
 }
 
