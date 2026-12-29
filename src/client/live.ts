@@ -2,13 +2,21 @@ import gtfsRt from 'gtfs-realtime-bindings';
 import { nearPorto } from '../shared/geo.ts';
 import { calmName } from '../shared/names.ts';
 import type { BusReport, Live, TrainReport } from '../shared/types.ts';
-import { politeFetch, type Fetch } from './timetables.ts';
+
+/** Gets a file, or fails. */
+export type Fetch = (url: string) => Promise<Response>;
+
+export const quickFetch: Fetch = async (url) => {
+  const res = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+  if (!res.ok) throw new Error(`answered ${res.status}`);
+  return res;
+};
 
 const BUSES = 'https://broker.fiware.urbanplatform.portodigital.pt/v2/entities?q=vehicleType==bus&limit=1000';
 /** UNIR, from the open data hub of Lisbon's transport authority (CC BY 4.0). 53JAZ is the hub's name for Porto's authority. */
 const UNIR = 'https://go.tmlmobilidade.pt/hub/api/v1/53JAZ/vehicles/positions/gtfs.pb';
 /** Two volunteers' feeds of how late CP is running. The second is asked when the first has nothing recent. */
-const TRAINS = ['https://rt.gtfs.baguette.pirnet.si/gtfs-rt/cp/trip_updates.pb', 'https://cp-gtfsrt.jdcp.workers.dev/trip-updates/pb'];
+const TRAINS = ['/api/trains', '/api/trains?backup=1'];
 /** A feed whose newest report is older than this counts as down. */
 const STALE = 5 * 60_000;
 /** The CP feed leaves trains out of some updates. Their last known delay holds for this long. */
@@ -117,8 +125,13 @@ class Feed<T extends { time: number }> {
         .finally(() => (this.busy = null));
       await this.busy;
     }
-    const reports = this.reports.filter((r) => now - r.time < this.keep);
+    const reports = this.recent(now);
     return { ok: reports.length > 0, reports };
+  }
+
+  /** What is known without asking again. */
+  recent(now: number): T[] {
+    return this.reports.filter((r) => now - r.time < this.keep);
   }
 }
 
@@ -146,7 +159,7 @@ export class LiveFeeds {
   private cp: Feed<TrainReport>;
 
   constructor(
-    get: Fetch = politeFetch,
+    get: Fetch = quickFetch,
     private stream?: Pushed,
   ) {
     this.stcp = new Feed(async () => readBuses(await (await get(BUSES)).json()), 15_000, 30_000);
@@ -159,10 +172,16 @@ export class LiveFeeds {
     }, 60_000, 120_000, HOLD);
   }
 
+  /** The stream takes a while to have told of every bus. Until then, the rest are where the feed asked at the start had them. */
+  private fill(pushed: BusReport[], now: number): BusReport[] {
+    const known = new Set(pushed.map((r) => r.id));
+    return [...pushed, ...this.stcp.recent(now).filter((r) => !known.has(r.id))];
+  }
+
   async read(now = Date.now()): Promise<Live> {
     const pushed = this.stream?.reports(now) ?? [];
     const streaming = pushed.some((r) => now - r.time < QUIET);
-    const [stcp, unir, cp] = await Promise.all([streaming ? { ok: true, reports: pushed } : this.stcp.read(now), this.unir.read(now), this.cp.read(now)]);
+    const [stcp, unir, cp] = await Promise.all([streaming ? { ok: true, reports: this.fill(pushed, now) } : this.stcp.read(now), this.unir.read(now), this.cp.read(now)]);
     return { stcp, unir, cp };
   }
 }

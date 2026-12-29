@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { distance, Path } from '../src/shared/geo.ts';
 import type { LonLat } from '../src/shared/types.ts';
-import { Streets, type Road } from '../src/server/streets.ts';
+import { Streets, type Road } from '../src/timetables/streets.ts';
 
 /** Metres east and north of a corner in Porto. */
 const at = (x: number, y: number): LonLat => [+(-8.61 + x / 83730).toFixed(7), +(41.15 + y / 111195).toFixed(7)];

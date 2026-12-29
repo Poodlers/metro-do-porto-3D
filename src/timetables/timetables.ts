@@ -10,12 +10,11 @@ const HOUR = 3_600_000;
 const CKAN = 'https://opendata.porto.digital/api/3/action/package_show?id=';
 const METRO_PAGE = 'https://www.metrodoporto.pt/pages/337';
 
-export const fetchWithin = (ms: number): Fetch => async (url) => {
-  const res = await fetch(url, { headers: { 'user-agent': 'Mozilla/5.0 (metro-map/0.1)' }, signal: AbortSignal.timeout(ms) });
+export const politeFetch: Fetch = async (url) => {
+  const res = await fetch(url, { headers: { 'user-agent': 'Mozilla/5.0 (metro-map/0.1)' }, signal: AbortSignal.timeout(60_000) });
   if (!res.ok) throw new Error(`${new URL(url).host} answered ${res.status}`);
   return res;
 };
-export const politeFetch = fetchWithin(60_000);
 
 /** The newest file of a dataset on the city's open data portal. */
 async function newest(dataset: string, get: Fetch): Promise<string> {
@@ -93,8 +92,8 @@ export class Timetables {
     return false;
   }
 
-  /** The part of a timetable needed to show a date. */
-  load(key: Key, date: string): Gtfs | undefined {
+  /** A timetable, or just the part needed to show a date. */
+  load(key: Key, date?: string): Gtfs | undefined {
     try {
       return parseGtfs(readFileSync(this.file(key)), date);
     } catch {

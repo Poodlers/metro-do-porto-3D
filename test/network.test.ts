@@ -1,7 +1,7 @@
 import { zipSync, strToU8 } from 'fflate';
 import { describe, expect, it } from 'vitest';
-import { parseGtfs } from '../src/server/gtfs.ts';
-import { isHoliday, MetroTracer, metrobusDepartures, NetworkBuilder } from '../src/server/network.ts';
+import { parseGtfs } from '../src/timetables/gtfs.ts';
+import { isHoliday, MetroTracer, metrobusDepartures, NetworkBuilder } from '../src/timetables/network.ts';
 import { addDays } from '../src/shared/dates.ts';
 import { distance, Path, turn, bearing } from '../src/shared/geo.ts';
 import type { Day, LonLat } from '../src/shared/types.ts';

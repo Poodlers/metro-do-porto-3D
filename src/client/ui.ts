@@ -279,7 +279,7 @@ export class Ui {
       note.textContent = departures().some((d) => d.live) ? t.someLive : t.allScheduled;
     };
     let fromStcp: { items: Arrival[]; at: number } | null = null;
-    let asked = 0;
+    let asked = -Infinity;
     let failed = false;
     this.show(
       () => {

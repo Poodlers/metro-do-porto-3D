@@ -4,6 +4,8 @@ import { COLORS } from '../shared/names.ts';
 import { isBus, type Day, type Live, type LonLat, type Network, type Stop } from '../shared/types.ts';
 import { Clock, clockText } from './clock.ts';
 import { LineFilter } from './filter.ts';
+import { LiveFeeds, quickFetch, readArrivals } from './live.ts';
+import { BusStream } from './stream.ts';
 import { Fleet, progress, type Vehicle } from './fleet.ts';
 import { VehicleLayer } from './layer.ts';
 import { language, rememberedLanguage, setLanguage, t, type Language } from './i18n.ts';
@@ -28,6 +30,18 @@ async function getJson<T>(url: string): Promise<T> {
   if (!res.ok) throw new Error(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? t.answered(res.status));
   return (await res.json()) as T;
 }
+
+/** Days are kept zipped. Some servers unzip them on the way, others do not. */
+async function getDay(date: string): Promise<Day & { construction: LonLat[] }> {
+  const res = await fetch(`/days/${date}.json.gz`);
+  if (!res.ok) throw new Error(res.status === 404 ? t.noDay : t.answered(res.status));
+  const body = await res.blob();
+  const [a, b] = new Uint8Array(await body.slice(0, 2).arrayBuffer());
+  return new Response(a === 0x1f && b === 0x8b ? body.stream().pipeThrough(new DecompressionStream('gzip')) : body).json();
+}
+
+const stream = new BusStream();
+const feeds = new LiveFeeds(quickFetch, stream);
 
 let map: MapLibre;
 let overlay: Overlay;
@@ -156,7 +170,7 @@ function showStop(stop: Stop): void {
   const ask =
     stop.network === 'stcp' && clock.present
       ? async () => {
-          const list = await getJson<{ line: string; headsign: string; time: number }[]>(`/api/arrivals?stop=${encodeURIComponent(code)}`);
+          const list = readArrivals(await getJson(`/api/arrivals?stop=${encodeURIComponent(code)}`), Date.now());
           return list.map((a) => ({ line: a.line, color: colors.get(a.line) ?? COLORS.stcp, headsign: a.headsign, in: (a.time - Date.now()) / 1000, live: true }));
         }
       : null;
@@ -185,7 +199,7 @@ async function useDate(date: string): Promise<void> {
   if (fetching === date) return;
   fetching = date;
   try {
-    const next = await getJson<Day & { construction: LonLat[] }>(`/api/day?date=${date}`);
+    const next = await getDay(date);
     if (fetching !== date) return;
     day = next;
     fleet = new Fleet(next);
@@ -230,11 +244,11 @@ function applyLive(): void {
 async function poll(): Promise<void> {
   try {
     if (clock.present && !document.hidden) {
-      live = await getJson<Live>('/api/live');
+      live = await feeds.read();
       applyLive();
     }
   } catch {
-    // Our own server is unreachable: carry on from the timetable.
+    // Carry on from the timetable.
     live = null;
     applyLive();
   }
@@ -359,6 +373,9 @@ async function start(): Promise<void> {
     setPresent();
   });
   if (import.meta.env.DEV) Object.assign(window, { debug: { map, clock, get vehicles() { return vehicles; }, select, openStop } });
+  const listen = () => stream.listen(!document.hidden);
+  document.addEventListener('visibilitychange', listen);
+  listen();
   void poll();
   requestAnimationFrame(frame);
 }

@@ -11,16 +11,17 @@ npm install
 npm start
 ```
 
-Then open http://localhost:5180. Set `PORT` to use another port. The first start downloads the timetables; after that they are checked once a day.
+Then open http://localhost:5180. The first start downloads the timetables; after that they are checked once a day.
 
-## Put it online
+## Online
 
-```
-npm run build
-npm run serve
-```
+The site runs on Vercel, with no server of its own:
 
-This serves the built site to anyone, on `PORT`. The `Dockerfile` does the same for hosts that take one. The server has to stay on: it keeps a connection open for the live buses. It uses about 100 MB, and some 300 MB more for a few seconds while it reads the timetables, which happens at the start, once a day, and when someone first opens another date. Dates from a week ago to 30 days ahead can be shown. `/api/health` answers 200 once today is ready.
+- `npm run build` downloads the timetables and writes a file for each day, from yesterday to 16 days ahead. It fails if a timetable cannot be had, which leaves the site online as it was.
+- Live buses are read by the visitor's browser. `api/` holds two small functions for what browsers may not read themselves: CP delays and STCP arrivals.
+- `.github/workflows/daily.yml` asks Vercel for a new build every night. It needs a deploy hook's address in the repository secret `VERCEL_DEPLOY_HOOK`.
+
+`npm run build` and then `npm run preview` show the same site on http://localhost:5190.
 
 ## What is live
 

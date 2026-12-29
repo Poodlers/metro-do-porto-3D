@@ -5,15 +5,9 @@ export function addDays(date: string, n: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-/** How far from today a day may be to be shown. Timetables say little beyond that. */
-export const DAYS_BACK = 7;
-export const DAYS_AHEAD = 30;
-
-/** Whether `date` is a real date that can be shown when it is `today`. */
-export function dayInReach(date: string, today: string): boolean {
-  for (let n = -DAYS_BACK; n <= DAYS_AHEAD; n++) if (addDays(today, n) === date) return true;
-  return false;
-}
+/** How far from today a day may be to be shown. Each day is a file of up to 4 MB, made with the site. */
+export const DAYS_BACK = 1;
+export const DAYS_AHEAD = 14;
 
 const parts = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Europe/Lisbon', hourCycle: 'h23',

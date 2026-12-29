@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { addDays } from '../shared/dates.ts';
 import { distance, Path, placeStops } from '../shared/geo.ts';
@@ -19,37 +18,46 @@ interface Placed {
   keep?: [number, number];
 }
 
+interface Made {
+  info: Omit<Pattern, 'shape' | 'at' | 'visible' | 'stops'>;
+  stops: Stop[];
+  placed: Placed;
+}
+
+/** A route worked out: its Pattern, but for the index of its shape. */
+interface Laid {
+  info: Omit<Pattern, 'shape'>;
+  shape: Shape;
+  stops: Stop[];
+  keep?: [number, number];
+}
+/** Routes worked out so far, by timetable. Most run on many days. */
+type LaidRoutes = WeakMap<Gtfs['shapes'], Map<string, Laid | null>>;
+
 /** Collects patterns and trips from several timetables into one Day. */
 class Builder {
   readonly day: Day;
   private patterns = new Map<string, { index: number; keep?: [number, number] } | null>();
 
-  constructor(date: string) {
+  constructor(date: string, private laid: LaidRoutes) {
     this.day = { date, stops: {}, shapes: [], patterns: [], trips: [], notices: [] };
   }
 
   /** Adds a trip whose times are already relative to this day. `place` is asked once per distinct route. */
-  add(key: string, trip: Omit<Trip, 'pattern'>, make: () => { info: Omit<Pattern, 'shape' | 'at' | 'visible' | 'stops'>; stops: Stop[]; placed: Placed } | null): void {
+  add(key: string, trip: Omit<Trip, 'pattern'>, make: () => Made | null, from?: Gtfs['shapes']): void {
     let known = this.patterns.get(key);
     if (known === undefined) {
-      const made = make();
+      let laid = from && this.laid.get(from)?.get(key);
+      if (laid === undefined) {
+        laid = lay(make());
+        if (from) this.laid.set(from, (this.laid.get(from) ?? new Map()).set(key, laid));
+      }
       known = null;
-      if (made) {
-        const { info, placed } = made;
-        const [a, b] = placed.keep ?? [0, made.stops.length - 1];
-        const stops = made.stops.slice(a, b + 1);
-        for (const s of stops) this.day.stops[s.id] = s;
-        const { shape, at } = lighten(placed.shape, placed.at, 0.7);
-        const length = new Path(shape.pts).length;
-        const index =
-          this.day.patterns.push({
-            ...info,
-            shape: this.day.shapes.push(shape) - 1,
-            stops: stops.map((s) => s.id),
-            at: at.map((m) => +m.toFixed(1)),
-            visible: placed.visible ?? [0, length],
-          }) - 1;
-        known = { index, keep: placed.keep };
+      if (laid) {
+        for (const s of laid.stops) this.day.stops[s.id] = s;
+        const { at, stops, visible, ...info } = laid.info;
+        const index = this.day.patterns.push({ ...info, shape: this.day.shapes.push(laid.shape) - 1, stops, at, visible }) - 1;
+        known = { index, keep: laid.keep };
       }
       this.patterns.set(key, known);
     }
@@ -61,6 +69,20 @@ class Builder {
     ease(arr, dep, at, TOO_FAST[network]);
     this.day.trips.push({ ...trip, pattern: known.index, arr, dep });
   }
+}
+
+function lay(made: Made | null): Laid | null {
+  if (!made) return null;
+  const { info, placed } = made;
+  const [a, b] = placed.keep ?? [0, made.stops.length - 1];
+  const stops = made.stops.slice(a, b + 1);
+  const { shape, at } = lighten(placed.shape, placed.at, 0.7);
+  return {
+    info: { ...info, stops: stops.map((s) => s.id), at: at.map((m) => +m.toFixed(1)), visible: placed.visible ?? [0, new Path(shape.pts).length] },
+    shape,
+    stops,
+    keep: placed.keep,
+  };
 }
 
 /** Metres per second no trip can average between two stops. */
@@ -103,7 +125,7 @@ const shifted = (t: GtfsTrip, headsign: string, shift: number): Omit<Trip, 'patt
   dep: t.dep.map((x) => x - shift),
 });
 
-function addGtfs(b: Builder, network: Network, label: string, g: Gtfs, make: (t: GtfsTrip, stops: Stop[]) => ReturnType<Parameters<Builder['add']>[2]>): void {
+function addGtfs(b: Builder, network: Network, label: string, g: Gtfs, make: (t: GtfsTrip, stops: Stop[]) => Made | null): void {
   // CP writes destinations without accents. Where one is a stop, use the stop's own name.
   const names = new Map([...g.stops.values()].map((s) => [plain(s.name), s.name]));
   const destination = (h: string) => (network === 'stcp' ? calmName(h) : network === 'unir' ? h : (names.get(plain(h)) ?? h));
@@ -116,7 +138,7 @@ function addGtfs(b: Builder, network: Network, label: string, g: Gtfs, make: (t:
         return { id: `${network}:${id.replace(/^prg:(\w+):/, '$1-')}`, name: s.name, network, at: s.at };
       });
       return make(trip, stops);
-    });
+    }, g.shapes);
   }
   if (reused) b.day.notices.push({ kind: 'reused', timetable: label, date: b.day.date, used: reused });
 }
@@ -387,32 +409,28 @@ export interface Sources {
 export class NetworkBuilder {
   private metrobus = new MetrobusRoute();
   private tunnels: LonLat[][] = load('cp-tunnels.json');
-  /** Loaded only while there are routes to put on them. */
   private streets: Streets | null = null;
+  private laid: LaidRoutes = new WeakMap();
+  /** Drawn lines put on the streets. Several routes may share one. */
+  private snapped = new WeakMap<LonLat[], Shape>();
   readonly construction = this.metrobus.underConstruction();
 
-  /** `snapped` holds the routes already put on the streets, by their drawn line; the same ones run every day. */
-  constructor(readonly snapped = new Map<string, Shape>()) {}
-
   build(date: string, sources: Sources): Day {
-    const b = new Builder(date);
-    // Each is let go of before the next is read, as they are large.
+    const b = new Builder(date, this.laid);
     const add = (g: Gtfs | undefined, timetable: string, put: (g: Gtfs) => void) => (g ? put(g) : b.day.notices.push({ kind: 'missing', timetable }));
     add(sources.metro, 'Metro', (g) => addMetro(b, g, new MetroTracer()));
     addMetrobus(b, this.metrobus, isHoliday(date));
     add(sources.cp, 'CP', (g) => addCp(b, g, this.tunnels));
     add(sources.stcp, 'STCP', (g) => addStcp(b, g, (pts) => this.onStreets(pts)));
-    this.streets = null;
     add(sources.unir, 'UNIR', (g) => addUnir(b, g));
     return b.day;
   }
 
   private onStreets(pts: LonLat[]): Shape {
-    const key = createHash('sha1').update(pts.join(' ')).digest('base64url');
-    let shape = this.snapped.get(key);
+    let shape = this.snapped.get(pts);
     if (!shape) {
       this.streets ??= new Streets(load('roads.json'));
-      this.snapped.set(key, (shape = this.streets.match(pts)));
+      this.snapped.set(pts, (shape = this.streets.match(pts)));
     }
     return shape;
   }

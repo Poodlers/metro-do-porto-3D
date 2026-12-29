@@ -4,10 +4,11 @@ import { join } from 'node:path';
 import { strToU8, zipSync } from 'fflate';
 import gtfsRt from 'gtfs-realtime-bindings';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { LiveFeeds, readArrivals, readBuses, readTrains, readUnir } from '../src/server/live.ts';
-import { readBusMessage } from '../src/server/stream.ts';
+import type { BusReport } from '../src/shared/types.ts';
+import { LiveFeeds, readArrivals, readBuses, readTrains, readUnir } from '../src/client/live.ts';
+import { readBusMessage } from '../src/client/stream.ts';
 import { busType } from '../src/shared/buses.ts';
-import { Timetables } from '../src/server/timetables.ts';
+import { Timetables } from '../src/timetables/timetables.ts';
 
 const NOW = Date.parse('2026-12-28T23:28:00Z');
 const bus = (over: object = {}) => ({
@@ -98,6 +99,17 @@ describe('the bus stream', () => {
     expect((await live.read(NOW + 180_000)).stcp.reports[0].id).toBe('3518');
   });
 
+  it('is filled in with what the slower feed said, until it has told of every bus', async () => {
+    const told: BusReport[] = [];
+    const live = new LiveFeeds(async (url) => (url.includes('fiware') ? Response.json([bus({ observationDateTime: { value: new Date(NOW).toISOString() } })]) : new Response(trains(0) as BodyInit)), { reports: () => told });
+    const ids = async (now: number) => (await live.read(now)).stcp.reports.map((r) => r.id);
+    expect(await ids(NOW)).toEqual(['3518']);
+    told.push({ ...readBusMessage(topic, bytes)!, time: NOW + 5000 });
+    expect(await ids(NOW + 5000)).toEqual(['3519', '3518']);
+    told.push({ ...told[0], id: '3518' });
+    expect(await ids(NOW + 5000)).toEqual(['3519', '3518']);
+  });
+
   it('knows bus types by fleet number', () => {
     expect(busType('3519')?.name).toBe('MAN CityGold CBN070g');
     expect(busType('9999')).toBeNull();
@@ -124,7 +136,7 @@ describe('live feeds', () => {
   it('asks the second CP feed when the first is down or out of date', async () => {
     const old = FeedMessage.encode(FeedMessage.create({ header: { gtfsRealtimeVersion: '2.0', timestamp: NOW / 1000 - 3600 }, entity: [{ id: '1', tripUpdate: { trip: { tripId: 'old' }, delay: 60 } }] })).finish();
     for (const first of [() => { throw new Error('down'); }, () => new Response(old as BodyInit)]) {
-      const { live } = feeds((url) => (url.includes('baguette') ? first() : good(url)));
+      const { live } = feeds((url) => (url === '/api/trains' ? first() : good(url)));
       expect((await live.read(NOW)).cp).toMatchObject({ ok: true, reports: [{ trip: '120_20261226', delay: 60 }] });
     }
   });

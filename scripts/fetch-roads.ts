@@ -1,7 +1,7 @@
 // Refreshes data/osm/roads.json: every road within reach of an STCP route (© OpenStreetMap contributors, ODbL).
 // Run by hand after npm start has downloaded the timetables: npx tsx scripts/fetch-roads.ts
 import { readFileSync, writeFileSync } from 'node:fs';
-import { parseGtfs } from '../src/server/gtfs.ts';
+import { parseGtfs } from '../src/timetables/gtfs.ts';
 import type { LonLat } from '../src/shared/types.ts';
 import { overpass } from './overpass.ts';
 

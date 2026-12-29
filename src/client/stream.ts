@@ -1,5 +1,5 @@
 import gtfsRt from 'gtfs-realtime-bindings';
-import mqtt from 'mqtt';
+import mqtt, { type MqttClient } from 'mqtt';
 import { nearPorto } from '../shared/geo.ts';
 import type { BusReport } from '../shared/types.ts';
 
@@ -42,11 +42,20 @@ export function readBusMessage(topic: string, bytes: Uint8Array): BusReport | nu
 export class BusStream {
   private latest = new Map<string, BusReport>();
 
-  constructor() {
+  private client: MqttClient | null = null;
+
+  /** Connects, or drops the connection while nobody is looking. */
+  listen(on: boolean): void {
+    if (!on) {
+      this.client?.end(true);
+      this.client = null;
+    }
+    if (!on || this.client) return;
     const client = mqtt.connect(BROKER, { reconnectPeriod: 15_000, connectTimeout: 15_000 });
+    this.client = client;
     client.on('connect', () => client.subscribe(TOPIC));
-    // Without a listener an unreachable broker would end the program; reconnecting is automatic.
-    client.on('error', (e) => console.log(`live buses: ${e.message}`));
+    // Reconnecting is automatic, and other feeds fill in meanwhile.
+    client.on('error', () => {});
     client.on('message', (topic, bytes) => {
       const r = readBusMessage(topic, bytes);
       if (r && r.time >= (this.latest.get(r.id)?.time ?? 0)) this.latest.set(r.id, r);
