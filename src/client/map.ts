@@ -78,7 +78,8 @@ export async function createMap(): Promise<MapLibre> {
     style,
     center: [-8.6113, 41.1492],
     zoom: 15.1,
-    pitch: 58,
+    // Up to 60, MapLibre draws every tile in full detail as far as the horizon, which takes much longer.
+    pitch: 61,
     bearing: -18,
     maxPitch: 78,
     minZoom: 9,
