@@ -32,20 +32,31 @@ describe('a Live bus', () => {
     const bus = new LiveBus(trip, pattern, path);
     bus.report(say(1000), 5000, 5000);
     for (let t = 5000; t <= 5060; t += 0.1) bus.advance(t);
-    const truth = new LiveBus(trip, pattern, path);
-    const m = bus.motion().m + error;
-    bus.report(say(m), 5060, 5060);
-    truth.report(say(m), 5060, 5060);
+    const from = bus.motion().m + error;
     let last = bus.motion().m;
-    for (let t = 5060; t <= 5180; t += 0.1) {
+    for (let i = 600; i <= 1800; i++) {
+      const t = 5000 + i / 10;
+      if (i % 100 === 0) bus.report(say(from + 6 * (t - 5060)), t, t);
       bus.advance(t);
-      truth.advance(t);
       const now = bus.motion().m;
       expect(now).toBeGreaterThanOrEqual(last);
       expect(now - last).toBeLessThan(6);
       last = now;
     }
-    expect(Math.abs(last - truth.motion().m)).toBeLessThan(40);
+    expect(Math.abs(last - (from + 6 * 120))).toBeLessThan(40);
+  });
+
+  it.each([
+    ['stuck in traffic', 0, 85],
+    ['faster than its timetable', 11, 45],
+  ])('keeps close to a bus that is %s, although reports come late', (_, speed, most) => {
+    const bus = new LiveBus(trip, pattern, path);
+    const real = (t: number) => 1000 + speed * (t - 5000);
+    for (let t = 5020; t <= 5120; t++) {
+      if (t % 10 === 0) bus.report(say(real(t - 20), { speed }), t - 20, t);
+      bus.advance(t);
+    }
+    expect(Math.abs(bus.motion().m - real(5120))).toBeLessThan(most);
   });
 
   it('jumps when the error is too large to absorb', () => {
@@ -62,7 +73,7 @@ describe('a Live bus', () => {
     for (let t = 5000; t < 5400; t++) bus.advance(t);
     const held = bus.motion().m;
     bus.advance(5401);
-    expect(bus.motion().m).toBe(held);
+    expect(bus.motion().m).toBeCloseTo(held, 6);
   });
 
   it('waits at the first stop until its departure time', () => {

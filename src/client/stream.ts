@@ -3,7 +3,7 @@ import mqtt, { type MqttClient } from 'mqtt';
 import { nearPorto } from '../shared/geo.ts';
 import type { BusReport } from '../shared/types.ts';
 
-/** The city's own message broker: open, no login, every bus about every 12 seconds. */
+/** The city's own message broker: open, no login, every bus about every 10 seconds, some 15 seconds after the fact. */
 const BROKER = 'wss://mmt.portodigital.pt/websocket/';
 /** Feed 2 is STCP. Feed 1 is the Metro, but its positions carry no time and do not move. */
 const TOPIC = '/gtfsrt/vp/2/#';

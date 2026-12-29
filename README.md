@@ -80,7 +80,7 @@ The site runs on Vercel, with no server of its own:
 | metroBus | Published frequency, or live if a bus reports from its lanes |
 | Historic trams | Approximate: their usual hours and frequency. STCP publishes neither live positions nor a timetable file for them |
 
-A live bus reports about every 12 seconds, some 30 seconds after the fact. In between, its position is estimated.
+A live bus reports about every 10 seconds, some 15 seconds after the fact. Where it is by now is estimated from its own recent pace.
 
 ## Other commands
 

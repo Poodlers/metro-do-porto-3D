@@ -289,7 +289,7 @@ async function poll(): Promise<void> {
     live = null;
     applyLive();
   }
-  setTimeout(poll, 5000);
+  setTimeout(poll, 2000);
 }
 
 let running: Vehicle[] = [];
