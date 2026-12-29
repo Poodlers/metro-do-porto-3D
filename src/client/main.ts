@@ -402,6 +402,9 @@ async function start(): Promise<void> {
     const stop = map.queryRenderedFeatures([[x - 7, y - 7], [x + 7, y + 7]], { layers: ['stops-rail', 'names-rail', 'stops-bus', 'names-bus', 'stops-unir', 'names-unir'] })[0];
     if (stop) openStop(String(stop.properties.id));
   });
+  addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && selected) home();
+  });
   map.on('mousemove', (e) => (map.getCanvas().style.cursor = overlay.pick(e.point.x, e.point.y) ? 'pointer' : ''));
   for (const id of ['stops-rail', 'stops-bus', 'stops-unir']) map.on('mouseenter', id, () => (map.getCanvas().style.cursor = 'pointer'));
 
