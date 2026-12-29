@@ -76,6 +76,8 @@ export interface TrainReport {
   trip: string;
   /** Seconds; negative means early. */
   delay: number;
+  /** The same at each of its stops, by the timetable's number for the station, where the feed says. */
+  stops?: Record<string, number>;
   time: number;
 }
 

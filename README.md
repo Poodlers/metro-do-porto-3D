@@ -19,7 +19,7 @@ Then open http://localhost:5180. Set `PORT` to use another port. The first start
 |---|---|
 | STCP | Live, from the city's message broker; if that stops, from the city's slower open-data feed, then the timetable |
 | UNIR | Live, from the open data hub of Lisbon's transport authority; companies that report nothing keep to the timetable |
-| CP | Timetable, corrected by reported delays whenever the community feed is up |
+| CP | Timetable, corrected by the delay reported for the train's next stop, from a volunteer's feed; a second such feed is the backup |
 | Metro | Timetable. The city's broker lists Metro vehicles too, but they carry no time and do not move |
 | metroBus | Published frequency, or live if a bus reports from its lanes |
 
@@ -40,5 +40,5 @@ A live bus reports about every 12 seconds, some 30 seconds after the fact. In be
 - Map data © OpenStreetMap contributors (ODbL), served by OpenFreeMap with OpenMapTiles.
 - STCP and Metro do Porto timetables, and live buses: Porto's open data.
 - UNIR live positions and timetable: Transportes Metropolitanos do Porto, through the [TML GO Hub](https://go.tmlmobilidade.pt) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)); timetable file built by bquelhas/gtfs-pt.
-- CP timetable: cp-gtfs-enhanced by joaodcp, from CP's published data.
+- CP timetable: cp-gtfs-enhanced by joaodcp, from CP's published data. Delays: the GTFS-RT exporters at rt.gtfs.baguette.pirnet.si, with joaodcp's cp-gtfsrt as backup.
 - The vehicle models are our own, built in Blender from photographs and published dimensions.

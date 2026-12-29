@@ -2,7 +2,7 @@ import { busType } from '../shared/buses.ts';
 import { inTunnel, Path } from '../shared/geo.ts';
 import { LiveBus, locate } from '../shared/live.ts';
 import { motionAt, timeAt, type Motion } from '../shared/motion.ts';
-import { isBus, type BusReport, type Day, type Live, type LonLat, type Model, type Network, type Pattern, type Trip } from '../shared/types.ts';
+import { isBus, type BusReport, type Day, type Live, type LonLat, type Model, type Network, type Pattern, type TrainReport, type Trip } from '../shared/types.ts';
 
 export interface Vehicle {
   key: string;
@@ -79,6 +79,8 @@ export class Fleet {
   private byPattern: Trip[][];
   private byKey = new Map<string, Trip[]>();
   private byRoute = new Map<string, Trip[]>();
+  /** CP trips by name; around midnight yesterday's and today's share one. */
+  private trains = new Map<string, Trip[]>();
   private active: Trip[] = [];
   private scanned = NaN;
   private stcpLive = false;
@@ -95,7 +97,9 @@ export class Fleet {
     });
     for (const t of day.trips) {
       this.byPattern[t.pattern].push(t);
-      if (!isBus(day.patterns[t.pattern].network)) continue;
+      const { network } = day.patterns[t.pattern];
+      if (network === 'cp') this.trains.set(t.id, [...(this.trains.get(t.id) ?? []), t]);
+      if (!isBus(network)) continue;
       for (const [index, key] of [[this.byKey, tripKey(t.id)], [this.byRoute, t.id.split('|')[0]]] as const) {
         const list = index.get(key);
         if (list) list.push(t);
@@ -110,7 +114,7 @@ export class Fleet {
     this.unirLive = new Set(live?.unir.ok ? live.unir.reports.map((r) => company(r.line)) : []);
     this.takeBuses('stcp', live, now, epoch);
     this.takeBuses('unir', live, now, epoch);
-    this.takeTrains(live);
+    this.takeTrains(live, now);
     this.scanned = NaN;
   }
 
@@ -134,16 +138,31 @@ export class Fleet {
     }
   }
 
-  private takeTrains(live: Live | null): void {
+  private takeTrains(live: Live | null, now: number): void {
     const heard = new Set<string>();
     if (live?.cp.ok)
       for (const r of live.cp.reports) {
         heard.add(r.trip);
         const d = this.delays.get(r.trip);
-        if (!d || Math.abs(d.shown - r.delay) > 240) this.delays.set(r.trip, { shown: r.delay, wanted: r.delay, time: r.time });
-        else Object.assign(d, { wanted: r.delay, time: r.time });
+        const wanted = this.lateNow(r, now);
+        if (!d || Math.abs(d.shown - wanted) > 240) this.delays.set(r.trip, { shown: wanted, wanted, time: r.time });
+        else Object.assign(d, { wanted, time: r.time });
       }
     for (const trip of this.delays.keys()) if (!heard.has(trip)) this.delays.delete(trip);
+  }
+
+  /** How late a train is at the stop it is heading for, or at its last once it is there. */
+  private lateNow(r: TrainReport, now: number): number {
+    const trip = r.stops && nearest(this.trains.get(r.trip), now);
+    let late = r.delay;
+    if (!trip) return late;
+    for (const [k, stop] of this.day.patterns[trip.pattern].stops.entries()) {
+      const there = r.stops![stop.replace(/^cp:/, '')];
+      if (there === undefined) continue;
+      late = there;
+      if (trip.dep[k] + there >= now) break;
+    }
+    return late;
   }
 
   /** Finds the timetabled trip a bus is running, or the most similar one. */

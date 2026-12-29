@@ -119,6 +119,16 @@ describe('what is on the map', () => {
     expect(f.update(1600, EPOCH + 400_000).some((v) => v.live)).toBe(false);
   });
 
+  it('uses the delay at the stop a train is heading for', () => {
+    // Due at a, b and c at 1000, 1300 and 1600.
+    const late = (now: number) => {
+      const f = new Fleet(day);
+      f.report(live([], [{ trip: 'train', delay: 0, stops: { a: 0, b: 60, c: 180 }, time: EPOCH }]), now, EPOCH);
+      return f.update(now, EPOCH).find((v) => v.network === 'cp')!.late;
+    };
+    expect([990, 1200, 1350, 1370, 1700].map(late)).toEqual([0, 60, 60, 180, 180]);
+  });
+
   it('runs a late train late, and lets a new delay in gradually', () => {
     const f = new Fleet(day);
     const train = (now: number) => f.update(now, EPOCH).find((v) => v.network === 'cp')!;

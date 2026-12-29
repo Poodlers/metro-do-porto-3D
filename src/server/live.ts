@@ -7,7 +7,8 @@ import { politeFetch, type Fetch } from './timetables.ts';
 const BUSES = 'https://broker.fiware.urbanplatform.portodigital.pt/v2/entities?q=vehicleType==bus&limit=1000';
 /** UNIR, from the open data hub of Lisbon's transport authority (CC BY 4.0). 53JAZ is the hub's name for Porto's authority. */
 const UNIR = 'https://go.tmlmobilidade.pt/hub/api/v1/53JAZ/vehicles/positions/gtfs.pb';
-const TRAINS = 'https://cp-gtfsrt.jdcp.workers.dev/trip-updates/pb';
+/** Two volunteers' feeds of how late CP is running. The second is asked when the first has nothing recent. */
+const TRAINS = ['https://rt.gtfs.baguette.pirnet.si/gtfs-rt/cp/trip_updates.pb', 'https://cp-gtfsrt.jdcp.workers.dev/trip-updates/pb'];
 /** A feed whose newest report is older than this counts as down. */
 const STALE = 5 * 60_000;
 
@@ -47,6 +48,9 @@ export function readUnir(bytes: Uint8Array): BusReport[] {
   return out;
 }
 
+/** "94_2006", the station of platform "94_2006_4". */
+const station = (stop: string) => stop.replace(/^(\d+_\d+)_.*$/, '$1');
+
 /** Reads how late each CP Train is from a GTFS-Realtime trip update feed. */
 export function readTrains(bytes: Uint8Array): TrainReport[] {
   const feed = gtfsRt.transit_realtime.FeedMessage.decode(bytes);
@@ -55,12 +59,33 @@ export function readTrains(bytes: Uint8Array): TrainReport[] {
   for (const { tripUpdate } of feed.entity) {
     const trip = tripUpdate?.trip?.tripId;
     if (!tripUpdate || !trip) continue;
-    const next = tripUpdate.stopTimeUpdate?.find((s) => s.departure?.delay != null || s.arrival?.delay != null);
-    const delay = next?.departure?.delay ?? next?.arrival?.delay ?? (tripUpdate.delay || null);
+    const stops: Record<string, number> = {};
+    let first: number | null = null;
+    for (const s of tripUpdate.stopTimeUpdate ?? []) {
+      const late = s.departure?.delay ?? s.arrival?.delay;
+      if (late == null) continue;
+      first ??= late;
+      if (s.stopId) stops[station(s.stopId)] = late;
+    }
+    const delay = first ?? (tripUpdate.delay || null);
     if (delay === null) continue;
-    out.push({ trip, delay, time: Number(tripUpdate.timestamp ?? 0) * 1000 || at });
+    out.push({ trip, delay, ...(Object.keys(stops).length && { stops }), time: Number(tripUpdate.timestamp ?? 0) * 1000 || at });
   }
   return out;
+}
+
+async function loadTrains(get: Fetch, now: number): Promise<TrainReport[]> {
+  let answer: TrainReport[] | null = null;
+  for (const url of TRAINS)
+    try {
+      const reports = readTrains(new Uint8Array(await (await get(url)).arrayBuffer()));
+      if (reports.some((r) => now - r.time < STALE)) return reports;
+      answer ??= reports;
+    } catch {
+      // Try the next one.
+    }
+  if (!answer) throw new Error('no CP feed answers');
+  return answer;
 }
 
 class Feed<T extends { time: number }> {
@@ -69,14 +94,14 @@ class Feed<T extends { time: number }> {
   private busy: Promise<void> | null = null;
 
   constructor(
-    private load: () => Promise<T[]>,
+    private load: (now: number) => Promise<T[]>,
     private every: number,
     private retry: number,
   ) {}
 
   async read(now: number): Promise<{ ok: boolean; reports: T[] }> {
     if (now >= this.next) {
-      this.busy ??= this.load()
+      this.busy ??= this.load(now)
         .then(
           (r) => {
             this.reports = r;
@@ -123,7 +148,7 @@ export class LiveFeeds {
   ) {
     this.stcp = new Feed(async () => readBuses(await (await get(BUSES)).json()), 15_000, 30_000);
     this.unir = new Feed(async () => readUnir(new Uint8Array(await (await get(UNIR)).arrayBuffer())), 10_000, 60_000);
-    this.cp = new Feed(async () => readTrains(new Uint8Array(await (await get(TRAINS)).arrayBuffer())), 30_000, 120_000);
+    this.cp = new Feed((now) => loadTrains(get, now), 60_000, 120_000);
   }
 
   async read(now = Date.now()): Promise<Live> {

@@ -66,6 +66,15 @@ describe('reading live feeds', () => {
     expect(readTrains(trains(240))).toEqual([{ trip: '120_20261226', delay: 240, time: NOW }]);
     expect(readTrains(trains(0))[0].delay).toBe(0);
   });
+
+  it('reads how late a train is at each station, whatever the platform', () => {
+    const stop = (stopId: string, delay: number) => ({ stopId, arrival: { delay }, departure: { delay } });
+    const bytes = FeedMessage.encode(FeedMessage.create({
+      header: { gtfsRealtimeVersion: '2.0', timestamp: NOW / 1000 },
+      entity: [{ id: '1', tripUpdate: { trip: { tripId: 'x' }, stopTimeUpdate: [stop('94_2006', 60), stop('94_39172_4', 180)] } }],
+    })).finish();
+    expect(readTrains(bytes)[0]).toMatchObject({ delay: 60, stops: { '94_2006': 60, '94_39172': 180 } });
+  });
 });
 
 describe('the bus stream', () => {
@@ -111,6 +120,14 @@ describe('live feeds', () => {
     return { live, asked: () => asked };
   };
   const good = (url: string) => (url.includes('fiware') ? Response.json([bus()]) : new Response(trains(60) as BodyInit));
+
+  it('asks the second CP feed when the first is down or out of date', async () => {
+    const old = FeedMessage.encode(FeedMessage.create({ header: { gtfsRealtimeVersion: '2.0', timestamp: NOW / 1000 - 3600 }, entity: [{ id: '1', tripUpdate: { trip: { tripId: 'old' }, delay: 60 } }] })).finish();
+    for (const first of [() => { throw new Error('down'); }, () => new Response(old as BodyInit)]) {
+      const { live } = feeds((url) => (url.includes('baguette') ? first() : good(url)));
+      expect((await live.read(NOW)).cp).toMatchObject({ ok: true, reports: [{ trip: '120_20261226', delay: 60 }] });
+    }
+  });
 
   it('asks upstream once per interval', async () => {
     const f = feeds(good);
