@@ -55,6 +55,8 @@ export function stripes(day: Day, paths: Path[], shown: Shown): Lines {
 
 /** Metres between the two tracks of a line, up to which its stripes can cover both as one. They part further around some platforms. */
 const PAIRED = 6.5;
+/** Metres apart up to which two lines are on the same track. Less than between the two tracks of a line. */
+const SAME = 2;
 
 /**
  * Metro lines that share track run side by side: `slot` is each one's place across, and `sharing` how many there are, or 0 on other railways.
@@ -77,32 +79,59 @@ function metroStripes(day: Day, paths: Path[], shown: Shown): Feature<LineString
   return [...oneWay(day, out, home, false), ...oneWay(day, home, out, true)];
 }
 
+/** Metres to look ahead and behind, to tell a line on the same track from one that crosses it. */
+const ALONG = 12;
+/** Is a path on the track of these places: here, and just before or after? */
+const follows = (path: Path, [here, ...around]: (LonLat | null)[]) => !!here && path.near(here, SAME) && around.some((p) => p && path.near(p, SAME));
+
+/** A quick first check whether a place is in the area a path covers. */
+function within({ pts }: Path): (p: LonLat) => boolean {
+  const [xs, ys] = [pts.map((p) => p[0]), pts.map((p) => p[1])];
+  const [w, e, s, n] = [Math.min(...xs) - 0.001, Math.max(...xs) + 0.001, Math.min(...ys) - 0.001, Math.max(...ys) + 0.001];
+  return ([x, y]) => x > w && x < e && y > s && y < n;
+}
+
 type Traced = { name: string; p: Pattern; path: Path };
 
 /** The stripes along one track. Those over both tracks come with the way there. */
 function oneWay(day: Day, lines: Traced[], opposite: Traced[], returning: boolean): Feature<LineString>[] {
   const out: Feature<LineString>[] = [];
-  const STEP = 25;
+  const STEP = 20;
+  // Lines are long, and most of the way nowhere near each other.
+  const reach = new Map(lines.map((l) => [l, within(l.path)]));
   for (const own of lines) {
     const other = opposite.find((l) => l.name === own.name)?.path;
+    const place = (m: number) => {
+      const here = [m, m - ALONG, m + ALONG].map((x) => own.path.at(x));
+      const sharing = lines.filter((l) => l === own || (reach.get(l)!(here[0]) && follows(l.path, here)));
+      // Coming back, left and right trade places.
+      const slot = (sharing.indexOf(own) - (sharing.length - 1) / 2) * (returning ? -1 : 1) || 0;
+      // The same lines on the other track, which is a track of its own and not where the two have become one.
+      const across = sharing.length > 1 && other && !other.near(here[0], SAME) ? here.map((p) => other.closest(p, PAIRED)) : [null];
+      const both = !!across[0] && opposite.every((l) => follows(l.path, across) === sharing.some((x) => x.name === l.name));
+      return { slot, sharing: sharing.length, both };
+    };
+    const same = (a: ReturnType<typeof place>, b: ReturnType<typeof place>) => a.slot === b.slot && a.sharing === b.sharing && a.both === b.both;
     let start = 0;
-    let now = { slot: NaN, sharing: 0, both: false };
+    let now = place(0);
     const flush = (m: number) => {
-      if (m - start < 1 || Number.isNaN(now.slot) || (now.both && returning)) return;
+      if (m - start < 1 || (now.both && returning)) return;
       for (const s of stretches(own.path, day.shapes[own.p.shape].tunnels, start, m))
         out.push(line(now.both ? between(s.pts, other!) : s.pts, { network: 'metro', color: own.p.color, ...now, tunnel: s.tunnel }));
     };
-    for (let m = 0; m <= own.path.length; m += STEP) {
-      const here = own.path.at(m);
-      const sharing = lines.filter((l) => l === own || l.path.near(here, 7));
-      // Coming back, left and right trade places.
-      const slot = (sharing.indexOf(own) - (sharing.length - 1) / 2) * (returning ? -1 : 1) || 0;
-      const both = sharing.length > 1 && !!other?.near(here, PAIRED);
-      if (slot !== now.slot || sharing.length !== now.sharing || both !== now.both) {
-        flush(m);
-        start = m;
-        now = { slot, sharing: sharing.length, both };
+    for (let m = STEP; m <= own.path.length; m += STEP) {
+      const next = place(m);
+      if (same(next, now)) continue;
+      // To the metre, so that all the lines change at the same spot.
+      let [a, b] = [m - STEP, m];
+      while (b - a > 0.5) {
+        const mid = (a + b) / 2;
+        if (same(place(mid), now)) a = mid;
+        else b = mid;
       }
+      flush(b);
+      start = b;
+      now = next;
     }
     flush(own.path.length);
   }
