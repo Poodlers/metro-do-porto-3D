@@ -1,5 +1,6 @@
 import { fork } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { addDays, dayInReach } from '../shared/dates.ts';
 
@@ -14,7 +15,12 @@ export interface BuiltDay {
 /** Runs job.ts and returns all it sends. */
 export function runJob<T>(...args: string[]): Promise<T[]> {
   return new Promise((done, fail) => {
-    const child = fork(fileURLToPath(new URL('./job.ts', import.meta.url)), args, { serialization: 'advanced', timeout: 5 * 60_000 });
+    const child = fork(fileURLToPath(new URL(`./job${extname(import.meta.url)}`, import.meta.url)), args, {
+      serialization: 'advanced',
+      timeout: 5 * 60_000,
+      // Tidies its memory early enough to fit, with the server, in 512 MB.
+      execArgv: [...process.execArgv, '--max-old-space-size=230', '--max-semi-space-size=8'],
+    });
     const sent: T[] = [];
     child.on('message', (m) => sent.push(m as T));
     child.on('error', fail);

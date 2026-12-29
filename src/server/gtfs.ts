@@ -1,4 +1,4 @@
-import { strFromU8, unzipSync } from 'fflate';
+import { unzipSync } from 'fflate';
 import { addDays } from '../shared/dates.ts';
 import type { LonLat } from '../shared/types.ts';
 import { readCsv } from './csv.ts';
@@ -39,92 +39,109 @@ function fill(times: number[]): void {
   }
 }
 
-export function parseGtfs(zip: Uint8Array): Gtfs {
-  const files = unzipSync(zip);
-  const text = (name: string) => {
-    const key = Object.keys(files).find((f) => f === name || f.endsWith(`/${name}`));
-    return key ? strFromU8(files[key]) : '';
-  };
-  const g: Gtfs = {
-    routes: new Map(),
-    stops: new Map(),
-    shapes: new Map(),
-    trips: [],
-    calendar: [],
-    exceptions: new Map(),
-  };
-  readCsv(text('routes.txt'), ['route_id', 'route_short_name', 'route_color'], ([id, name, color]) =>
-    g.routes.set(id, { name, color: color ? `#${color}` : '' }),
-  );
-  readCsv(text('stops.txt'), ['stop_id', 'stop_name', 'stop_lat', 'stop_lon'], ([id, name, lat, lon]) =>
-    g.stops.set(id, { name, at: [+lon, +lat] }),
-  );
-  const points = new Map<string, [number, LonLat][]>();
-  readCsv(text('shapes.txt'), ['shape_id', 'shape_pt_sequence', 'shape_pt_lat', 'shape_pt_lon'], ([id, seq, lat, lon]) => {
-    let list = points.get(id);
-    if (!list) points.set(id, (list = []));
-    list.push([+seq, [+lon, +lat]]);
-  });
-  for (const [id, list] of points) g.shapes.set(id, list.sort((a, b) => a[0] - b[0]).map((p) => p[1]));
+/** The part of a timetable that says when its services run. */
+export type Calendar = Pick<Gtfs, 'calendar' | 'exceptions'>;
 
-  const trips = new Map<string, GtfsTrip>();
-  readCsv(
-    text('trips.txt'),
-    ['trip_id', 'route_id', 'service_id', 'trip_headsign', 'shape_id'],
-    ([id, route, service, headsign, shape]) => trips.set(id, { id, route, service, headsign, shape, stops: [], arr: [], dep: [] }),
-  );
-  const order = new Map<string, number>();
-  const unsorted = new Set<string>();
-  const seqs = new Map<string, number[]>();
-  readCsv(
-    text('stop_times.txt'),
-    ['trip_id', 'stop_sequence', 'stop_id', 'arrival_time', 'departure_time'],
-    ([id, seq, stop, arr, dep]) => {
-      const t = trips.get(id);
-      if (!t) return;
-      if (+seq < (order.get(id) ?? -1)) unsorted.add(id);
-      order.set(id, +seq);
-      let s = seqs.get(id);
-      if (!s) seqs.set(id, (s = []));
-      s.push(+seq);
-      t.stops.push(stop);
-      const a = seconds(arr);
-      const d = seconds(dep);
-      t.arr.push(Number.isNaN(a) ? d : a);
-      t.dep.push(Number.isNaN(d) ? a : d);
-    },
-  );
-  for (const id of unsorted) {
-    const t = trips.get(id)!;
-    const s = seqs.get(id)!;
-    const by = s.map((_, i) => i).sort((a, b) => s[a] - s[b]);
-    t.stops = by.map((i) => t.stops[i]);
-    t.arr = by.map((i) => t.arr[i]);
-    t.dep = by.map((i) => t.dep[i]);
+export const calendarOf = (g: Calendar, own: (service: string) => boolean): Calendar => ({
+  calendar: g.calendar.filter((c) => own(c.service)),
+  exceptions: new Map([...g.exceptions].map(([date, services]) => [date, new Map([...services].filter(([s]) => own(s)))])),
+});
+
+/** UNIR's timetable joins those of several companies, each with a calendar of its own: ut1:..., ut2:... */
+export const areaOf = (service: string) => /^ut\d+(?=:)/.exec(service)?.[0] ?? '';
+
+/** The services whose trips are needed to show a date: that day's and those of the night before. */
+function neededOn(g: Calendar, date: string): Set<string> {
+  const all = new Set([...g.calendar.map((c) => c.service), ...[...g.exceptions.values()].flatMap((d) => [...d.keys()])]);
+  const needed = new Set<string>();
+  for (const area of new Set([...all].map(areaOf))) {
+    const own = calendarOf(g, (s) => areaOf(s) === area);
+    for (const wanted of [date, addDays(date, -1)]) {
+      const used = usableDate(own, wanted);
+      if (used) for (const s of servicesOn(own, used)) needed.add(s);
+    }
   }
-  for (const t of trips.values()) {
-    if (t.stops.length < 2) continue;
-    fill(t.arr);
-    fill(t.dep);
-    g.trips.push(t);
-  }
+  return needed;
+}
+
+/** Reads a timetable. Given a date, only the trips needed to show it, which takes far less memory. */
+export function parseGtfs(zip: Uint8Array, date?: string): Gtfs {
+  // One file at a time, as unpacked they are large.
+  const read = (name: string, columns: string[], row: (values: string[]) => void) => {
+    const [bytes] = Object.values(unzipSync(zip, { filter: (f) => f.name === name || f.name.endsWith(`/${name}`) }));
+    if (bytes) readCsv(bytes, columns, row);
+  };
+  const g: Gtfs = { routes: new Map(), stops: new Map(), shapes: new Map(), trips: [], calendar: [], exceptions: new Map() };
   const week = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
-  readCsv(text('calendar.txt'), ['service_id', 'start_date', 'end_date', ...week], ([service, from, to, ...days]) =>
+  read('calendar.txt', ['service_id', 'start_date', 'end_date', ...week], ([service, from, to, ...days]) =>
     g.calendar.push({ service, from, to, days: days.map((d) => d === '1') }),
   );
-  readCsv(text('calendar_dates.txt'), ['date', 'service_id', 'exception_type'], ([date, service, type]) => {
+  read('calendar_dates.txt', ['date', 'service_id', 'exception_type'], ([date, service, type]) => {
     let d = g.exceptions.get(date);
     if (!d) g.exceptions.set(date, (d = new Map()));
     d.set(service, type === '1');
   });
+  read('routes.txt', ['route_id', 'route_short_name', 'route_color'], ([id, name, color]) =>
+    g.routes.set(id, { name, color: color ? `#${color}` : '' }),
+  );
+  // Text cut from a file keeps all of its piece in memory, so ids are always taken from where they first appeared.
+  const stopIds = new Map<string, string>();
+  read('stops.txt', ['stop_id', 'stop_name', 'stop_lat', 'stop_lon'], ([id, name, lat, lon]) => {
+    g.stops.set(id, { name, at: [+lon, +lat] });
+    stopIds.set(id, id);
+  });
+
+  const needed = date ? neededOn(g, date) : null;
+  const trips = new Map<string, GtfsTrip & { seq: number[] }>();
+  const shapes = new Map<string, { seq: number[]; pts: LonLat[] }>();
+  read('trips.txt', ['trip_id', 'route_id', 'service_id', 'trip_headsign', 'shape_id'], ([id, route, service, headsign, shape]) => {
+    if (needed && !needed.has(service)) return;
+    trips.set(id, { id, route, service, headsign, shape, stops: [], arr: [], dep: [], seq: [] });
+    if (!shapes.has(shape)) shapes.set(shape, { seq: [], pts: [] });
+  });
+  read('stop_times.txt', ['trip_id', 'stop_sequence', 'stop_id', 'arrival_time', 'departure_time'], ([id, seq, stop, arr, dep]) => {
+    const t = trips.get(id);
+    if (!t) return;
+    t.seq.push(+seq);
+    t.stops.push(stopIds.get(stop) ?? stop);
+    const a = seconds(arr);
+    const d = seconds(dep);
+    t.arr.push(Number.isNaN(a) ? d : a);
+    t.dep.push(Number.isNaN(d) ? a : d);
+  });
+  for (const { seq, ...t } of trips.values()) {
+    if (t.stops.length < 2) continue;
+    const by = sorting(seq);
+    if (by) {
+      t.stops = by.map((i) => t.stops[i]);
+      t.arr = by.map((i) => t.arr[i]);
+      t.dep = by.map((i) => t.dep[i]);
+    }
+    fill(t.arr);
+    fill(t.dep);
+    g.trips.push(t);
+  }
+  read('shapes.txt', ['shape_id', 'shape_pt_sequence', 'shape_pt_lat', 'shape_pt_lon'], ([id, seq, lat, lon]) => {
+    const s = shapes.get(id);
+    if (!s) return;
+    s.seq.push(+seq);
+    s.pts.push([+lon, +lat]);
+  });
+  for (const [id, { seq, pts }] of shapes) if (pts.length) g.shapes.set(id, sorting(seq)?.map((i) => pts[i]) ?? pts);
   if (!g.trips.length || !g.stops.size) throw new Error('timetable has no trips');
   return g;
+}
+
+/** The order that puts a sequence right, or null when it already is. */
+function sorting(seq: number[]): number[] | null {
+  if (seq.every((s, i) => !i || s >= seq[i - 1])) return null;
+  return seq.map((_, i) => i).sort((a, b) => seq[a] - seq[b]);
 }
 
 const compact = (date: string) => date.replaceAll('-', '');
 
 /** Services running on a date (YYYY-MM-DD). */
-export function servicesOn(g: Gtfs, date: string): Set<string> {
+export function servicesOn(g: Calendar, date: string): Set<string> {
   const day = compact(date);
   const weekday = new Date(`${date}T12:00:00Z`).getUTCDay();
   const on = new Set<string>();
@@ -137,7 +154,7 @@ export function servicesOn(g: Gtfs, date: string): Set<string> {
 }
 
 /** The first and last dates (YYYYMMDD) the timetable says anything about. */
-export function span(g: Gtfs): [string, string] {
+export function span(g: Calendar): [string, string] {
   const from = [...g.calendar.map((c) => c.from), ...(g.calendar.length ? [] : g.exceptions.keys())].sort();
   const to = [...g.calendar.map((c) => c.to), ...(g.calendar.length ? [] : g.exceptions.keys())].sort();
   return [from[0] ?? '', to[to.length - 1] ?? ''];
@@ -147,7 +164,7 @@ export function span(g: Gtfs): [string, string] {
  * The date whose timetable to use: the date itself, or when the file does not cover it,
  * the nearest date with the same weekday that it does cover.
  */
-export function usableDate(g: Gtfs, date: string): string | null {
+export function usableDate(g: Calendar, date: string): string | null {
   const [from, to] = span(g);
   const day = compact(date);
   if (day >= from && day <= to && servicesOn(g, date).size) return date;

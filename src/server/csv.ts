@@ -1,5 +1,31 @@
+const PIECE = 1 << 20;
+
+/** Cuts a file into texts of about a megabyte, each ending with a whole record, as the biggest files take too much memory in one. */
+function* pieces(bytes: Uint8Array): Generator<string> {
+  const decoder = new TextDecoder();
+  let start = 0;
+  let quoted = false;
+  for (let i = 0; i < bytes.length; i++) {
+    if (bytes[i] === 34) quoted = !quoted;
+    else if (bytes[i] === 10 && !quoted && i - start >= PIECE) {
+      yield decoder.decode(bytes.subarray(start, i + 1));
+      start = i + 1;
+    }
+  }
+  yield decoder.decode(bytes.subarray(start));
+}
+
 /** Calls `row` for every record, with the wanted columns in the order asked for ('' when a column is missing). */
-export function readCsv(text: string, columns: string[], row: (values: string[]) => void): void {
+export function readCsv(bytes: Uint8Array, columns: string[], row: (values: string[]) => void): void {
+  let index: number[] | null = null;
+  for (const text of pieces(bytes))
+    for (const r of records(text)) {
+      if (!index) index = columns.map((c) => r.findIndex((h) => h.trim() === c));
+      else if (r.length > 1 || r[0] !== '') row(index.map((i) => (i < 0 ? '' : (r[i] ?? ''))));
+    }
+}
+
+function* records(text: string): Generator<string[]> {
   let pos = text.charCodeAt(0) === 0xfeff ? 1 : 0;
   const line = (): string[] | null => {
     if (pos >= text.length) return null;
@@ -32,11 +58,5 @@ export function readCsv(text: string, columns: string[], row: (values: string[])
     out.push(field);
     return out;
   };
-  const header = line();
-  if (!header) return;
-  const index = columns.map((c) => header.findIndex((h) => h.trim() === c));
-  for (let r = line(); r; r = line()) {
-    if (r.length === 1 && r[0] === '') continue;
-    row(index.map((i) => (i < 0 ? '' : (r[i] ?? ''))));
-  }
+  for (let r = line(); r; r = line()) yield r;
 }

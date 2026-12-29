@@ -150,6 +150,8 @@ export class Streets {
    * and drivable from each point to the next. Where no street fits, the drawn line is kept.
    */
   match(drawn: LonLat[]): Shape {
+    // Kept for one route only: for all of them it takes hundreds of megabytes.
+    this.reached.clear();
     const path = new Path(drawn);
     const n = Math.max(1, Math.round(path.length / STEP));
     const at = Array.from({ length: n + 1 }, (_, i) => (path.length * i) / n);

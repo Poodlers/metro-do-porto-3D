@@ -58,7 +58,7 @@ const POLICY = [
 const http = createServer();
 let page: (path: string, req: IncomingMessage, res: ServerResponse) => void;
 if (open) {
-  const files = siteFiles(`${root}dist`);
+  const files = siteFiles(`${root}dist/site`);
   page = (path, req, res) => {
     res.setHeader('content-security-policy', POLICY);
     if (!files(path, req, res)) res.writeHead(404, { 'content-type': 'text/plain' }).end('Not found');

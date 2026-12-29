@@ -190,7 +190,7 @@ describe('timetables on disk', () => {
   it('downloads, then leaves a fresh copy alone', async () => {
     const t = new Timetables(dir, get(timetable('One')), () => {});
     expect(await t.refresh()).toBe(true);
-    expect(t.load('metro')!.stops.get('1')!.name).toBe('One');
+    expect(t.load('metro', '2026-12-29')!.stops.get('1')!.name).toBe('One');
     expect(await t.refresh()).toBe(false);
   });
 
@@ -204,7 +204,7 @@ describe('timetables on disk', () => {
     }
     const t = new Timetables(dir, get(file), () => {});
     expect(await t.refresh()).toBe(false);
-    expect(t.load('stcp')!.stops.get('1')!.name).toBe('Kept');
+    expect(t.load('stcp', '2026-12-29')!.stops.get('1')!.name).toBe('Kept');
     expect(readFileSync(join(dir, 'cp.zip')).length).toBeGreaterThan(100);
   });
 });

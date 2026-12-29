@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { inPorto } from '../shared/dates.ts';
 import { parseGtfs, type Gtfs } from './gtfs.ts';
 
 export type Key = 'metro' | 'stcp' | 'unir' | 'cp';
@@ -46,7 +47,6 @@ const SOURCES: Record<Key, ((get: Fetch) => Promise<string>)[]> = {
 
 /** Timetables kept on disk, checked daily; a failed or broken download leaves the last good copy in place. */
 export class Timetables {
-  private parsed = new Map<Key, Gtfs>();
   private tried = new Map<Key, number>();
 
   constructor(
@@ -80,10 +80,10 @@ export class Timetables {
           utimesSync(file, now / 1000, now / 1000);
           return false;
         }
-        const gtfs = parseGtfs(bytes);
+        // Fails if the file is broken.
+        parseGtfs(bytes, inPorto(now).date);
         writeFileSync(`${file}.new`, bytes);
         renameSync(`${file}.new`, file);
-        this.parsed.set(key, gtfs);
         this.log(`${key}: new timetable`);
         return true;
       } catch (e) {
@@ -93,13 +93,10 @@ export class Timetables {
     return false;
   }
 
-  load(key: Key): Gtfs | undefined {
-    const known = this.parsed.get(key);
-    if (known) return known;
+  /** The part of a timetable needed to show a date. */
+  load(key: Key, date: string): Gtfs | undefined {
     try {
-      const gtfs = parseGtfs(readFileSync(this.file(key)));
-      this.parsed.set(key, gtfs);
-      return gtfs;
+      return parseGtfs(readFileSync(this.file(key)), date);
     } catch {
       return undefined;
     }

@@ -4,8 +4,8 @@
   "type": "module",
   "scripts": {
     "start": "tsx src/server/index.ts",
-    "build": "vite build",
-    "serve": "tsx src/server/index.ts --public",
+    "build": "vite build && vite build --ssr",
+    "serve": "node dist/server/index.js --public",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },

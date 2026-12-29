@@ -1,9 +1,10 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { addDays } from '../shared/dates.ts';
 import { distance, Path, placeStops } from '../shared/geo.ts';
 import { calmName, COLORS, plain } from '../shared/names.ts';
 import type { Day, LonLat, Model, Network, Pattern, Shape, Stop, Trip } from '../shared/types.ts';
-import { servicesOn, usableDate, type Gtfs, type GtfsTrip } from './gtfs.ts';
+import { areaOf, calendarOf, servicesOn, usableDate, type Gtfs, type GtfsTrip } from './gtfs.ts';
 import { Streets } from './streets.ts';
 import { lighten, Track, tunnelsAlong, type Way } from './track.ts';
 
@@ -205,13 +206,8 @@ const UNIR_AREAS = [['ut1', 'UNIR'], ['ut2', 'UNIR'], ['ut3', 'UNIR'], ['ut4', '
 
 function addUnir(b: Builder, g: Gtfs): void {
   for (const [area, label] of UNIR_AREAS) {
-    const own = (service: string) => service.startsWith(`${area}:`);
-    const part: Gtfs = {
-      ...g,
-      trips: g.trips.filter((t) => own(t.service)),
-      calendar: g.calendar.filter((c) => own(c.service)),
-      exceptions: new Map([...g.exceptions].map(([date, services]) => [date, new Map([...services].filter(([s]) => own(s)))])),
-    };
+    const own = (service: string) => areaOf(service) === area;
+    const part: Gtfs = { ...g, trips: g.trips.filter((t) => own(t.service)), ...calendarOf(g, own) };
     if (!part.trips.length) continue;
     addGtfs(b, 'unir', label, part, (t, stops) => {
       const route = g.routes.get(t.route)!;
@@ -389,32 +385,35 @@ export interface Sources {
 }
 
 export class NetworkBuilder {
-  private metro = new MetroTracer();
   private metrobus = new MetrobusRoute();
   private tunnels: LonLat[][] = load('cp-tunnels.json');
-  private streets = new Streets(load('roads.json'));
-  /** Routes already put on the streets; the same ones run every day. */
-  private snapped = new Map<string, Shape>();
+  /** Loaded only while there are routes to put on them. */
+  private streets: Streets | null = null;
   readonly construction = this.metrobus.underConstruction();
+
+  /** `snapped` holds the routes already put on the streets, by their drawn line; the same ones run every day. */
+  constructor(readonly snapped = new Map<string, Shape>()) {}
 
   build(date: string, sources: Sources): Day {
     const b = new Builder(date);
-    if (sources.metro) addMetro(b, sources.metro, this.metro);
-    else b.day.notices.push({ kind: 'missing', timetable: 'Metro' });
+    // Each is let go of before the next is read, as they are large.
+    const add = (g: Gtfs | undefined, timetable: string, put: (g: Gtfs) => void) => (g ? put(g) : b.day.notices.push({ kind: 'missing', timetable }));
+    add(sources.metro, 'Metro', (g) => addMetro(b, g, new MetroTracer()));
     addMetrobus(b, this.metrobus, isHoliday(date));
-    if (sources.cp) addCp(b, sources.cp, this.tunnels);
-    else b.day.notices.push({ kind: 'missing', timetable: 'CP' });
-    if (sources.stcp) addStcp(b, sources.stcp, (pts) => this.onStreets(pts));
-    else b.day.notices.push({ kind: 'missing', timetable: 'STCP' });
-    if (sources.unir) addUnir(b, sources.unir);
-    else b.day.notices.push({ kind: 'missing', timetable: 'UNIR' });
+    add(sources.cp, 'CP', (g) => addCp(b, g, this.tunnels));
+    add(sources.stcp, 'STCP', (g) => addStcp(b, g, (pts) => this.onStreets(pts)));
+    this.streets = null;
+    add(sources.unir, 'UNIR', (g) => addUnir(b, g));
     return b.day;
   }
 
   private onStreets(pts: LonLat[]): Shape {
-    const key = pts.join(' ');
+    const key = createHash('sha1').update(pts.join(' ')).digest('base64url');
     let shape = this.snapped.get(key);
-    if (!shape) this.snapped.set(key, (shape = this.streets.match(pts)));
+    if (!shape) {
+      this.streets ??= new Streets(load('roads.json'));
+      this.snapped.set(key, (shape = this.streets.match(pts)));
+    }
     return shape;
   }
 }
