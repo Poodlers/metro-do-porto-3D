@@ -129,6 +129,18 @@ describe('live feeds', () => {
     }
   });
 
+  it('remembers for a while how late a train was that the feed leaves out', async () => {
+    const feed = (trip: string, at: number) => FeedMessage.encode(FeedMessage.create({ header: { gtfsRealtimeVersion: '2.0', timestamp: at / 1000 }, entity: [{ id: '1', tripUpdate: { trip: { tripId: trip }, delay: 180 } }] })).finish();
+    let bytes = feed('a', NOW);
+    const { live } = feeds((url) => (url.includes('fiware') ? good(url) : new Response(bytes as BodyInit)));
+    const trips = async (at: number) => (await live.read(at)).cp.reports.map((r) => r.trip);
+    expect(await trips(NOW)).toEqual(['a']);
+    bytes = feed('b', NOW + 600_000);
+    expect(await trips(NOW + 600_000)).toEqual(['a', 'b']);
+    bytes = feed('b', NOW + 960_000);
+    expect(await trips(NOW + 960_000)).toEqual(['b']);
+  });
+
   it('asks upstream once per interval', async () => {
     const f = feeds(good);
     await Promise.all([f.live.read(NOW), f.live.read(NOW)]);

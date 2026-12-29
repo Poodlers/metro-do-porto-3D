@@ -19,7 +19,7 @@ Then open http://localhost:5180. Set `PORT` to use another port. The first start
 |---|---|
 | STCP | Live, from the city's message broker; if that stops, from the city's slower open-data feed, then the timetable |
 | UNIR | Live, from the open data hub of Lisbon's transport authority; companies that report nothing keep to the timetable |
-| CP | Timetable, corrected by the delay reported for the train's next stop, from a volunteer's feed; a second such feed is the backup |
+| CP | Timetable, corrected by the delay reported for the train's next stop, from a volunteer's feed; a delay holds for 15 minutes when the feed leaves a train out, and a second such feed is the backup |
 | Metro | Timetable. The city's broker lists Metro vehicles too, but they carry no time and do not move |
 | metroBus | Published frequency, or live if a bus reports from its lanes |
 

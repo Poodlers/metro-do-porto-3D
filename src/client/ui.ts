@@ -27,15 +27,24 @@ interface Arrival {
 const $ = (id: string) => document.getElementById(id)!;
 function minutes(s: number): string {
   const m = Math.max(1, Math.round(s / 60));
-  return s < 45 ? t.now : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
+  return s < 45 ? t.now : m < 60 ? `${m}\u00a0min` : `${Math.floor(m / 60)}\u00a0h\u00a0${m % 60}\u00a0min`;
 }
-export const metresText = (m: number) => (m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1).replace('.', t.decimal)} km`);
+export const metresText = (m: number) => (m < 1000 ? `${Math.round(m / 10) * 10}\u00a0m` : `${(m / 1000).toFixed(1).replace('.', t.decimal)}\u00a0km`);
 const badge = (text: string, color: string) => h('span', { class: 'badge', '--c': color, '--on': inkOn(color) }, text);
 /** How late a Vehicle is, to the second. */
 export function lateText(late: number | undefined): string {
   if (late === undefined) return t.lateUnknown;
   return Math.abs(Math.round(late)) < 30 ? t.onTime : t.late(late);
 }
+
+/** The same at a glance: "+2 min". */
+export function lateShort(late: number): string {
+  if (Math.abs(Math.round(late)) < 30) return t.onTime;
+  const m = Math.max(1, Math.round(Math.abs(late) / 60));
+  return `${late > 0 ? '+' : '\u2212'}${m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`}`;
+}
+/** How bad that is, as a colour. */
+export const mood = (late: number) => (Math.round(late / 60) > 3 ? 'bad' : late >= 30 ? 'fair' : 'good');
 
 /** The panels. Each view replaces the last; `tick` keeps the open one up to date. */
 export class Ui {
@@ -210,7 +219,7 @@ export class Ui {
     el.style.transform = `translate(${at[0].toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
     const p = progress(v, day);
     const stop = day.stops[v.pattern.stops[v.motion.stop]].name;
-    const mood = !v.live || v.late === undefined ? '' : v.late > 180 ? 'bad' : v.late > 60 ? 'fair' : 'good';
+    const tone = !v.live || v.late === undefined ? '' : mood(v.late);
     const { name: line, color } = v.pattern;
     const to = v.trip.headsign;
     const next = p.atStop ? t.at(stop) : `${t.next}: ${p.to} · ${metresText(p.left)}`;
@@ -222,7 +231,7 @@ export class Ui {
     el.replaceChildren(
       h('header', { '--on': inkOn(color) }, h('b', {}, line), h('span', {}, to)),
       h('p', {}, next),
-      h('p', { class: `late ${mood}` }, late),
+      h('p', { class: `late ${tone}` }, late),
       ...(v.fleetNumber ? [h('p', { class: 'type' }, `${v.network === 'unir' ? t.unirBus : t.type(busType(v.fleetNumber)?.name ?? t.typeUnknown)} · ${t.fleetNumber(v.fleetNumber)}`)] : []),
     );
   }
@@ -241,6 +250,7 @@ export class Ui {
     const bar = () => h('i');
     const [bar1, bar2] = [bar(), bar()];
     const [status, next, from1, to1, from2, to2] = Array.from({ length: 6 }, () => h('span'));
+    const [pill1, pill2] = [h('span'), h('span')];
     const list = h('ol', { class: 'stops' });
     const note = h('p', { class: 'note' });
     const more = h('button', { class: 'more', onclick: () => { all = true; this.ticked = 0; } });
@@ -254,7 +264,7 @@ export class Ui {
     this.ride.style.setProperty('--tint', color);
     this.ride.replaceChildren(
       h('div', { class: 'head' }, badge(badgeText(first.pattern), color), h('h2', {}, title), stopRide),
-      h('p', {}, next),
+      h('p', { class: 'status' }, next, pill2),
       h('div', { class: 'track' }, bar2),
       h('div', { class: 'ends' }, from2, to2),
     );
@@ -263,6 +273,13 @@ export class Ui {
       target.setAttribute('aria-pressed', String(following()));
       main.textContent = following() ? t.unfollow : t.follow;
       const v = current();
+      for (const pill of [pill1, pill2]) {
+        pill.hidden = !v?.live || v.late === undefined;
+        if (v?.late === undefined) continue;
+        pill.className = `delay ${mood(v.late)}`;
+        pill.textContent = lateShort(v.late);
+        pill.title = lateText(v.late);
+      }
       if (!v) {
         status.textContent = t.gone;
         next.textContent = t.gone;
@@ -285,7 +302,7 @@ export class Ui {
       more.hidden = !rest;
       more.textContent = t.more(rest, stations, p.ahead[p.ahead.length - 1]?.name);
       note.textContent = v.live
-        ? t.heard(t.source(v.network), Math.max(0, Math.round(v.age ?? 0)), v.late === undefined ? null : lateText(v.late))
+        ? t.heard(t.source(v.network), Math.max(0, Math.round(v.age ?? 0)))
         : t.notHeard;
     };
     this.show(
@@ -295,7 +312,7 @@ export class Ui {
         if (v) bar1.style.transform = bar2.style.transform = `scaleX(${progress(v, day).share})`;
       },
       h('div', { class: 'head' }, this.back(), badge(badgeText(first.pattern), color), h('h2', {}, title), target),
-      h('p', { class: 'status' }, h('i', { class: 'dot' }), status),
+      h('p', { class: 'status' }, h('i', { class: 'dot' }), status, pill1),
       h('div', { class: 'track' }, bar1),
       h('div', { class: 'ends' }, from1, to1),
       h('div', { class: 'actions' }, main, h('button', { onclick: () => this.act.wholeLine() }, t.fullLine)),

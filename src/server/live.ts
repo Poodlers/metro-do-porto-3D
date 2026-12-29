@@ -11,6 +11,8 @@ const UNIR = 'https://go.tmlmobilidade.pt/hub/api/v1/53JAZ/vehicles/positions/gt
 const TRAINS = ['https://rt.gtfs.baguette.pirnet.si/gtfs-rt/cp/trip_updates.pb', 'https://cp-gtfsrt.jdcp.workers.dev/trip-updates/pb'];
 /** A feed whose newest report is older than this counts as down. */
 const STALE = 5 * 60_000;
+/** The CP feed leaves trains out of some updates. Their last known delay holds for this long. */
+const HOLD = 15 * 60_000;
 
 /** Reads the city's bus feed, skipping entries that make no sense. */
 export function readBuses(payload: unknown): BusReport[] {
@@ -97,6 +99,7 @@ class Feed<T extends { time: number }> {
     private load: (now: number) => Promise<T[]>,
     private every: number,
     private retry: number,
+    private keep = STALE,
   ) {}
 
   async read(now: number): Promise<{ ok: boolean; reports: T[] }> {
@@ -114,7 +117,7 @@ class Feed<T extends { time: number }> {
         .finally(() => (this.busy = null));
       await this.busy;
     }
-    const reports = this.reports.filter((r) => now - r.time < STALE);
+    const reports = this.reports.filter((r) => now - r.time < this.keep);
     return { ok: reports.length > 0, reports };
   }
 }
@@ -148,7 +151,12 @@ export class LiveFeeds {
   ) {
     this.stcp = new Feed(async () => readBuses(await (await get(BUSES)).json()), 15_000, 30_000);
     this.unir = new Feed(async () => readUnir(new Uint8Array(await (await get(UNIR)).arrayBuffer())), 10_000, 60_000);
-    this.cp = new Feed((now) => loadTrains(get, now), 60_000, 120_000);
+    const trains = new Map<string, TrainReport>();
+    this.cp = new Feed(async (now) => {
+      for (const r of await loadTrains(get, now)) trains.set(r.trip, r);
+      for (const [trip, r] of trains) if (now - r.time >= HOLD) trains.delete(trip);
+      return [...trains.values()];
+    }, 60_000, 120_000, HOLD);
   }
 
   async read(now = Date.now()): Promise<Live> {
