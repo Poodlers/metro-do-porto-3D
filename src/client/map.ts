@@ -16,6 +16,8 @@ setWorkerUrl(workerUrl);
 export const pixelRatio = () => Math.min(devicePixelRatio, 2);
 
 const STYLE = 'https://tiles.openfreemap.org/styles/positron';
+/** Buildings rise from this zoom up. From further away they would hide the lines. */
+const BUILDINGS_FROM = 14.5;
 const EMPTY = { type: 'FeatureCollection' as const, features: [] };
 
 /** Is this a stop in the street, of buses or historic trams? */
@@ -163,17 +165,17 @@ export function addLayers(map: MapLibre, vehicles: VehicleLayer): void {
   });
   const solid = (height: ExpressionSpecification): FillExtrusionLayerSpecification['paint'] => ({
       'fill-extrusion-color': '#dfdcd7',
-      'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 13.5, 0, 14.5, height],
+      'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], BUILDINGS_FROM, 0, BUILDINGS_FROM + 0.6, height],
       // Anything see-through is drawn twice, and this is most of the scene.
       'fill-extrusion-opacity': 1,
       'fill-extrusion-vertical-gradient': true,
     });
   add({
-    id: 'buildings', type: 'fill-extrusion', source: 'openmaptiles', 'source-layer': 'building', minzoom: 13.5,
+    id: 'buildings', type: 'fill-extrusion', source: 'openmaptiles', 'source-layer': 'building', minzoom: BUILDINGS_FROM,
     filter: ['!=', ['get', 'hide_3d'], true],
     paint: { ...solid(['coalesce', ['get', 'render_height'], 6]), 'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0] },
   });
-  add({ id: 'buildings-apart', type: 'fill-extrusion', source: 'apart', minzoom: 13.5, filter: ['!', ['get', 'roof']], paint: solid(['get', 'height']) });
+  add({ id: 'buildings-apart', type: 'fill-extrusion', source: 'apart', minzoom: BUILDINGS_FROM, filter: ['!', ['get', 'roof']], paint: solid(['get', 'height']) });
   const font = ['Noto Sans Bold'];
   for (const [id, network, minzoom, ink] of [['names-unir', 'unir', 16.8, '#a03c1c'], ['names-bus', 'stcp', 16.4, '#14598a'], ['names-tram', 'tram', 15.2, '#6f3f0c']] as const)
     map.addLayer({
