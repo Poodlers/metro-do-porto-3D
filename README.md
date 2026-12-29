@@ -4,7 +4,7 @@ A live 3D map of Porto's transport: Metro, STCP and UNIR buses, metroBus and CP 
 
 ## Run it
 
-Needs Node 22 or newer.
+Needs Node 26 or newer.
 
 ```
 npm install
