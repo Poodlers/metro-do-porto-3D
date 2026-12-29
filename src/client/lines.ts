@@ -48,12 +48,12 @@ export function stripes(day: Day, paths: Path[], shown: Shown): Lines {
     if (seen.has(key)) continue;
     seen.add(key);
     const color = p.network === 'cp' ? COLORS.cp : p.color;
-    for (const s of stretches(paths[p.shape], day.shapes[p.shape].tunnels, ...p.visible)) out.push(line(s.pts, { network: p.network, color, slot: 0, tunnel: s.tunnel }));
+    for (const s of stretches(paths[p.shape], day.shapes[p.shape].tunnels, ...p.visible)) out.push(line(s.pts, { network: p.network, color, slot: 0, sharing: 0, tunnel: s.tunnel }));
   }
   return collect(out);
 }
 
-/** Metro lines that share track run side by side: `slot` is each one's place across. */
+/** Metro lines that share track run side by side: `slot` is each one's place across, and `sharing` how many there are, or 0 on other railways. */
 function metroStripes(day: Day, paths: Path[], shown: Shown): Feature<LineString>[] {
   const out: Feature<LineString>[] = [];
   const metro = new Map<string, number>();
@@ -71,17 +71,18 @@ function metroStripes(day: Day, paths: Path[], shown: Shown): Feature<LineString
   for (const own of lines) {
     let start = 0;
     let slot = NaN;
+    let among = 0;
     const flush = (m: number) => {
       if (m - start < 1 || Number.isNaN(slot)) return;
-      for (const s of stretches(own.path, day.shapes[own.p.shape].tunnels, start, m)) out.push(line(s.pts, { network: 'metro', color: own.p.color, slot, tunnel: s.tunnel }));
+      for (const s of stretches(own.path, day.shapes[own.p.shape].tunnels, start, m)) out.push(line(s.pts, { network: 'metro', color: own.p.color, slot, sharing: among, tunnel: s.tunnel }));
     };
     for (let m = 0; m <= own.path.length; m += STEP) {
       const here = own.path.at(m);
       const sharing = lines.filter((l) => l === own || l.path.near(here, 7));
       const place = sharing.indexOf(own) - (sharing.length - 1) / 2;
-      if (place !== slot) {
+      if (place !== slot || sharing.length !== among) {
         flush(m);
-        [start, slot] = [Math.max(0, m), place];
+        [start, slot, among] = [m, place, sharing.length];
       }
     }
     flush(own.path.length);

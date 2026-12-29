@@ -28,9 +28,25 @@ const metres = (width: number, least = 0): ExpressionSpecification => [
   ...[12, 14, 15, 16, 17, 18, 20, 22].flatMap((z) => [z, Math.max(least, width * pixelsPerMetre(z))]),
 ] as unknown as ExpressionSpecification;
 
-const STRIPE = [[10, 2], [13, 3.2], [15.5, 3.4], [17, 4], [18, 7], [20, 26], [22, 100]] as const;
-const stripe = (scale: number | ExpressionSpecification): ExpressionSpecification =>
-  ['interpolate', ['exponential', 1.6], ['zoom'], ...STRIPE.flatMap(([z, w]) => [z, ['*', scale, w]])] as unknown as ExpressionSpecification;
+/** Lines that can share one track. */
+const MOST_SHARING = 6;
+/**
+ * Width of one of `sharing` stripes on a track, or its distance from the middle, being `slot` widths.
+ * Readable from afar; from street level all of them together fit on the track bed.
+ */
+const stripe = (sharing: number, scale = 1): ExpressionSpecification => {
+  const ground = Math.min(1.5, 2.7 / sharing);
+  const widths = [[10, 2], [13, 3.2], [17, 3.4], ...[18.5, 20, 22, 24].map((z) => [z, ground * pixelsPerMetre(z)])];
+  return ['interpolate', ['exponential', 2], ['zoom'], ...widths.flatMap(([z, w]) => [z, scale * w])] as unknown as ExpressionSpecification;
+};
+/** A layer for each place a stripe can have. In one layer for all, their sizes would be worked out tile by tile, and jump from one tile to the next. */
+const STRIPES = [
+  { id: 'stripes-other', sharing: 0, slot: 0, width: stripe(1, 0.75) },
+  ...Array.from({ length: MOST_SHARING }, (_, i) => i + 1).flatMap((sharing) =>
+    Array.from({ length: sharing }, (_, i) => ({ id: `stripes-${sharing}-${i}`, sharing, slot: i - (sharing - 1) / 2, width: stripe(sharing) })),
+  ),
+];
+const inPlace = (s: { sharing: number; slot: number }): ExpressionSpecification => ['all', ['==', ['get', 'sharing'], s.sharing], ['==', ['get', 'slot'], s.slot]];
 
 /** Thin and readable from afar, true to size from street level. */
 const roadWidth = (width: number): ExpressionSpecification =>
@@ -90,23 +106,19 @@ export function addLayers(map: MapLibre, vehicles: VehicleLayer): void {
       'line-opacity': ['interpolate', ['linear'], ['zoom'], 14, 0, 14.8, 1],
     },
   });
-  // Two rails, drawn as the edges of a gauge-wide line.
-  add({
-    id: 'rails', type: 'line', source: 'beds', minzoom: 16.5, filter: ['!=', ['get', 'network'], 'metrobus'],
-    paint: { 'line-color': tunnel('#bdbbb6', '#a9adb3'), 'line-gap-width': metres(1.435), 'line-width': metres(0.13, 0.7) },
-  });
   add({
     id: 'route', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' },
     paint: { 'line-color': ['get', 'color'], 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 3.5, 17, 7], 'line-opacity': 0.75 },
   });
+  for (const s of STRIPES)
+    add({
+      id: s.id, type: 'line', source: 'stripes', filter: inPlace(s), layout: { 'line-join': 'round' },
+      paint: { 'line-color': ['get', 'color'], 'line-width': s.width, 'line-offset': s.slot ? stripe(s.sharing, s.slot) : 0, 'line-opacity': ['case', ['get', 'tunnel'], 0.6, 1] },
+    });
+  // Two rails, drawn as the edges of a gauge-wide line.
   add({
-    id: 'stripes', type: 'line', source: 'stripes', layout: { 'line-join': 'round' },
-    paint: {
-      'line-color': ['get', 'color'],
-      'line-width': stripe(['case', ['==', ['get', 'network'], 'metro'], 1, 0.75]),
-      'line-offset': stripe(['get', 'slot']),
-      'line-opacity': ['case', ['get', 'tunnel'], 0.6, 1],
-    },
+    id: 'rails', type: 'line', source: 'beds', minzoom: 17, filter: ['!=', ['get', 'network'], 'metrobus'],
+    paint: { 'line-color': tunnel('#bdbbb6', '#a9adb3'), 'line-gap-width': metres(1.435), 'line-width': metres(0.13, 0.7), 'line-opacity': ['interpolate', ['linear'], ['zoom'], 17, 0, 18, 1] },
   });
   add({
     id: 'construction', type: 'line', source: 'construction',
@@ -204,7 +216,7 @@ export function showNetworks(map: MapLibre, on: Set<Network>): void {
   const among: ExpressionSpecification = ['in', ['get', 'network'], ['literal', [...on]]];
   map.setFilter('beds', among);
   map.setFilter('rails', ['all', among, ['!=', ['get', 'network'], 'metrobus']]);
-  map.setFilter('stripes', among);
+  for (const s of STRIPES) map.setFilter(s.id, ['all', among, inPlace(s)]);
   for (const [id, network] of [['bus', 'stcp'], ['unir', 'unir']]) for (const kind of ['stops', 'names']) map.setFilter(`${kind}-${id}`, ['all', among, ['==', ['get', 'network'], network]]);
   for (const id of ['stops-rail', 'names-rail']) map.setFilter(id, ['all', among, ['!', BUS]]);
   map.setLayoutProperty('construction', 'visibility', on.has('metrobus') ? 'visible' : 'none');
