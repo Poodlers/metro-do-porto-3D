@@ -4,6 +4,7 @@ import { distance, Path, placeStops } from '../shared/geo.ts';
 import { calmName, COLORS, plain } from '../shared/names.ts';
 import type { Day, LonLat, Model, Network, Pattern, Shape, Stop, Trip } from '../shared/types.ts';
 import { areaOf, calendarOf, servicesOn, usableDate, type Gtfs, type GtfsTrip } from './gtfs.ts';
+import { platformOf, Rails, type Platforms } from './rails.ts';
 import { Streets } from './streets.ts';
 import { tramRuns, tramService, type TramRun } from './trams.ts';
 import { lighten, Track, tunnelsAlong, type Way } from './track.ts';
@@ -126,14 +127,15 @@ const shifted = (t: GtfsTrip, headsign: string, shift: number): Omit<Trip, 'patt
   dep: t.dep.map((x) => x - shift),
 });
 
-function addGtfs(b: Builder, network: Network, label: string, g: Gtfs, make: (t: GtfsTrip, stops: Stop[]) => Made | null): void {
+/** `variant` tells apart trips with the same stops that still take different tracks. */
+function addGtfs(b: Builder, network: Network, label: string, g: Gtfs, make: (t: GtfsTrip, stops: Stop[]) => Made | null, variant?: (t: GtfsTrip) => string): void {
   // CP writes destinations without accents. Where one is a stop, use the stop's own name.
   const names = new Map([...g.stops.values()].map((s) => [plain(s.name), s.name]));
   const destination = (h: string) => (network === 'stcp' ? calmName(h) : network === 'unir' ? h : (names.get(plain(h)) ?? h));
   let reused: string | null = null;
   for (const { trip, shift, reused: r } of tripsOn(g, b.day.date)) {
     if (!shift) reused ??= r;
-    b.add([network, trip.route, trip.shape, ...trip.stops].join('|'), shifted(trip, destination(trip.headsign), shift), () => {
+    b.add([network, trip.route, trip.shape, ...trip.stops, ...(variant ? [variant(trip)] : [])].join('|'), shifted(trip, destination(trip.headsign), shift), () => {
       const stops = trip.stops.map((id): Stop => {
         const s = g.stops.get(id)!;
         return { id: `${network}:${id.replace(/^prg:(\w+):/, '$1-')}`, name: s.name, network, at: s.at };
@@ -283,20 +285,30 @@ function coverage(path: Path, cuts: { at: LonLat; name: string; unless?: string 
   return to - from > 1000 ? [from, to] : null;
 }
 
-function addCp(b: Builder, g: Gtfs, tunnels: LonLat[][]): void {
+/** Which platform each train has, and the tracks that lead there. */
+interface Stations {
+  rails: Rails;
+  platforms: Platforms;
+}
+
+function addCp(b: Builder, g: Gtfs, tunnels: LonLat[][], { rails, platforms }: Stations): void {
   const cuts = CUTS.map((c) => {
     const stop = [...g.stops.values()].find((s) => plain(s.name) === plain(c.name) || plain(s.name) === plain(c.name).replace('canaveses', 'canavezes'));
     return { ...c, at: stop?.at };
   }).filter((c): c is typeof c & { at: LonLat } => !!c.at);
   if (cuts.length < CUTS.length) b.day.notices.push({ kind: 'cut-off' });
+  const calls = (t: GtfsTrip) => {
+    const ends = [t.stops[0], t.stops[t.stops.length - 1]].map((s) => s.split('_')[1]).join('>');
+    return t.stops.map((s) => ({ station: s.replace(/^(\d+_\d+)_.*$/, '$1'), platform: platformOf(platforms, t.id.split('_')[0], ends, s) }));
+  };
   addGtfs(b, 'cp', 'CP', g, (t, all) => {
     // Platforms such as 94_2006_4 belong to one station.
     const stops = all.map((s) => ({ ...s, id: s.id.replace(/^(cp:\d+_\d+)_.*$/, '$1') }));
-    const pts = g.shapes.get(t.shape) ?? stops.map((s) => s.at);
+    const drawn = new Path(g.shapes.get(t.shape) ?? stops.map((s) => s.at));
+    if (!coverage(drawn, cuts)) return null;
+    const { pts, at } = onPlatforms(rails, drawn, placeStops(drawn, stops.map((s) => s.at)), calls(t));
     const path = new Path(pts);
-    const visible = coverage(path, cuts);
-    if (!visible) return null;
-    const at = placeStops(path, stops.map((s) => s.at));
+    const visible = coverage(path, cuts)!;
     // Keep one stop beyond each end, so trains arrive at the edge at the right speed.
     let a = 0;
     let z = at.length - 1;
@@ -316,7 +328,16 @@ function addCp(b: Builder, g: Gtfs, tunnels: LonLat[][]): void {
         keep: [a, z],
       },
     };
-  });
+  }, (t) => calls(t).map((c) => c.platform ?? '').join());
+}
+
+function onPlatforms(rails: Rails, drawn: Path, at: number[], calls: { station: string; platform?: string }[]): { pts: LonLat[]; at: number[] } {
+  try {
+    return rails.route(drawn.pts, at, calls);
+  } catch (e) {
+    console.warn(`CP ${calls[0].station} to ${calls[calls.length - 1].station} stays on the line drawn: ${(e as Error).message}`);
+    return { pts: drawn.pts, at };
+  }
 }
 
 // ---------- metroBus ----------
@@ -428,6 +449,7 @@ export class NetworkBuilder {
   private metrobus = new MetrobusRoute();
   private trams = tramRuns(load('trams.json'));
   private tunnels: LonLat[][] = load('cp-tunnels.json');
+  private stations: Stations = { rails: new Rails(load('rails.json')), platforms: load('../platforms.json') };
   private streets: Streets | null = null;
   private laid: LaidRoutes = new WeakMap();
   /** Drawn lines put on the streets. Several routes may share one. */
@@ -440,7 +462,7 @@ export class NetworkBuilder {
     add(sources.metro, 'Metro', (g) => addMetro(b, g, new MetroTracer()));
     addMetrobus(b, this.metrobus, isHoliday(date));
     addTrams(b, this.trams);
-    add(sources.cp, 'CP', (g) => addCp(b, g, this.tunnels));
+    add(sources.cp, 'CP', (g) => addCp(b, g, this.tunnels, this.stations));
     add(sources.stcp, 'STCP', (g) => addStcp(b, g, (pts) => this.onStreets(pts)));
     add(sources.unir, 'UNIR', (g) => addUnir(b, g));
     return b.day;

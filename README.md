@@ -25,7 +25,7 @@ Its next stop, how late it is, and which type of bus it is.
 
 ### Ride the Metro, or a train
 
-The camera stays with the vehicle, with the stations ahead and the minutes to each. Lines that share track run side by side. Up close you hear them, every half minute: the Metro's bell, and a different horn for urban trains, the Alfa Pendular and Intercidades locomotives. A button turns the sound off.
+The camera stays with the vehicle, with the stations ahead and the minutes to each. Lines that share track run side by side, and at São Bento, Campanhã, Contumil and Ermesinde each train takes the platform it usually has. Up close you hear them, every half minute: the Metro's bell, and a different horn for urban trains, the Alfa Pendular and Intercidades locomotives. The bell button sounds it at once, and a switch in the menu mutes them all.
 
 <p>
   <img src="media/metro.jpg" width="49%" alt="Following a Metro train">
@@ -90,6 +90,8 @@ A live bus reports about every 12 seconds, some 30 seconds after the fact. In be
 | `npm run typecheck` | Checks types |
 | `npx tsx scripts/fetch-osm.ts` | Refreshes tracks and stations from OpenStreetMap |
 | `npx tsx scripts/fetch-trams.ts` | Refreshes the historic trams' tracks and stops from OpenStreetMap |
+| `npx tsx scripts/fetch-rails.ts` | Refreshes the railway tracks and platforms from OpenStreetMap |
+| `npx tsx scripts/fetch-platforms.ts` | Works out each train's usual platform from two months of CP timetables |
 | `npx tsx scripts/fetch-roads.ts` | Refreshes the streets around STCP routes; run it when STCP changes its routes |
 | `blender --background --factory-startup --python models/build.py` | Rebuilds the vehicle models |
 

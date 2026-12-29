@@ -135,7 +135,7 @@ export class Track {
   }
 }
 
-class Heap {
+export class Heap {
   private items: [number, number][] = [];
 
   push(key: number, value: number): void {
