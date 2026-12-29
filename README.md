@@ -108,4 +108,5 @@ A live bus reports about every 10 seconds, some 15 seconds after the fact. Where
   - Urban and regional trains: ["Soundwalk Sao Bento"](https://freesound.org/people/digitopia/sounds/77622/) by digitopia (Sampling Plus 1.0). The recording does not say which train sounded its horn.
   - Alfa Pendular: ["Pendolino Train 20090429"](https://freesound.org/people/Nuno_Mor%C3%A3o/sounds/76723/) by Nuno Morão ([CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)).
   - Intercidades: ["Electric Freight Train 20090429"](https://freesound.org/people/Nuno_Mor%C3%A3o/sounds/76722/) by Nuno Morão (CC BY-NC 4.0), an electric locomotive whose class is not stated.
+- The logos of Metro do Porto, STCP, UNIR and CP come from their own sites and belong to them. They only show whose stop is whose: this site is not theirs, nor endorsed by them.
 - The vehicle models are our own, built in Blender from photographs and published dimensions.

@@ -5,6 +5,7 @@ import { COLORS } from '../shared/names.ts';
 import type { Day, LonLat, Network } from '../shared/types.ts';
 import type { Path } from '../shared/geo.ts';
 import { stopPoints, stripes, trackBeds, type Shown } from './lines.ts';
+import { addLogos, LOGO_HIGH, logoImage, logoRatio } from './logos.ts';
 import type { Roofs } from './roofs.ts';
 import type { VehicleLayer } from './layer.ts';
 
@@ -89,10 +90,14 @@ export async function createMap(): Promise<MapLibre> {
   map.addControl(new AttributionControl({ compact: true, customAttribution: 'STCP and Metro do Porto open data · UNIR: TMP, via TML GO Hub (CC BY 4.0), bquelhas/gtfs-pt · CP: joaodcp/cp-gtfs-enhanced, gtfs.baguette.pirnet.si' }), 'bottom-right');
   map.addControl(new NavigationControl({ visualizePitch: true }), 'bottom-right');
   await new Promise<void>((done) => map.once('load', () => done()));
+  await addLogos(map);
   // Credits start folded behind their (i) button, clear of the time bar.
   document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
   return map;
 }
+
+/** Pixels from a stop to its logo, where names are 11 pixels tall. */
+const LABEL_FROM = 9;
 
 export function addLayers(map: MapLibre, vehicles: VehicleLayer): void {
   const labels = map.getStyle().layers.find((l) => l.type === 'symbol')?.id;
@@ -162,15 +167,23 @@ export function addLayers(map: MapLibre, vehicles: VehicleLayer): void {
   });
   add({ id: 'buildings-apart', type: 'fill-extrusion', source: 'apart', minzoom: 13.5, filter: ['!', ['get', 'roof']], paint: solid(['get', 'height']) });
   const font = ['Noto Sans Bold'];
+  const NETWORKS: Network[] = ['metro', 'cp', 'metrobus', 'stcp', 'unir', 'tram'];
+  const each = (value: (n: Network) => unknown, last: Network): ExpressionSpecification =>
+    ['match', ['get', 'network'], ...NETWORKS.filter((n) => n !== last).flatMap((n) => [n, value(n)]), value(last)] as unknown as ExpressionSpecification;
+  /** The operator's logo and then the name, to the right of the stop's dot. */
+  const labelled = {
+    'icon-image': each(logoImage, 'metro'), 'icon-anchor': 'left', 'icon-offset': [LABEL_FROM, 0] as [number, number],
+    'text-anchor': 'left', 'text-justify': 'left', 'text-offset': each((n) => ['literal', [(LABEL_FROM + LOGO_HIGH * logoRatio(n) + 4) / 11, 0]], 'metro'),
+  } as const;
   for (const [id, network, minzoom, ink] of [['names-unir', 'unir', 16.8, '#a03c1c'], ['names-bus', 'stcp', 16.4, '#14598a'], ['names-tram', 'tram', 15.2, '#6f3f0c']] as const)
     map.addLayer({
       id, type: 'symbol', source: 'stops', minzoom, filter: ['==', ['get', 'network'], network],
-      layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Regular'], 'text-size': 11, 'text-anchor': 'left', 'text-offset': [0.9, 0] },
+      layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Regular'], 'text-size': 11, ...labelled },
       paint: { 'text-color': ink, 'text-halo-color': '#ffffff', 'text-halo-width': 1.4 },
     });
   map.addLayer({
     id: 'names-rail', type: 'symbol', source: 'stops', minzoom: 11.6, filter: ['!', STREET],
-    layout: { 'text-field': ['get', 'name'], 'text-font': font, 'text-size': ['interpolate', ['linear'], ['zoom'], 12, 11, 16, 14], 'text-anchor': 'left', 'text-offset': [0.8, 0] },
+    layout: { 'text-field': ['get', 'name'], 'text-font': font, 'text-size': ['interpolate', ['linear'], ['zoom'], 12, 11, 16, 14], 'icon-size': ['interpolate', ['linear'], ['zoom'], 12, 1, 16, 14 / 11], ...labelled },
     paint: { 'text-color': '#16191d', 'text-halo-color': '#ffffff', 'text-halo-width': 1.6 },
   });
   // After every label, so that no name is written across a Vehicle.

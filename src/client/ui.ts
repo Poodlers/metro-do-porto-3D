@@ -8,6 +8,7 @@ import { favourites, isFavourite, toggleFavourite, type Favourite } from './favo
 import { canFilter, type Choice, type Filtered, type LineFilter } from './filter.ts';
 import { language, t } from './i18n.ts';
 import { NETWORKS } from './lines.ts';
+import { logo } from './logos.ts';
 import { recall, remember } from './storage.ts';
 import { SOUNDS } from './horn.ts';
 import { inkOn } from './overlay.ts';
@@ -153,7 +154,7 @@ export class Ui {
     const kind = s.network === 'stcp' ? t.stcpStop(s.id.split(':')[1]) : t.networks[s.network];
     return h('li', { class: 'with-star' },
       h('button', { disabled: gone, onclick: () => { this.search.blur(); this.act.openStop(s.id); } },
-        h('span', { class: 'dot', style: `background:${NETWORKS.find((n) => n.id === s.network)?.color}` }),
+        h('span', { class: 'mark' }, logo(s.network)),
         h('span', { class: 'grow' }, h('b', {}, s.name), h('small', {}, gone ? `${kind} · ${t.notToday}` : kind))),
       this.star(s, changed));
   }
@@ -333,7 +334,7 @@ export class Ui {
         } else if (!ask || failed || fromStcp) scheduled();
       },
       null,
-      h('div', { class: 'head' }, this.back(), h('h2', {}, stop.name), this.star(stop)),
+      h('div', { class: 'head' }, this.back(), logo(stop.network, 24), h('h2', {}, stop.name), this.star(stop)),
       list,
       note,
     );

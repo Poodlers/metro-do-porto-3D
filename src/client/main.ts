@@ -1,7 +1,7 @@
 import { LngLat, LngLatBounds, type Map as MapLibre } from 'maplibre-gl';
 import { addDays, DAYS_AHEAD, DAYS_BACK, inPorto } from '../shared/dates.ts';
 import { COLORS } from '../shared/names.ts';
-import { inStreet, isBus, type Day, type Live, type LonLat, type Network, type Pattern, type Stop } from '../shared/types.ts';
+import { isBus, type Day, type Live, type LonLat, type Network, type Pattern, type Stop } from '../shared/types.ts';
 import { Clock, clockText } from './clock.ts';
 import { HEARD_FROM, Horn } from './horn.ts';
 import { LineFilter } from './filter.ts';
@@ -13,6 +13,7 @@ import { language, rememberedLanguage, setLanguage, t, type Language } from './i
 import { NETWORKS } from './lines.ts';
 import { addLayers, createMap, pixelsPerMetre, showConstruction, showNetworks, showRoofs, showRoute, showRoutes } from './map.ts';
 import { Roofs } from './roofs.ts';
+import { standsOf, type Stand } from './stands.ts';
 import { Overlay } from './overlay.ts';
 import { recall, remember, words } from './storage.ts';
 import { metresText, Ui } from './ui.ts';
@@ -26,6 +27,8 @@ const filter = new LineFilter();
 const horn = new Horn();
 /** Stops the routes on the map call at. */
 let served = new Set<string>();
+/** Where the sign of each stop stands. */
+let stands = new Map<string, Stand>();
 
 async function getJson<T>(url: string): Promise<T> {
   const res = await fetch(url);
@@ -106,7 +109,7 @@ const ui = new Ui({
     else on.add(n);
     remember('off', NETWORKS.map((x) => x.id).filter((x) => !on.has(x)));
     showNetworks(map, on);
-    layer.stops = streetStops();
+    layer.stands = shownStands();
   },
   pick(n, id) {
     filter.toggle(n, id);
@@ -130,10 +133,10 @@ function room() {
 function drawRoutes(): void {
   if (!day || !fleet) return;
   served = showRoutes(map, day, fleet.paths, (p) => filter.route(p));
-  layer.stops = streetStops();
+  layer.stands = shownStands();
 }
 
-const streetStops = () => Object.values(day?.stops ?? {}).filter((s) => inStreet(s.network) && on.has(s.network) && served.has(s.id));
+const shownStands = () => [...stands.values()].filter((s) => on.has(s.network) && served.has(s.id));
 
 function clearSelection(): void {
   selected = null;
@@ -241,6 +244,7 @@ async function useDate(date: string): Promise<void> {
     day = next;
     fleet = new Fleet(next);
     layer.fleet = fleet;
+    stands = standsOf(next, fleet.paths);
     filter.useDay(next);
     drawRoutes();
     showConstruction(map, next.construction);

@@ -2,12 +2,12 @@ import { MercatorCoordinate, type CustomLayerInterface, type CustomRenderMethodI
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { inStreet, isBus, type LonLat, type Model, type Stop } from '../shared/types.ts';
-import { COLORS } from '../shared/names.ts';
+import { inStreet, isBus, type LonLat, type Model, type Network } from '../shared/types.ts';
 import { CONSISTS, lengthOf, SIGNS } from './consist.ts';
 import type { LookName } from './dots.ts';
 import { sight } from './fog.ts';
 import { standOn, type Fleet, type Vehicle } from './fleet.ts';
+import { facing, standMeshes, type Stand, type StandMeshes } from './stands.ts';
 import { signPanel, SignSheet, signText } from './signs.ts';
 
 const CAPACITY: Record<Model, number> = {
@@ -51,9 +51,10 @@ export class VehicleLayer implements CustomLayerInterface {
   /** The Vehicle shown however far away it is. */
   selected: string | null = null;
   fleet: Fleet | null = null;
-  stops: Stop[] = [];
-  /** Where, how far around and for which stops the poles were last placed. */
-  private planted: { stops: Stop[]; at: MercatorCoordinate; within: number } | null = null;
+  /** The stops whose signs are shown. */
+  stands: Stand[] = [];
+  /** Where, how far around and for which stops the signs were last placed. */
+  private planted: { stands: Stand[]; at: MercatorCoordinate; within: number } | null = null;
 
   private map!: MapLibre;
   private renderer!: THREE.WebGLRenderer;
@@ -62,7 +63,7 @@ export class VehicleLayer implements CustomLayerInterface {
   private batches = new Map<string, Batch>();
   private panels = new Map<string, Panel[]>();
   private sheet!: SignSheet;
-  private poles!: Record<'stcp' | 'unir' | 'tram', THREE.InstancedMesh>;
+  private signs!: Record<Network, StandMeshes>;
 
   onAdd(map: MapLibre, gl: WebGLRenderingContext | WebGL2RenderingContext): void {
     this.map = map;
@@ -82,8 +83,8 @@ export class VehicleLayer implements CustomLayerInterface {
         for (const p of panels) this.scene.add(p.solid, p.ghost);
         this.panels.set(`${model}/${node}`, panels);
       }
-    this.poles = { stcp: pole(COLORS.stcp), unir: pole(COLORS.unir), tram: tramPole() };
-    this.scene.add(...Object.values(this.poles));
+    this.signs = standMeshes();
+    this.scene.add(...Object.values(this.signs).flat().map((s) => s.mesh));
     for (const model of Object.keys(CONSISTS) as Model[]) void this.loadModel(model);
   }
 
@@ -174,7 +175,7 @@ export class VehicleLayer implements CustomLayerInterface {
       send(m.instanceMatrix, m.count);
       send(m.geometry.attributes.place as THREE.InstancedBufferAttribute, m.count);
     }
-    this.placePoles(zoom, centre, unit, reach);
+    this.placeStands(zoom, centre, unit, reach);
     this.renderer.resetState();
     this.renderer.render(this.scene, this.camera);
   }
@@ -219,32 +220,35 @@ export class VehicleLayer implements CustomLayerInterface {
     }
   }
 
-  /** Poles stand still, so they are only placed again once the view has moved well away from where they were. */
-  private placePoles(zoom: number, centre: MercatorCoordinate, unit: number, reach: number): void {
-    const poles = Object.values(this.poles);
-    if (zoom < 15.6) {
-      for (const mesh of poles) mesh.visible = false;
+  /** Signs stand still, so they are only placed again once the view has moved well away from where they were. */
+  private placeStands(zoom: number, centre: MercatorCoordinate, unit: number, reach: number): void {
+    const parts = Object.values(this.signs).flat();
+    if (zoom < 15.2) {
+      for (const { mesh } of parts) mesh.visible = false;
       return;
     }
+    facing.value = (-this.map.getBearing() * Math.PI) / 180;
     const view = Math.min(reach, 1800);
     const old = this.planted;
     const moved = old ? Math.hypot(old.at.x - centre.x, old.at.y - centre.y) / unit : Infinity;
-    if (!old || old.stops !== this.stops || moved + view > old.within || old.within > view * 3 + 600) {
+    if (!old || old.stands !== this.stands || moved + view > old.within || old.within > view * 3 + 600) {
       const within = view * 1.5 + 200;
-      for (const mesh of poles) mesh.count = 0;
-      for (const { at, network } of this.stops) {
+      for (const { mesh } of parts) mesh.count = 0;
+      for (const { at, along, network } of this.stands) {
         const c = MercatorCoordinate.fromLngLat(at);
         const [x, y] = [(c.x - centre.x) / unit, (centre.y - c.y) / unit];
-        const mesh = this.poles[network as 'stcp' | 'unir' | 'tram'];
-        if (Math.hypot(x, y) > within || mesh.count >= mesh.instanceMatrix.count) continue;
-        matrix.makeScale(1.2, 1.2, 1.2).setPosition(x, y, 0);
-        mesh.setMatrixAt(mesh.count++, matrix);
+        if (Math.hypot(x, y) > within) continue;
+        for (const { mesh, fixed } of this.signs[network]) {
+          if (mesh.count >= mesh.instanceMatrix.count) continue;
+          matrix.makeRotationZ(fixed ? (-along * Math.PI) / 180 : 0).scale(scale.set(1.2, 1.2, 1.2)).setPosition(x, y, 0);
+          mesh.setMatrixAt(mesh.count++, matrix);
+        }
       }
-      for (const mesh of poles) send(mesh.instanceMatrix, mesh.count);
-      this.planted = { stops: this.stops, at: centre, within };
+      for (const { mesh } of parts) send(mesh.instanceMatrix, mesh.count);
+      this.planted = { stands: this.stands, at: centre, within };
     }
     const { at } = this.planted!;
-    for (const mesh of poles) {
+    for (const { mesh } of parts) {
       mesh.visible = mesh.count > 0;
       mesh.position.set((at.x - centre.x) / unit, (centre.y - at.y) / unit, 0);
     }
@@ -266,34 +270,4 @@ const scale = new THREE.Vector3();
 function box(length: number): THREE.Mesh {
   const g = new THREE.BoxGeometry(length, 2.5, 3).translate(0, 0, 1.7);
   return new THREE.Mesh(g, new THREE.MeshStandardMaterial({ name: 'line' }));
-}
-
-/** A bus stop: a post with a flag. */
-const pole = (flagColor: string) =>
-  standing([[new THREE.BoxGeometry(0.09, 0.09, 2.7).translate(0, 0, 1.35), 0x6d7278], [new THREE.BoxGeometry(0.1, 0.62, 0.8).translate(0, 0.3, 2.5), flagColor]]);
-
-/** A tram stop: a dark iron post on a foot, with a round sign in cream and ochre. */
-const tramPole = () => {
-  const disc = (radius: number, thick: number) => new THREE.CylinderGeometry(radius, radius, thick, 20).rotateZ(Math.PI / 2).translate(0, 0, 2.75);
-  return standing([
-    [new THREE.CylinderGeometry(0.05, 0.05, 2.7, 8).rotateX(Math.PI / 2).translate(0, 0, 1.35), 0x23332c],
-    [new THREE.CylinderGeometry(0.09, 0.14, 0.35, 8).rotateX(Math.PI / 2).translate(0, 0, 0.17), 0x23332c],
-    [disc(0.4, 0.08), COLORS.tram],
-    [disc(0.28, 0.11), 0xf0e2b8],
-  ]);
-};
-
-/** Something that stands at many stops, put together from coloured parts. */
-function standing(parts: [THREE.BufferGeometry, THREE.ColorRepresentation][]): THREE.InstancedMesh {
-  const g = mergeGeometries(parts.map(([part, shade]) => {
-    const p = part.toNonIndexed();
-    p.deleteAttribute('uv');
-    const color = new THREE.Color(shade).toArray();
-    p.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: p.attributes.position.count }, () => color).flat(), 3));
-    return p;
-  }));
-  const mesh = new THREE.InstancedMesh(g, new THREE.MeshLambertMaterial({ vertexColors: true }), 1500);
-  mesh.frustumCulled = false;
-  mesh.count = 0;
-  return mesh;
 }
