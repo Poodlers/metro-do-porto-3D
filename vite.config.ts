@@ -1,4 +1,8 @@
 import { defineConfig } from 'vite';
 
-// MapLibre finds its worker file relative to itself, so it must not be pre-bundled.
-export default defineConfig({ optimizeDeps: { exclude: ['maplibre-gl'] } });
+export default defineConfig({
+  // MapLibre must not be pre-bundled, or it loses track of its worker file.
+  optimizeDeps: { exclude: ['maplibre-gl'] },
+  worker: { format: 'es' },
+  build: { chunkSizeWarningLimit: 2000 },
+});

@@ -211,6 +211,7 @@ export class Ui {
       h('div', { class: 'filters' }, h('h3', {}, t.shown), clear),
       h('ul', { class: 'rows' }, ...rows.map((r) => h('li', {}, r.row, r.chips))),
       ...notices.map((n) => h('p', { class: 'notice' }, t.notice(n))),
+      h('p', { class: 'note' }, t.unofficial),
       h('p', { class: 'note' }, t.hint),
     );
   }

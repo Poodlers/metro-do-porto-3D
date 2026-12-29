@@ -1,6 +1,6 @@
 # Transportes do Porto 3D
 
-A live 3D map of Porto's transport: Metro, STCP and UNIR buses, metroBus and CP trains. It runs on your own computer, in Portuguese or English.
+A live 3D map of Porto's transport: Metro, STCP and UNIR buses, metroBus and CP trains. It is in Portuguese and English, and is not official.
 
 ## Run it
 
@@ -12,6 +12,15 @@ npm start
 ```
 
 Then open http://localhost:5180. Set `PORT` to use another port. The first start downloads the timetables; after that they are checked once a day.
+
+## Put it online
+
+```
+npm run build
+npm run serve
+```
+
+This serves the built site to anyone, on `PORT`. The `Dockerfile` does the same for hosts that take one. The server has to stay on: it keeps a connection open for the live buses. It uses about 150 MB, and up to 1.5 GB for some seconds while it reads the timetables, which happens at the start, once a day, and when someone first opens another date. Dates from a week ago to 30 days ahead can be shown. `/api/health` answers 200 once today is ready.
 
 ## What is live
 

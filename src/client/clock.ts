@@ -1,21 +1,4 @@
-import { addDays } from '../shared/dates.ts';
-
-const parts = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'Europe/Lisbon', hourCycle: 'h23',
-  year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
-});
-
-export interface Moment {
-  /** YYYY-MM-DD in Porto. */
-  date: string;
-  /** Seconds after midnight in Porto. */
-  sec: number;
-}
-
-export function inPorto(epoch: number): Moment {
-  const p = Object.fromEntries(parts.formatToParts(epoch).map((x) => [x.type, x.value]));
-  return { date: `${p.year}-${p.month}-${p.day}`, sec: +p.hour * 3600 + +p.minute * 60 + +p.second + (epoch % 1000) / 1000 };
-}
+import { addDays, inPorto, type Moment } from '../shared/dates.ts';
 
 /** The time the map shows: the present, or one picked by the user and running on from there. */
 export class Clock {

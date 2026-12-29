@@ -1,11 +1,15 @@
-import { AttributionControl, Map as MapLibre, NavigationControl, type ExpressionSpecification, type FillExtrusionLayerSpecification, type LayerSpecification, type StyleSpecification } from 'maplibre-gl';
+import { AttributionControl, Map as MapLibre, NavigationControl, setWorkerUrl, type ExpressionSpecification, type FillExtrusionLayerSpecification, type LayerSpecification, type StyleSpecification } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
+import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import { COLORS } from '../shared/names.ts';
 import type { Day, LonLat, Network } from '../shared/types.ts';
 import type { Path } from '../shared/geo.ts';
 import { stopPoints, stripes, trackBeds, type Shown } from './lines.ts';
 import type { Roofs } from './roofs.ts';
 import type { VehicleLayer } from './layer.ts';
+
+// The built site has to be told where its worker file ended up.
+setWorkerUrl(workerUrl);
 
 const STYLE = 'https://tiles.openfreemap.org/styles/positron';
 const EMPTY = { type: 'FeatureCollection' as const, features: [] };
@@ -58,7 +62,7 @@ export async function createMap(): Promise<MapLibre> {
     attributionControl: false,
     hash: 'c',
   });
-  map.addControl(new AttributionControl({ compact: true, customAttribution: 'STCP and Metro do Porto open data · CP · UNIR: TMP, via TML GO Hub (CC BY 4.0)' }), 'bottom-right');
+  map.addControl(new AttributionControl({ compact: true, customAttribution: 'STCP and Metro do Porto open data · UNIR: TMP, via TML GO Hub (CC BY 4.0), bquelhas/gtfs-pt · CP: joaodcp/cp-gtfs-enhanced, gtfs.baguette.pirnet.si' }), 'bottom-right');
   map.addControl(new NavigationControl({ visualizePitch: true }), 'bottom-right');
   await new Promise<void>((done) => map.once('load', () => done()));
   // Credits start folded behind their (i) button, clear of the time bar.

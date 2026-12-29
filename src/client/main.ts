@@ -1,5 +1,5 @@
 import { LngLat, LngLatBounds, type Map as MapLibre } from 'maplibre-gl';
-import { addDays } from '../shared/dates.ts';
+import { addDays, DAYS_AHEAD, DAYS_BACK, inPorto } from '../shared/dates.ts';
 import { COLORS } from '../shared/names.ts';
 import { isBus, type Day, type Live, type LonLat, type Network, type Stop } from '../shared/types.ts';
 import { Clock, clockText } from './clock.ts';
@@ -336,9 +336,16 @@ async function start(): Promise<void> {
   for (const id of ['stops-rail', 'stops-bus', 'stops-unir']) map.on('mouseenter', id, () => (map.getCanvas().style.cursor = 'pointer'));
 
   const picker = $<HTMLInputElement>('picker');
+  const limit = () => {
+    const today = inPorto(Date.now()).date;
+    picker.min = `${addDays(today, -DAYS_BACK)}T00:00`;
+    picker.max = `${addDays(today, DAYS_AHEAD)}T23:59`;
+  };
+  limit();
+  picker.addEventListener('focus', limit);
   picker.addEventListener('change', () => {
     const m = /^(\d{4}-\d\d-\d\d)T(\d\d):(\d\d)/.exec(picker.value);
-    if (!m) return;
+    if (!m || !picker.reportValidity()) return;
     clock.pick({ date: m[1], sec: +m[2] * 3600 + +m[3] * 60 });
     applyLive();
     home();
