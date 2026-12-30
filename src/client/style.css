@@ -112,6 +112,8 @@ img.logo { flex: none; display: block; }
 .notice.strike .dates { font-weight: 600; margin: 4px 0 2px; }
 .strike-flag { display: inline-flex; justify-self: start; align-items: center; gap: 6px; padding: 3px 9px 3px 6px; border: 1px solid #f0d58c; border-radius: 8px; background: #fdf0cf; color: #644500; font-size: 12.5px; font-weight: 600; }
 .strike-flag svg { flex: none; width: 17px; height: 17px; fill: #f7c948; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.strike-flag.free { background: #dff3e6; border-color: #b4dfc4; color: #14613a; }
+.strike-flag.free svg { fill: none; stroke-width: 2.4; }
 .strike-flag .badge { height: 18px; min-width: 0; border-radius: 9px; padding: 0 7px; font-size: 11px; }
 .notice + .journeys { margin-top: 10px; }
 

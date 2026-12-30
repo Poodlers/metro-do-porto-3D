@@ -4,7 +4,7 @@ import { unzipped } from '../shared/unzip.ts';
 import type { Journey } from './journey.ts';
 import { Places, type Place, type PlaceData } from './places.ts';
 import { Planner, type Question } from './planning.ts';
-import type { StrikesAbout } from './strikes.ts';
+import { planAround, type StrikesAbout } from './strikes.ts';
 import { unpack } from './walkfile.ts';
 import { Walks } from './walking.ts';
 
@@ -15,7 +15,7 @@ export interface Requests {
   search: { ask: { text: string }; answer: Place[] };
   /** The name of the street a place is on, or null. */
   street: { ask: { at: LonLat }; answer: string | null };
-  plan: { ask: { date: string; question: Question }; answer: { journeys: Journey[]; strikes: StrikesAbout } };
+  plan: { ask: { date: string; question: Question }; answer: { journeys: Journey[]; strikes: StrikesAbout; stuck: boolean } };
 }
 export type Kind = keyof Requests;
 
@@ -62,10 +62,12 @@ const answers: { [K in Kind]: (ask: Requests[K]['ask']) => Promise<Requests[K]['
   },
   search: async ({ text }) => (await places)?.search(text) ?? [],
   street: async ({ at }) => (await walks('')).streetAt(at),
-  plan: async ({ date, question }) => ({
-    journeys: (await planner(question.at >= EVENING ? `${date}+${addDays(date, 1)}` : date)).plan(question),
-    strikes: { today: await strikes(date), tomorrow: question.at >= EVENING ? await strikes(addDays(date, 1)).catch(() => []) : [] },
-  }),
+  async plan({ date, question }) {
+    const evening = question.at >= EVENING;
+    const about = { today: await strikes(date), tomorrow: evening ? await strikes(addDays(date, 1)).catch(() => []) : [] };
+    const by = await planner(evening ? `${date}+${addDays(date, 1)}` : date);
+    return { ...planAround((without) => by.plan({ ...question, without: [...(question.without ?? []), ...without] }), about), strikes: about };
+  },
 };
 
 addEventListener('message', async ({ data }: MessageEvent<{ id: number; kind: Kind; ask: never }>) => {

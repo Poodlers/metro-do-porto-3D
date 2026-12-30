@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { Journey, RideLeg } from '../src/planner/journey.ts';
-import { strikeOnRide, strikesOnJourney, strikesToTell } from '../src/planner/strikes.ts';
+import { planAround, strikeFree, strikeOnRide, strikesOnJourney, strikesToTell } from '../src/planner/strikes.ts';
 import type { Network, StrikeNotice } from '../src/shared/types.ts';
 
 const ride = (network: Network, shift = 0): RideLeg => ({
@@ -40,4 +40,32 @@ it("tells of tomorrow's strikes only when a Journey runs into them", () => {
   const about = { today: [], tomorrow: [cp, metro] };
   expect(strikesToTell([journey(ride('cp'))], about)).toEqual({ above: [], below: [] });
   expect(strikesToTell([journey(ride('cp', 86_400))], about)).toEqual({ above: [cp], below: [] });
+});
+
+it('adds a way round a strike, second, when every Journey counts on what may not run', () => {
+  const [train, later, bus] = [journey(ride('cp')), journey(ride('cp')), journey(ride('unir'))];
+  const asked: Network[][] = [];
+  const plan = (without: Network[]) => { asked.push(without); return without.length ? [bus] : [train, later]; };
+  const about = { today: [cp, stcp, metro], tomorrow: [] };
+  expect(planAround(plan, about)).toEqual({ journeys: [train, bus, later], stuck: false });
+  expect(asked).toEqual([[], ['cp', 'stcp', 'tram']]);
+  expect([...strikeFree([train, bus, later], about)]).toEqual([bus]);
+});
+
+it('looks no further when a Journey already does without, or keeps to a strike timetable', () => {
+  const plan = (first: Journey[]) => (without: Network[]) => { if (without.length) throw new Error('asked again'); return first; };
+  const about = { today: [cp, metro], tomorrow: [] };
+  for (const other of ['stcp', 'metro'] as const) {
+    const found = [journey(ride('cp')), journey(ride(other))];
+    expect(planAround(plan(found), about)).toEqual({ journeys: found, stuck: false });
+  }
+  expect(planAround(plan([]), about)).toEqual({ journeys: [], stuck: false });
+  expect(strikeFree([journey(ride('stcp'))], about).size).toBe(0);
+});
+
+it('says so when there is no way round, and does not offer hours on foot', () => {
+  const train = journey(ride('cp'));
+  const onFoot: Journey = { ...journey(), end: 3 * 3600 };
+  const about = { today: [cp], tomorrow: [] };
+  expect(planAround((without) => (without.length ? [onFoot] : [train]), about)).toEqual({ journeys: [train], stuck: true });
 });

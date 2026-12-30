@@ -1,6 +1,6 @@
 import type { Map as MapLibre } from 'maplibre-gl';
 import { refreshed, type Journey, type RideLeg } from '../planner/journey.ts';
-import { strikeOnRide, strikesOnJourney, strikesToTell, type StrikesAbout } from '../planner/strikes.ts';
+import { strikeFree, strikeOnRide, strikesOnJourney, strikesToTell, type StrikesAbout } from '../planner/strikes.ts';
 import type { Place } from '../planner/places.ts';
 import { addDays, DAYS_AHEAD, inPorto, type Moment } from '../shared/dates.ts';
 import { distance } from '../shared/geo.ts';
@@ -79,6 +79,8 @@ export class TripPlanner {
   private journeys: Journey[] = [];
   /** What the user should know about the day planned for. */
   private strikes: StrikesAbout = { today: [], tomorrow: [] };
+  /** Nothing found that does without what may not run. */
+  private stuck = false;
   /** The one on the map, and whether its steps are folded away. */
   private chosen: string | null = null;
   private folded = false;
@@ -275,9 +277,10 @@ export class TripPlanner {
     const today = date === inPorto(Date.now()).date;
     const late = today ? { ...this.around.late(), ...this.foreseen } : {};
     try {
-      const { journeys, strikes } = await ask('plan', { date, question: { from: from.at, to: to.at, at, arriveBy: this.when === 'arrive', without: [...this.without], late, fromStop: from.stop, toStop: to.stop } });
+      const { journeys, strikes, stuck } = await ask('plan', { date, question: { from: from.at, to: to.at, at, arriveBy: this.when === 'arrive', without: [...this.without], late, fromStop: from.stop, toStop: to.stop } });
       if (turn !== this.turn) return;
       this.strikes = strikes;
+      this.stuck = stuck;
       this.take(journeys, again && !(told && !this.picked), late, today);
       this.state = 'done';
     } catch {
@@ -492,6 +495,7 @@ export class TripPlanner {
     const note = (text: string) => h('p', { class: 'note' }, text);
     const both = this.ends.from && this.ends.to;
     const strikes = strikesToTell(this.journeys, this.strikes);
+    const free = strikeFree(this.journeys, this.strikes);
     this.cards.clear();
     this.results.replaceChildren(
       ...(this.state === 'loading' ? [h('p', { class: 'note busy' }, t.plan.loading)]
@@ -500,14 +504,16 @@ export class TripPlanner {
         : !both ? [note(t.plan.start)]
         : [
           ...strikes.above.map((n) => noticeBox(n)),
-          this.journeys.length ? h('ul', { class: 'journeys' }, ...this.journeys.map((j) => this.card(j))) : note(t.plan.none),
+          this.journeys.length ? h('ul', { class: 'journeys' }, ...this.journeys.map((j) => this.card(j, free.has(j)))) : note(t.plan.none),
+          this.stuck && note(t.strike.stuck),
           ...strikes.below.map((n) => noticeBox(n)),
-        ]),
+        ].filter((x) => x !== false)),
     );
     this.mark();
   }
 
-  private card(j: Journey): HTMLElement {
+  /** `free` marks one that no strike touches, beside others that may not run. */
+  private card(j: Journey, free: boolean): HTMLElement {
     const rides = j.legs.filter((l) => l.kind === 'ride');
     const strip = j.legs.filter((l) => l.kind !== 'wait').flatMap((l, i) => [
       i > 0 && icon('go'),
@@ -524,6 +530,7 @@ export class TripPlanner {
         first && t.plan.leaves(clockText(first.start), first.stops[first.on].name),
       ].filter(Boolean).join(' · ')),
       ...strikesOnJourney(j, this.strikes).map((n) => strikeFlag(n)),
+      free && h('span', { class: 'strike-flag free' }, icon('check'), t.strike.free),
       h('span', { class: 'chevron' }, icon('fold')));
     const fold = h('div', { class: 'unfold' }, h('div', {}, this.steps(j)));
     const root = h('li', { class: 'journey' },
