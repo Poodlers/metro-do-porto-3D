@@ -4,6 +4,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { LonLat } from '../shared/types.ts';
 import { onLowerDeck, risen } from './ground.ts';
 import { BUILDINGS_FROM, BUILDINGS_RISE, pixelsPerMetre } from './map.ts';
+import { Tourists } from './tourists.ts';
 import { LANDMARKS, PONTE, type Landmark } from './sights.ts';
 
 /** From this zoom up a line's colour lies on each of its two tracks. */
@@ -41,6 +42,7 @@ export class Landmarks {
   private scene = new THREE.Scene();
   private all: Standing[];
   private ribbons: Ribbon[] = [];
+  private tourists: Tourists | null = null;
   /** The zoom they are as wide as they should be for. */
   private widened = NaN;
 
@@ -113,6 +115,7 @@ export class Landmarks {
       scene.rotation.x = Math.PI / 2;
       l.lines = { near: scene.getObjectByName('line-near'), far: scene.getObjectByName('line-far') };
       l.body.add(scene);
+      if (l.name === PONTE) l.body.add((this.tourists = new Tourists()).group);
       l.here = true;
       this.loaded(l.name);
     } catch (e) {
@@ -135,6 +138,7 @@ export class Landmarks {
       if (!l.body.visible) continue;
       any = true;
       if (!l.asked) void this.load(l);
+      if (l.name === PONTE) this.tourists?.wave(zoom, performance.now() / 1000);
       if (l.lines.near) l.lines.near.visible = this.lined && zoom >= LINE_NEAR;
       if (l.lines.far) l.lines.far.visible = this.lined && zoom < LINE_NEAR;
       l.body.scale.set(l.larger, l.larger, l.larger * grown);

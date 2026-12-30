@@ -53,6 +53,17 @@ function rise(t: number): number {
   return t <= 0 ? 0 : t < s ? (t * t) / (2 * s * (1 - s)) : (t - s / 2) / (1 - s);
 }
 
+/** The upper deck so many metres from the middle of the bridge towards Gaia: how far to the left the middle of its tracks is, and how high. */
+export function deck(along: number): { middle: number; high: number } {
+  const k = Math.max(1, BRIDGE.middle.findIndex(([m]) => m >= along));
+  const [[a, left], [b, right]] = [BRIDGE.middle[k - 1], BRIDGE.middle[k]];
+  const [from] = BRIDGE.ends;
+  return {
+    middle: left + ((right - left) * (along - a)) / (b - a),
+    high: along < BRIDGE.level[0] ? BRIDGE.high * rise((along - from) / (BRIDGE.level[0] - from)) : BRIDGE.high,
+  };
+}
+
 /** How high the rails on the upper deck of the bridge are at a place, or null beside it. */
 export function deckAt(p: LonLat): number | null {
   const [x, y] = metres(p);
@@ -60,11 +71,8 @@ export function deckAt(p: LonLat): number | null {
   const along = x * cos + y * sin;
   const [from, to] = BRIDGE.ends;
   if (along < from || along > to) return null;
-  const k = BRIDGE.middle.findIndex(([m]) => m >= along);
-  const [[a, left], [b, right]] = [BRIDGE.middle[k - 1], BRIDGE.middle[k]];
-  const middle = left + ((right - left) * (along - a)) / (b - a);
-  if (Math.abs(y * cos - x * sin - middle) > 6) return null;
-  return along < BRIDGE.level[0] ? BRIDGE.high * rise((along - from) / (BRIDGE.level[0] - from)) : BRIDGE.high;
+  const { middle, high } = deck(along);
+  return Math.abs(y * cos - x * sin - middle) > 6 ? null : high;
 }
 
 /** How high a Vehicle stands at a place. Buses cross the river on the lower deck, which is level with the quays. */
