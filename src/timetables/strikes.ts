@@ -1,37 +1,46 @@
 import { readFileSync } from 'node:fs';
 import type { Gtfs, GtfsTrip } from './gtfs.ts';
 
-/**
- * Metro strike days, which Metro do Porto publishes as documents and never in its timetable file.
- * They are written into data/metro-strikes.json by hand: a day names a timetable, and a timetable has the
- * trips of each line and direction, as times at each of its stops. Times before 04:00 are after midnight.
- */
-interface Timetable {
-  notice: { en: string; pt: string };
+/** Trips of one line in one direction with the same stops. */
+export interface Line {
+  route: string;
+  headsign: string;
+  stops: string[];
+  /** The times of each trip at those stops, such as "06:04 06:06". Before 04:00 is after midnight. */
+  trips: string[];
+}
+
+export interface StrikeTimetable {
+  /** Anything worth adding to the warning. */
+  notice?: { en: string; pt: string };
   /** Routes that run as on any other day. */
   normal: string[];
-  lines: { route: string; headsign: string; stops: string[]; trips: string[] }[];
+  lines: Line[];
 }
 
-export interface Strike {
-  notice: Timetable['notice'];
-  normal: string[];
-  trips: GtfsTrip[];
-}
-
-const { days, timetables } = JSON.parse(readFileSync(new URL('../../data/metro-strikes.json', import.meta.url), 'utf8')) as {
+/** Timetables for strike days: a day names one of them. */
+export interface StrikeTimetables {
   days: Record<string, string>;
-  timetables: Record<string, Timetable>;
-};
+  timetables: Record<string, StrikeTimetable>;
+}
+
+/** Those written into data/metro-strikes.json by hand, for what Metro do Porto announces in words alone. */
+export const BY_HAND = JSON.parse(readFileSync(new URL('../../data/metro-strikes.json', import.meta.url), 'utf8')) as StrikeTimetables;
 
 const HOUR = 3600;
-const seconds = (time: string): number => {
+export const seconds = (time: string): number => {
   const [h, m] = time.split(':').map(Number);
   return (h < 4 ? h + 24 : h) * HOUR + m * 60;
 };
 
-/** What the metro runs on a strike day, or undefined on any other day. */
-export function strikeOn(g: Gtfs, date: string): Strike | undefined {
+export interface StrikeDay {
+  notice?: StrikeTimetable['notice'];
+  normal: string[];
+  trips: GtfsTrip[];
+}
+
+/** What the metro runs on a strike day, or undefined if that day has no timetable of its own. */
+export function strikeOn(g: Gtfs, date: string, { days, timetables }: StrikeTimetables = BY_HAND): StrikeDay | undefined {
   const name = days[date];
   if (!name) return undefined;
   const { notice, normal, lines } = timetables[name];

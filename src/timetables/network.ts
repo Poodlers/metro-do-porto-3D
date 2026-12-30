@@ -6,7 +6,9 @@ import type { Day, LonLat, Model, Network, Pattern, Shape, Stop, Trip } from '..
 import { areaOf, calendarOf, servicesOn, usableDate, type Gtfs, type GtfsTrip } from './gtfs.ts';
 import { platformOf, Rails, type Platforms } from './rails.ts';
 import { Streets } from './streets.ts';
+import { OPERATORS } from './strikenews.ts';
 import { strikeOn } from './strikes.ts';
+import { ONLY_BY_HAND, type Strikes } from './strikewatch.ts';
 import { tramRuns, tramService, type TramRun } from './trams.ts';
 import { lighten, Track, tunnelsAlong, type Way } from './track.ts';
 
@@ -229,9 +231,7 @@ export class MetroTracer {
 
 const METRO_NAMES: Record<string, string> = { Bx: 'B expresso' };
 
-function addMetro(b: Builder, g: Gtfs, tracer: MetroTracer): void {
-  const strike = strikeOn(g, b.day.date);
-  if (strike) b.day.notices.push({ kind: 'strike', text: strike.notice });
+function addMetro(b: Builder, g: Gtfs, tracer: MetroTracer, strikes: Strikes): void {
   addGtfs(b, 'metro', 'Metro', g, (t, stops) => {
     const route = g.routes.get(t.route)!;
     const turns = route.name !== 'E' ? undefined : stops[0].name === TRINDADE ? 'start' : stops[stops.length - 1].name === TRINDADE ? 'end' : undefined;
@@ -240,7 +240,7 @@ function addMetro(b: Builder, g: Gtfs, tracer: MetroTracer): void {
       stops,
       placed: tracer.trace(route.name, stops.map((s) => s.at), turns),
     };
-  }, { instead: (date) => strikeOn(g, date) });
+  }, { instead: (date) => strikeOn(g, date, strikes.metro) });
 }
 
 // ---------- STCP ----------
@@ -492,10 +492,16 @@ export class NetworkBuilder {
   private snapped = new WeakMap<LonLat[], Shape>();
   readonly construction = this.metrobus.underConstruction();
 
-  build(date: string, sources: Sources): Day {
+  build(date: string, sources: Sources, strikes: Strikes = ONLY_BY_HAND): Day {
     const b = new Builder(date, this.laid);
     const add = (g: Gtfs | undefined, timetable: string, put: (g: Gtfs) => void) => (g ? put(g) : b.day.notices.push({ kind: 'missing', timetable }));
-    add(sources.metro, 'Metro', (g) => addMetro(b, g, new MetroTracer()));
+    for (const network of OPERATORS) {
+      if (!strikes.announced[network].includes(date)) continue;
+      // Only the metro publishes what it runs on a strike day.
+      const own = network === 'metro' && sources.metro ? strikeOn(sources.metro, date, strikes.metro) : undefined;
+      b.day.notices.push({ kind: 'strike', network, timetable: !!own, ...(own?.notice && { text: own.notice }) });
+    }
+    add(sources.metro, 'Metro', (g) => addMetro(b, g, new MetroTracer(), strikes));
     addMetrobus(b, this.metrobus, isHoliday(date));
     addTrams(b, this.trams);
     add(sources.cp, 'CP', (g) => addCp(b, g, this.tunnels, this.stations));

@@ -2,6 +2,8 @@ import type { Network, Notice } from '../shared/types.ts';
 
 export type Language = 'pt' | 'en';
 
+const OPERATOR = { metro: 'Metro', stcp: 'STCP', unir: 'UNIR', cp: 'CP' };
+
 const lateness = (late: number) => {
   const s = Math.abs(Math.round(late));
   return `${s >= 60 ? `${Math.floor(s / 60)} min ` : ''}${s % 60} s`;
@@ -83,7 +85,8 @@ const en = {
 
   notice: (n: Notice) =>
     n.kind === 'reused' ? `The ${n.timetable} timetable does not cover ${n.date}, so ${n.used} is used instead.`
-    : n.kind === 'strike' ? n.text.en
+    : n.kind === 'strike' ? (n.timetable ? `${OPERATOR[n.network]}: running with the strike timetable.${n.text ? ` ${n.text.en}` : ''}`
+      : `${OPERATOR[n.network]}: strike announced, but we couldn't get a strike timetable. Some ${{ metro: 'metros', stcp: 'buses', unir: 'buses', cp: 'trains' }[n.network]} shown may not run.`)
     : n.kind === 'missing' ? `No ${n.timetable} timetable could be loaded.`
     : 'A CP Cut-off Station is missing from the timetable, so some trains may show too far out.',
   plan: {
@@ -197,7 +200,8 @@ const pt: typeof en = {
 
   notice: (n) =>
     n.kind === 'reused' ? `O horário ${n.timetable} não abrange ${n.date}, por isso é usado o de ${n.used}.`
-    : n.kind === 'strike' ? n.text.pt
+    : n.kind === 'strike' ? (n.timetable ? `${OPERATOR[n.network]}: a circular com o horário de greve.${n.text ? ` ${n.text.pt}` : ''}`
+      : `${OPERATOR[n.network]}: greve anunciada, mas não conseguimos obter o horário de greve. Alguns ${{ metro: 'metros', stcp: 'autocarros', unir: 'autocarros', cp: 'comboios' }[n.network]} apresentados podem não circular.`)
     : n.kind === 'missing' ? `Não foi possível carregar o horário ${n.timetable}.`
     : 'Falta no horário uma das estações onde o mapa da CP termina, por isso alguns comboios podem aparecer demasiado longe.',
   plan: {

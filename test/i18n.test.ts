@@ -21,3 +21,13 @@ it('explains a stand-in timetable in both languages', () => {
   setLanguage('pt');
   expect(t.notice(notice)).toBe('O horário UNIR (Gaia/Espinho) não abrange 2026-12-29, por isso é usado o de 2026-12-15.');
 });
+
+it('warns of a strike, with or without its timetable, in both languages', () => {
+  const metro = { kind: 'strike', network: 'metro', timetable: true, text: { en: 'Line D only.', pt: 'Só a linha D.' } } as const;
+  const stcp = { kind: 'strike', network: 'stcp', timetable: false } as const;
+  expect(t.notice(metro)).toBe('Metro: running with the strike timetable. Line D only.');
+  expect(t.notice(stcp)).toBe("STCP: strike announced, but we couldn't get a strike timetable. Some buses shown may not run.");
+  setLanguage('pt');
+  expect(t.notice(metro)).toBe('Metro: a circular com o horário de greve. Só a linha D.');
+  expect(t.notice(stcp)).toBe('STCP: greve anunciada, mas não conseguimos obter o horário de greve. Alguns autocarros apresentados podem não circular.');
+});

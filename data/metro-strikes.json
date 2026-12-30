@@ -12,8 +12,8 @@
  "timetables": {
   "eve": {
    "notice": {
-    "en": "Metro strike: only line D (as far as Santo Ovídio) and the shared section Senhora da Hora – Estádio do Dragão run, from 06:00 to 18:00. Times are approximate.",
-    "pt": "Greve no Metro: só circulam a linha D (até Santo Ovídio) e o tronco comum Senhora da Hora – Estádio do Dragão, das 06:00 às 18:00. Os horários são aproximados."
+    "en": "Only line D (as far as Santo Ovídio) and the shared section Senhora da Hora – Estádio do Dragão run, from 06:00 to 18:00. Times are approximate.",
+    "pt": "Só circulam a linha D (até Santo Ovídio) e o tronco comum Senhora da Hora – Estádio do Dragão, das 06:00 às 18:00. Os horários são aproximados."
    },
    "source": "https://www.metrodoporto.pt/pages/863?news_id=667",
    "note": "The notice gives only hours and frequencies: 06:00 to 18:00, two trips each way before 07:00, then every 15 minutes. Exact minutes are assumed, running times are the usual ones, and the shared section is shown as line A.",
@@ -231,8 +231,8 @@
   },
   "newYear": {
    "notice": {
-    "en": "Metro strike: only line D (as far as Santo Ovídio) and the shared section Senhora da Hora – Campanhã run, from 09:00 to 20:00. Estádio do Dragão station is closed. Times are approximate.",
-    "pt": "Greve no Metro: só circulam a linha D (até Santo Ovídio) e o tronco comum Senhora da Hora – Campanhã, das 09:00 às 20:00. A estação Estádio do Dragão está encerrada. Os horários são aproximados."
+    "en": "Only line D (as far as Santo Ovídio) and the shared section Senhora da Hora – Campanhã run, from 09:00 to 20:00. Estádio do Dragão station is closed. Times are approximate.",
+    "pt": "Só circulam a linha D (até Santo Ovídio) e o tronco comum Senhora da Hora – Campanhã, das 09:00 às 20:00. A estação Estádio do Dragão está encerrada. Os horários são aproximados."
    },
    "source": "https://www.metrodoporto.pt/pages/863?news_id=667",
    "note": "As above: 09:00 to 20:00, every 20 minutes, with the station Estádio do Dragão closed.",
@@ -400,8 +400,8 @@
   },
   "saturday": {
    "notice": {
-    "en": "Metro strike: the times shown are those Metro do Porto published for these days. It published none for line D, which is shown as usual.",
-    "pt": "Greve no Metro: os horários apresentados são os que a Metro do Porto publicou para estes dias. Não publicou nenhum para a linha D, que aparece como habitualmente."
+    "en": "It says nothing of line D, which is shown as usual.",
+    "pt": "Nada diz sobre a linha D, que aparece como habitualmente."
    },
    "source": "https://www.metrodoporto.pt/metrodoporto/uploads/document/file/815/horarios__sabado_02_01_2027_.pdf",
    "note": "Line D is not in the document, so it is taken to run as normal.",
@@ -1003,8 +1003,8 @@
   },
   "weekday": {
    "notice": {
-    "en": "Metro strike: the times shown are those Metro do Porto published for these days. It published none for line D, which is shown as usual.",
-    "pt": "Greve no Metro: os horários apresentados são os que a Metro do Porto publicou para estes dias. Não publicou nenhum para a linha D, que aparece como habitualmente."
+    "en": "It says nothing of line D, which is shown as usual.",
+    "pt": "Nada diz sobre a linha D, que aparece como habitualmente."
    },
    "source": "https://www.metrodoporto.pt/metrodoporto/uploads/document/file/816/horarios_dias_uteis_04_a_08_01_2027.pdf",
    "note": "Line D is not in the document, so it is taken to run as normal.",
