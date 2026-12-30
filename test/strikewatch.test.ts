@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { parseGtfs } from '../src/timetables/gtfs.ts';
 import { NetworkBuilder } from '../src/timetables/network.ts';
 import { readStrikePdf } from '../src/timetables/strikepdf.ts';
-import { datedPdfs, findStrikes, readCalendar, readCpNotices, readFeed } from '../src/timetables/strikewatch.ts';
+import { datedPdfs, findStrikes, readCalendar, readCpNotices, readFeed, rulingsIn } from '../src/timetables/strikewatch.ts';
+import { makePdf } from './pdf.ts';
 
 const TODAY = '2027-03-01'; // A Monday
 const STOPS = [['a', 'Senhora da Hora'], ['b', 'Trindade'], ['c', 'Campanhã']];
@@ -18,22 +19,11 @@ const g = parseGtfs(zipSync(Object.fromEntries(Object.entries({
 
 /** A page laid out like Metro do Porto's: a line, a name written upwards over each column, and a row per trip. */
 function pdf(rows: string[][], names = STOPS.map(([, n]) => n)): Uint8Array {
-  const text = (s: string, size: number, x: number, y: number, up = false) => `BT /F ${size} Tf ${up ? '0 1 -1 0' : '1 0 0 1'} ${x} ${y} Tm (${s}) Tj ET`;
-  const drawn = [
-    text('A', 16, 100, 780),
-    ...names.map((n, i) => text(n.replace('ã', '\\343'), 5.5, 39.7 + 22 * i, 690, true)),
-    ...rows.flatMap((r, j) => r.map((c, i) => c && text(c, 5, 31 + 22 * i, 680 - 8 * j)).filter(Boolean)),
-  ].join('\n');
-  const objects = [
-    '<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 841] /Contents 4 0 R /Resources << /Font << /F 5 0 R >> >> >>',
-    `<< /Length ${drawn.length} >>\nstream\n${drawn}\nendstream`, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
-  ];
-  let out = '%PDF-1.4\n';
-  const at = objects.map((o, i) => { const here = out.length; out += `${i + 1} 0 obj\n${o}\nendobj\n`; return here; });
-  const table = out.length;
-  out += `xref\n0 6\n0000000000 65535 f \n${at.map((x) => `${String(x).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${table}\n%%EOF`;
-  return new Uint8Array(Buffer.from(out, 'latin1'));
+  return makePdf([[
+    { s: 'A', size: 16, x: 100, y: 780 },
+    ...names.map((s, i) => ({ s, size: 5.5, x: 39.7 + 22 * i, y: 690, up: true })),
+    ...rows.flatMap((r, j) => r.map((s, i) => ({ s, size: 5, x: 31 + 22 * i, y: 680 - 8 * j })).filter((c) => c.s)),
+  ]]);
 }
 
 describe("reading Metro do Porto's timetable documents", () => {
@@ -119,4 +109,11 @@ describe('looking for strikes', () => {
   });
 
   it('knows nothing when nobody answers', async () => expect(await findStrikes(g, async () => { throw new Error('down'); }, () => {}, TODAY)).toBeNull());
+});
+
+it('finds the recent rulings on CP, once each', () => {
+  const item = (title: string, date: string, ...files: string[]) => `<item><title>${title}</title><pubDate>${date} 10:00:00 +0000</pubDate><content:encoded><![CDATA[${files.map((f) => `<a href="https://ces.pt/wp-content/${f}.pdf">x</a>`).join('')}]]></content:encoded></item>`;
+  const xml = `<rss>${item('Greve na CP &#8211; Comboios', 'Mon, 15 Feb 2027', 'a', 'b')}${item('Proc. 1 | Greve na CP', 'Mon, 15 Feb 2027', 'b', 'a')}${item('Greve na CP', 'Sat, 20 Feb 2027', 'c')}${item('Greve na STCP', 'Sat, 20 Feb 2027', 'd')}${item('Greve na CP', 'Fri, 20 Nov 2026', 'e')}</rss>`;
+  const url = (f: string) => `https://ces.pt/wp-content/${f}.pdf`;
+  expect(rulingsIn(xml, TODAY)).toEqual([{ published: '2027-02-20', urls: [url('c')] }, { published: '2027-02-15', urls: [url('a'), url('b')] }]);
 });

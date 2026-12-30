@@ -2,22 +2,24 @@ import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { addDays, inPorto } from '../shared/dates.ts';
 import type { Gtfs } from './gtfs.ts';
+import { readRuling, type GuaranteedDays } from './cpstrike.ts';
 import { datesIn, isStrike, OPERATORS, strikeDays, type Article, type Operator } from './strikenews.ts';
 import { readStrikePdf } from './strikepdf.ts';
 import { BY_HAND, type StrikeTimetables } from './strikes.ts';
 import { politeFetch, type Fetch } from './timetables.ts';
 
-/** The strikes known of: the days each operator has one announced, and what the metro runs on them. */
+/** The strikes known of: the days each operator has one announced, and what the metro and CP run on them. */
 export interface Strikes {
   announced: Record<Operator, string[]>;
   metro: StrikeTimetables;
+  cp: GuaranteedDays;
 }
 
 /** With what is written by hand added, which wins as someone has checked it. */
-function withHand(announced: Record<Operator, string[]>, found: StrikeTimetables): Strikes {
+function withHand(announced: Record<Operator, string[]>, found: StrikeTimetables, cp: GuaranteedDays = {}): Strikes {
   const metro = { days: { ...found.days, ...BY_HAND.days }, timetables: { ...found.timetables, ...BY_HAND.timetables } };
   // A timetable for a few days only is itself a sign of a strike, but it could be for a feast too.
-  return { announced: { ...announced, metro: [...new Set([...announced.metro, ...Object.keys(BY_HAND.days)])].sort() }, metro };
+  return { announced: { ...announced, metro: [...new Set([...announced.metro, ...Object.keys(BY_HAND.days)])].sort() }, metro, cp };
 }
 export const ONLY_BY_HAND = withHand({ metro: [], stcp: [], unir: [], cp: [] }, { days: {}, timetables: {} });
 
@@ -174,6 +176,43 @@ async function metroTimetables(g: Gtfs, get: Fetch, log: (m: string) => void): P
   return found;
 }
 
+/** Where the courts of arbitration that set the minimum service in a strike publish what they decide. */
+const RULINGS = 'https://ces.pt/?s=greve+CP&feed=rss2';
+
+/** The PDFs of each recent ruling on CP, the newest first. */
+export function rulingsIn(xml: string, today: string): { published: string; urls: string[] }[] {
+  const seen = new Set<string>();
+  return [...xml.matchAll(/<item[\s>][\s\S]*?<\/item>/g)].flatMap(([item]) => {
+    const title = wordsOf(/<title>([\s\S]*?)<\/title>/.exec(item)?.[1] ?? '');
+    const at = Date.parse(/<pubDate>(.*?)<\/pubDate>/.exec(item)?.[1] ?? '');
+    if (!/\bCP\b/.test(title) || Number.isNaN(at)) return [];
+    const published = inPorto(at).date;
+    if (published < addDays(today, -NEWS_DAYS)) return [];
+    // Each ruling is published twice, as news and among the decisions.
+    const urls = [...new Set([...item.matchAll(/https:\/\/ces\.pt\/[^"'\s<>]+\.pdf/g)].map((m) => m[0]))].filter((u) => !seen.has(u));
+    urls.forEach((u) => seen.add(u));
+    return urls.length ? [{ published, urls }] : [];
+  }).sort((a, b) => b.published.localeCompare(a.published));
+}
+
+/** The trains guaranteed on CP's strike days, where a ruling lists them in a way that can be read. */
+async function cpTrains(get: Fetch, log: (m: string) => void, today: string): Promise<GuaranteedDays> {
+  const xml = await (await get(RULINGS)).text();
+  if (!xml.includes('<rss')) throw new Error('not a feed');
+  const read = await Promise.all(rulingsIn(xml, today).map(async ({ published, urls }) => {
+    try {
+      const days = await readRuling(await Promise.all(urls.map(async (u) => new Uint8Array(await (await get(u)).arrayBuffer()))), published);
+      log(`cp: the ruling of ${published} ${Object.keys(days).length ? `lists the trains for ${Object.keys(days).join(', ')}` : 'has no list of trains that can be read'}`);
+      return days;
+    } catch (e) {
+      log(`cp: could not use the ruling of ${published}: ${(e as Error).message}`);
+      return {};
+    }
+  }));
+  // The newest is first, and wins.
+  return Object.assign({}, ...read.reverse()) as GuaranteedDays;
+}
+
 /** Looks for strikes. A source that fails is left out, as no strike is worth going without a new site. */
 export async function findStrikes(g: Gtfs | undefined, get: Fetch = politeFetch, log: (m: string) => void = console.log, today = inPorto(Date.now()).date): Promise<Strikes | null> {
   let answered = 0;
@@ -190,7 +229,7 @@ export async function findStrikes(g: Gtfs | undefined, get: Fetch = politeFetch,
       }
     }
   };
-  const [own, cp, feeds, calendar, metro] = await Promise.all([
+  const [own, cp, feeds, calendar, metro, trains] = await Promise.all([
     attempt('Metro do Porto', () => metroNews(get), []),
     attempt('CP', async () => {
       const list = (await (await get(CP_NOTICES)).json()) as { item: CpNotice[] };
@@ -204,6 +243,7 @@ export async function findStrikes(g: Gtfs | undefined, get: Fetch = politeFetch,
     }, []))),
     Promise.all(CALENDAR.map(([op, page]) => attempt(`calendar ${op}`, async () => ({ op, days: readCalendar(await (await get(calendarPage(page))).text(), today) }), { op, days: [] }))),
     g ? attempt('timetables', () => metroTimetables(g, get, log), { days: {}, timetables: {} }) : { days: {}, timetables: {} },
+    attempt('CP rulings', () => cpTrains(get, log, today), {}),
   ]);
   if (!answered) return null;
   const announced = strikeDays([...own, ...feeds.flat()].filter((a) => a.published >= addDays(today, -NEWS_DAYS)));
@@ -214,14 +254,14 @@ export async function findStrikes(g: Gtfs | undefined, get: Fetch = politeFetch,
     announced[op] = [...new Set(announced[op])].filter((d) => d >= addDays(today, -2)).sort();
     if (announced[op].length) log(`strikes: ${op}: ${announced[op].join(', ')}`);
   }
-  return withHand(announced, metro);
+  return withHand(announced, metro, trains);
 }
 
 /** The strikes, looked for once a day. What was found is kept in a file, as building single days would ask each time. */
 export async function strikesNow(dir: string, g: Gtfs | undefined): Promise<Strikes> {
   const file = join(dir, 'strikes.json');
   const old = existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as Strikes) : null;
-  const again = (s: Strikes) => withHand(s.announced, s.metro);
+  const again = (s: Strikes) => withHand(s.announced, s.metro, s.cp);
   if (old && Date.now() - statSync(file).mtimeMs < 20 * HOUR) return again(old);
   const found = await findStrikes(g);
   if (found) writeFileSync(file, JSON.stringify(found));

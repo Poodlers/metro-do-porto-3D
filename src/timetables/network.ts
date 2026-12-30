@@ -3,6 +3,7 @@ import { addDays, isHoliday } from '../shared/dates.ts';
 import { distance, Path, placeStops } from '../shared/geo.ts';
 import { calmName, COLORS, plain } from '../shared/names.ts';
 import type { Day, LonLat, Model, Network, Pattern, Shape, Stop, Trip } from '../shared/types.ts';
+import { guaranteedOn } from './cpstrike.ts';
 import { areaOf, calendarOf, servicesOn, usableDate, type Gtfs, type GtfsTrip } from './gtfs.ts';
 import { platformOf, Rails, type Platforms } from './rails.ts';
 import { Streets } from './streets.ts';
@@ -327,7 +328,7 @@ interface Stations {
   platforms: Platforms;
 }
 
-function addCp(b: Builder, g: Gtfs, tunnels: LonLat[][], { rails, platforms }: Stations): void {
+function addCp(b: Builder, g: Gtfs, tunnels: LonLat[][], { rails, platforms }: Stations, instead: (date: string) => Instead | undefined): void {
   const cuts = CUTS.map((c) => {
     const stop = [...g.stops.values()].find((s) => plain(s.name) === plain(c.name) || plain(s.name) === plain(c.name).replace('canaveses', 'canavezes'));
     return { ...c, at: stop?.at };
@@ -340,7 +341,7 @@ function addCp(b: Builder, g: Gtfs, tunnels: LonLat[][], { rails, platforms }: S
   addGtfs(b, 'cp', 'CP', g, (t, all) => {
     // Platforms such as 94_2006_4 belong to one station.
     const stops = all.map((s) => ({ ...s, id: s.id.replace(/^(cp:\d+_\d+)_.*$/, '$1') }));
-    const drawn = new Path(g.shapes.get(t.shape) ?? stops.map((s) => s.at));
+    const drawn = upTo(new Path(g.shapes.get(t.shape) ?? stops.map((s) => s.at)), stops);
     if (!coverage(drawn, cuts)) return null;
     const { pts, at } = onPlatforms(rails, drawn, placeStops(drawn, stops.map((s) => s.at)), calls(t));
     const path = new Path(pts);
@@ -364,7 +365,14 @@ function addCp(b: Builder, g: Gtfs, tunnels: LonLat[][], { rails, platforms }: S
         keep: [a, z],
       },
     };
-  }, { variant: (t) => calls(t).map((c) => c.platform ?? '').join() });
+  }, { variant: (t) => calls(t).map((c) => c.platform ?? '').join(), instead });
+}
+
+/** On a strike day a train may run only part of its line, and then the rest is cut off. */
+function upTo(drawn: Path, stops: Stop[]): Path {
+  const at = placeStops(drawn, stops.map((s) => s.at));
+  const [from, to] = [at[0], at[at.length - 1]];
+  return from < 1000 && drawn.length - to < 1000 ? drawn : new Path(drawn.slice(from, to));
 }
 
 function onPlatforms(rails: Rails, drawn: Path, at: number[], calls: { station: string; platform?: string }[]): { pts: LonLat[]; at: number[] } {
@@ -495,16 +503,18 @@ export class NetworkBuilder {
   build(date: string, sources: Sources, strikes: Strikes = ONLY_BY_HAND): Day {
     const b = new Builder(date, this.laid);
     const add = (g: Gtfs | undefined, timetable: string, put: (g: Gtfs) => void) => (g ? put(g) : b.day.notices.push({ kind: 'missing', timetable }));
+    // A ruling stands even if the strike is then called off, so it only counts while one is announced.
+    const cpOn = (on: string) => (sources.cp && strikes.announced.cp.includes(on) ? guaranteedOn(sources.cp, on, strikes.cp) : undefined);
     for (const network of OPERATORS) {
       if (!strikes.announced[network].includes(date)) continue;
-      // Only the metro publishes what it runs on a strike day.
-      const own = network === 'metro' && sources.metro ? strikeOn(sources.metro, date, strikes.metro) : undefined;
+      // STCP and UNIR publish nothing of what they run on a strike day.
+      const own = network === 'metro' && sources.metro ? strikeOn(sources.metro, date, strikes.metro) : network === 'cp' ? cpOn(date) : undefined;
       b.day.notices.push({ kind: 'strike', network, timetable: !!own, ...(own?.notice && { text: own.notice }) });
     }
     add(sources.metro, 'Metro', (g) => addMetro(b, g, new MetroTracer(), strikes));
     addMetrobus(b, this.metrobus, isHoliday(date));
     addTrams(b, this.trams);
-    add(sources.cp, 'CP', (g) => addCp(b, g, this.tunnels, this.stations));
+    add(sources.cp, 'CP', (g) => addCp(b, g, this.tunnels, this.stations, cpOn));
     add(sources.stcp, 'STCP', (g) => addStcp(b, g, (pts) => this.onStreets(pts)));
     add(sources.unir, 'UNIR', (g) => addUnir(b, g));
     return b.day;

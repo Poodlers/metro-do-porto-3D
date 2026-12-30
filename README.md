@@ -72,7 +72,7 @@ Then open http://localhost:5180. The first start downloads the timetables; after
 The site runs on Vercel, with no server of its own:
 
 - `npm run build` downloads the timetables and writes a file for each day, from yesterday to 16 days ahead. It fails if a timetable cannot be had, which leaves the site online as it was.
-- The same build looks for strikes, and the menu and the Trip Planner warn of them on the days they are for. It reads the notices of Metro do Porto and CP, the calendar of [Greves Hoje](https://greveshoje.pt), and the news of VIVA! Porto and O Minho. Metro do Porto's strike timetables are read from its PDFs. One that is only described in words can be written into `data/metro-strikes.json` by hand, which also wins over what was found.
+- The same build looks for strikes, and the menu and the Trip Planner warn of them on the days they are for. It reads the notices of Metro do Porto and CP, the calendar of [Greves Hoje](https://greveshoje.pt), and the news of VIVA! Porto and O Minho. Metro do Porto's strike timetables are read from its PDFs, and the trains CP must run from the rulings on minimum service at [ces.pt](https://ces.pt), when they list them in a way that can be read. One that is only described in words can be written into `data/metro-strikes.json` by hand, which also wins over what was found.
 - Live buses are read by the visitor's browser. `api/` holds two small functions for what browsers may not read themselves: CP delays and STCP arrivals.
 - `.github/workflows/daily.yml` asks Vercel for a new build every night. It needs a deploy hook's address in the repository secret `VERCEL_DEPLOY_HOOK`.
 
@@ -84,7 +84,7 @@ The site runs on Vercel, with no server of its own:
 |---|---|
 | STCP | Live, from the city's message broker; if that stops, from the city's slower open-data feed, then the timetable |
 | UNIR | Live, from the open data hub of Lisbon's transport authority; companies that report nothing keep to the timetable |
-| CP | Timetable, corrected by the delay reported for the train's next stop, from a volunteer's feed; a delay holds for 15 minutes when the feed leaves a train out, and a second such feed is the backup |
+| CP | Timetable, corrected by the delay reported for the train's next stop, from a volunteer's feed; a delay holds for 15 minutes when the feed leaves a train out, and a second such feed is the backup. On strike days only the trains guaranteed by the minimum service are shown, if a list of them could be read |
 | Metro | Timetable. The city's broker lists Metro vehicles too, but they carry no time and do not move. On strike days it follows the timetable Metro do Porto publishes for them, if it could be read |
 | metroBus | Published frequency, or live if a bus reports from its lanes |
 | Historic trams | Approximate: their usual hours and frequency. STCP publishes neither live positions nor a timetable file for them |
