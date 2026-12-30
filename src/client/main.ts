@@ -268,7 +268,7 @@ function openStop(id: string): void {
   if (!stop || !fleet) return;
   clearSelection();
   showStop(stop);
-  map.easeTo({ center: stop.at, zoom: Math.max(map.getZoom(), 16.2), padding: room(), duration: 900 });
+  map.easeTo({ center: stands.get(id)?.at ?? stop.at, zoom: Math.max(map.getZoom(), 16.2), padding: room(), duration: 900 });
 }
 
 function showStop(stop: Stop): void {
@@ -553,6 +553,8 @@ async function start(): Promise<void> {
     // There is no page to close here, as there is on the live map.
     if (planning()) return letGo();
     const { x, y } = e.point;
+    const sign = layer.signAt(x, y);
+    if (sign) return openStop(sign);
     const stop = map.queryRenderedFeatures([[x - 7, y - 7], [x + 7, y + 7]], { layers: ['stops-rail', 'names-rail', 'stops-bus', 'names-bus', 'stops-unir', 'names-unir', 'stops-tram', 'names-tram'] })[0];
     if (stop) openStop(String(stop.properties.id));
   });
@@ -561,7 +563,7 @@ async function start(): Promise<void> {
     if (planning()) letGo();
     else home();
   });
-  map.on('mousemove', (e) => (map.getCanvas().style.cursor = (planning() && planner!.cursor) || (overlay.pick(e.point.x, e.point.y) ? 'pointer' : '')));
+  map.on('mousemove', (e) => (map.getCanvas().style.cursor = (planning() && planner!.cursor) || (overlay.pick(e.point.x, e.point.y) || (!planning() && layer.signAt(e.point.x, e.point.y)) ? 'pointer' : '')));
   for (const id of ['stops-rail', 'stops-bus', 'stops-unir', 'stops-tram']) map.on('mouseenter', id, () => (map.getCanvas().style.cursor = 'pointer'));
 
   const picker = $<HTMLInputElement>('picker');

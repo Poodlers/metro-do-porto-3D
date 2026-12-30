@@ -6,7 +6,7 @@ import { inStreet, isBus, type LonLat, type Model, type Network } from '../share
 import { CONSISTS, DOORS, lengthOf, SIGNS } from './consist.ts';
 import { Cabin, cutPlanes, type RoomState } from './cabin.ts';
 import type { LookName } from './dots.ts';
-import { BUILDINGS_FROM } from './map.ts';
+import { BUILDINGS_FROM, pixelsPerMetre } from './map.ts';
 import { Monument } from './monument.ts';
 import { sight } from './fog.ts';
 import { standOn, type Fleet, type Vehicle } from './fleet.ts';
@@ -218,6 +218,44 @@ export class VehicleLayer implements CustomLayerInterface {
     return batch;
   }
 
+  /** The stop whose sign is drawn at a point on screen, in pixels, or null. */
+  signAt(x: number, y: number): string | null {
+    if (!this.planted || this.map.getZoom() < STANDS_FROM) return null;
+    const { clientWidth: w, clientHeight: h } = this.map.getCanvas();
+    const centre = MercatorCoordinate.fromLngLat(this.map.getCenter());
+    const unit = centre.meterInMercatorCoordinateUnits();
+    const { picked } = this;
+    const { lat } = this.map.getCenter();
+    let best: string | null = null;
+    let nearest = Infinity;
+    for (const s of picked ? [picked, ...this.stands.filter((o) => o.id !== picked.id)] : this.stands) {
+      // There are thousands, and this is asked at every move of the mouse.
+      if (Math.abs(s.at[1] - lat) * 111_200 > this.planted.within) continue;
+      const c = MercatorCoordinate.fromLngLat(s.at);
+      const [east, north] = [(c.x - centre.x) / unit, (centre.y - c.y) / unit];
+      if (Math.hypot(east, north) > this.planted.within) continue;
+      const seen = (up: number) => new THREE.Vector4(east, north, up, 1).applyMatrix4(this.camera.projectionMatrix);
+      const size = s === picked ? 1.2 * PICKED[s.network] : 1.2;
+      const { high, wide } = SIZES[s.network];
+      const [foot, top] = [seen(0), seen(high * size)];
+      if (foot.w <= 0 || top.w <= 0) continue;
+      const at = (v: THREE.Vector4): [number, number] => [((v.x / v.w + 1) / 2) * w, ((1 - v.y / v.w) / 2) * h];
+      const [[x0, y0], [x1, y1]] = [at(foot), at(top)];
+      // How far the point is from the line up its middle. Signs face the viewer, so they are as wide as they are, seen from there.
+      const long = (x1 - x0) ** 2 + (y1 - y0) ** 2;
+      const f = long ? Math.min(1, Math.max(0, ((x - x0) * (x1 - x0) + (y - y0) * (y1 - y0)) / long)) : 0;
+      const half = (wide * size * pixelsPerMetre(this.map.getZoom()) * this.nearness(foot.w)) / 2;
+      if (Math.hypot(x - x0 - f * (x1 - x0), y - y0 - f * (y1 - y0)) > Math.max(7, half) || foot.w >= nearest) continue;
+      [best, nearest] = [s.id, foot.w];
+    }
+    return best;
+  }
+
+  /** How much larger something at a depth looks than in the middle of the view. */
+  private nearness(depth: number): number {
+    return new THREE.Vector4(0, 0, 0, 1).applyMatrix4(this.camera.projectionMatrix).w / depth;
+  }
+
   render(_gl: WebGLRenderingContext | WebGL2RenderingContext, args: CustomRenderMethodInput): void {
     if (!this.fleet) return;
     // Work in metres around the middle of the view, which keeps the numbers small enough to be exact.
@@ -358,7 +396,7 @@ export class VehicleLayer implements CustomLayerInterface {
   /** Signs stand still, so they are only placed again once the view has moved well away from where they were. */
   private placeStands(zoom: number, centre: MercatorCoordinate, unit: number, reach: number): void {
     const parts = Object.values(this.signs).flat();
-    if (zoom < 15.2) {
+    if (zoom < STANDS_FROM) {
       for (const { mesh } of parts) mesh.visible = false;
       return;
     }
@@ -396,6 +434,12 @@ export class VehicleLayer implements CustomLayerInterface {
   }
 }
 
+/** Signs are drawn from this zoom up. */
+const STANDS_FROM = 15.2;
+/** Metres from the ground to the top of each sign, and across it. */
+const SIZES: Record<Network, { high: number; wide: number }> = {
+  stcp: { high: 2.9, wide: 0.9 }, unir: { high: 2.9, wide: 1.1 }, tram: { high: 3.3, wide: 1 }, metro: { high: 4.1, wide: 1.1 }, cp: { high: 3.75, wide: 1.9 }, metrobus: { high: 4.3, wide: 1.6 },
+};
 /** How many times larger the sign of the picked stop is. Those in the street are small, and a shelter must not reach the lane. */
 const PICKED: Record<Network, number> = { stcp: 1.9, unir: 1.9, tram: 1.7, metro: 1.5, cp: 1.5, metrobus: 1.25 };
 

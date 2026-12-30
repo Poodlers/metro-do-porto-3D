@@ -155,7 +155,7 @@ export const besideSign = { 'text-translate': CLEAR, 'icon-translate': CLEAR, 't
 
 export function addLayers(map: MapLibre, vehicles: VehicleLayer): void {
   const labels = map.getStyle().layers.find((l) => l.type === 'symbol')?.id;
-  for (const id of ['beds', 'stripes', 'construction', 'route', 'stops', 'names', 'picked', 'apart']) map.addSource(id, { type: 'geojson', data: EMPTY });
+  for (const id of ['beds', 'stripes', 'construction', 'route', 'stops', 'picked', 'apart']) map.addSource(id, { type: 'geojson', data: EMPTY });
   const add = (layer: LayerSpecification) => map.addLayer(layer, labels);
   const tunnel = (under: string, over: string): ExpressionSpecification => ['case', ['get', 'tunnel'], under, over];
 
@@ -228,18 +228,18 @@ export function addLayers(map: MapLibre, vehicles: VehicleLayer): void {
   const font = ['Noto Sans Bold'];
   for (const [id, network, minzoom, ink] of [['names-unir', 'unir', 16.8, '#a03c1c'], ['names-bus', 'stcp', 16.4, '#14598a'], ['names-tram', 'tram', 15.2, '#6f3f0c']] as const)
     map.addLayer({
-      id, type: 'symbol', source: 'names', minzoom, filter: ['==', ['get', 'network'], network],
+      id, type: 'symbol', source: 'stops', minzoom, filter: ['==', ['get', 'network'], network],
       layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Regular'], 'text-size': 11, ...labelled },
       paint: { 'text-color': ink, 'text-halo-color': '#ffffff', 'text-halo-width': 1.4, ...besideSign },
     });
   map.addLayer({
-    id: 'names-rail', type: 'symbol', source: 'names', minzoom: 11.6, filter: ['!', STREET],
+    id: 'names-rail', type: 'symbol', source: 'stops', minzoom: 11.6, filter: ['!', STREET],
     layout: { 'text-field': ['get', 'name'], 'text-font': font, 'text-size': ['interpolate', ['linear'], ['zoom'], 12, 11, 16, 14], 'icon-size': ['interpolate', ['linear'], ['zoom'], 12, 1, 16, 14 / 11], ...labelled },
     paint: { 'text-color': '#16191d', 'text-halo-color': '#ffffff', 'text-halo-width': 1.6, ...besideSign },
   });
   // The stop whose arrivals are open, over all the others and seen from any distance.
   map.addLayer({
-    id: 'picked-ring', type: 'circle', source: 'picked', filter: ['!', ['get', 'sign']],
+    id: 'picked-ring', type: 'circle', source: 'picked',
     paint: {
       'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, 7, 15, 11, 18, 20],
       'circle-color': ['get', 'color'], 'circle-opacity': 0.22, 'circle-stroke-color': ['get', 'color'],
@@ -248,7 +248,7 @@ export function addLayers(map: MapLibre, vehicles: VehicleLayer): void {
     },
   });
   map.addLayer({
-    id: 'picked-name', type: 'symbol', source: 'picked', filter: ['get', 'sign'],
+    id: 'picked-name', type: 'symbol', source: 'picked',
     // It keeps its place whatever else is there, and its usual name gives way to it.
     layout: { 'text-field': ['get', 'name'], 'text-font': font, 'text-size': 17, 'icon-size': 17 / 11, 'text-allow-overlap': true, 'icon-allow-overlap': true, ...labelled },
     paint: { 'text-color': '#16191d', 'text-halo-color': '#ffffff', 'text-halo-width': 2.4, ...besideSign },
@@ -271,20 +271,18 @@ type Setter = { setData(data: unknown): void };
 
 const set = (map: MapLibre, id: string, data: unknown) => (map.getSource(id) as unknown as Setter).setData(data);
 
-/** Draws the routes to show, and returns the stops they call at. Their names are written where their signs stand. */
+/** Draws the routes to show, and returns the stops they call at. They are marked where their signs stand, which can be far from where a station is mapped. */
 export function showRoutes(map: MapLibre, day: Day, paths: Path[], stands: Map<string, Stand>, shown: Shown): Set<string> {
   const stops = stopPoints(day, shown);
   set(map, 'beds', trackBeds(day, paths, shown));
   set(map, 'stripes', stripes(day, paths, shown));
-  set(map, 'stops', stops);
-  set(map, 'names', { ...stops, features: stops.features.map((f) => ({ ...f, geometry: { type: 'Point', coordinates: stands.get(f.properties!.id)?.at ?? day.stops[f.properties!.id].at } })) });
+  set(map, 'stops', { ...stops, features: stops.features.map((f) => ({ ...f, geometry: { type: 'Point', coordinates: stands.get(f.properties!.id)?.at ?? day.stops[f.properties!.id].at } })) });
   return new Set(stops.features.map((f) => String(f.properties!.id)));
 }
 
 /** Marks one stop above all others, or none. */
 export function showPickedStop(map: MapLibre, stop: Stop | null, sign?: LonLat): void {
-  const point = (at: LonLat, isSign: boolean) => ({ type: 'Feature', properties: { name: stop!.name, network: stop!.network, color: COLORS[stop!.network], sign: isSign }, geometry: { type: 'Point', coordinates: at } });
-  set(map, 'picked', stop ? { type: 'FeatureCollection', features: [point(stop.at, false), point(sign ?? stop.at, true)] } : EMPTY);
+  set(map, 'picked', stop ? { type: 'Feature', properties: { name: stop.name, network: stop.network, color: COLORS[stop.network] }, geometry: { type: 'Point', coordinates: sign ?? stop.at } } : EMPTY);
 }
 
 export function showConstruction(map: MapLibre, construction: LonLat[]): void {
