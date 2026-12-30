@@ -282,6 +282,9 @@ export function showRoutes(map: MapLibre, day: Day, paths: Path[], stands: Map<s
 
 /** Marks one stop above all others, or none. */
 export function showPickedStop(map: MapLibre, stop: Stop | null, sign?: LonLat): void {
+  // The ring takes the place of its usual dot.
+  const seen = stop ? (['case', ['==', ['get', 'id'], stop.id], 0, 1] satisfies ExpressionSpecification) : 1;
+  for (const id of ['stops-rail', 'stops-bus', 'stops-unir', 'stops-tram']) for (const part of ['circle-opacity', 'circle-stroke-opacity'] as const) map.setPaintProperty(id, part, seen);
   set(map, 'picked', stop ? { type: 'Feature', properties: { name: stop.name, network: stop.network, color: COLORS[stop.network] }, geometry: { type: 'Point', coordinates: sign ?? stop.at } } : EMPTY);
 }
 
