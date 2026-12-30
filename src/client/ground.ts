@@ -5,8 +5,8 @@ import HILL from './hill.json';
 
 /** The map is flat, but for the hills at both ends of the Ponte Luís I. This is how high things stand, in metres. */
 
-/** Are the hills there? And how far has the bridge risen, from 0 to 1? Until its model is there, trains stay on the ground. */
-export const risen = { hill: false, bridge: 0 };
+/** How far have the hills and the bridge risen, from 0 to 1? And is its model there? Until then everything stays flat, as neither looks right without the other. */
+export const risen = { hill: 0, bridge: 0, ready: false };
 
 const RAD = Math.PI / 180;
 const NORTH = 111_200;
@@ -46,7 +46,7 @@ export function hillAt(p: LonLat): number {
 }
 
 /** How high the ground is now. */
-export const ground = (p: LonLat): number => (risen.hill ? hillAt(p) : 0);
+export const ground = (p: LonLat): number => (risen.hill ? hillAt(p) * risen.hill : 0);
 
 /** The upper deck so many metres from the middle of the bridge towards Gaia: how far to the left the middle of its tracks is, and how high. */
 export function deck(along: number): { middle: number; high: number } {

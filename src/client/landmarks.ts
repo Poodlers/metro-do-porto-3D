@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { LonLat } from '../shared/types.ts';
 import { ground, onLowerDeck, risen } from './ground.ts';
-import { BUILDINGS_FROM, BUILDINGS_RISE, pixelsPerMetre } from './map.ts';
+import { grownAt, pixelsPerMetre } from './map.ts';
 import { Tourists } from './tourists.ts';
 import { LANDMARKS, PONTE, type Landmark } from './sights.ts';
 
@@ -30,7 +30,6 @@ interface Ribbon {
 interface Standing extends Landmark {
   body: THREE.Group;
   asked: boolean;
-  here: boolean;
   /** The colour of a line that crosses it: up close, and from afar. */
   lines: { near?: THREE.Object3D; far?: THREE.Object3D };
 }
@@ -51,7 +50,7 @@ export class Landmarks {
     lights: THREE.Light[],
     private loaded: (name: string) => void,
   ) {
-    this.all = LANDMARKS.map((l) => ({ ...l, body: new THREE.Group(), asked: false, here: false, lines: {} }));
+    this.all = LANDMARKS.map((l) => ({ ...l, body: new THREE.Group(), asked: false, lines: {} }));
     for (const { body, turned } of this.all) body.rotation.z = (turned * Math.PI) / 180;
     this.scene.add(...lights, ...this.all.map((l) => l.body));
   }
@@ -116,7 +115,7 @@ export class Landmarks {
       l.lines = { near: scene.getObjectByName('line-near'), far: scene.getObjectByName('line-far') };
       l.body.add(scene);
       if (l.name === PONTE) l.body.add((this.tourists = new Tourists()).group);
-      l.here = true;
+      if (l.name === PONTE) risen.ready = true;
       this.loaded(l.name);
     } catch (e) {
       console.warn('No landmark', l.name, e);
@@ -126,8 +125,8 @@ export class Landmarks {
   /** `reach` is how many metres from `centre` things can still be seen. */
   draw(renderer: THREE.WebGLRenderer, camera: THREE.Camera, centre: MercatorCoordinate, unit: number, zoom: number, reach: number): void {
     // They rise from the ground together with the buildings.
-    const grown = Math.min(1, (zoom - BUILDINGS_FROM) / BUILDINGS_RISE);
-    risen.bridge = grown > 0 && this.all.some((l) => l.name === PONTE && l.here) ? grown : 0;
+    const grown = grownAt(zoom);
+    risen.bridge = risen.ready ? grown : 0;
     if (grown <= 0) return;
     this.widen(zoom);
     let any = false;

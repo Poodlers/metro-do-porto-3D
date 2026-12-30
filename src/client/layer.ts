@@ -91,7 +91,7 @@ export class VehicleLayer implements CustomLayerInterface {
   /** The stop whose sign stands out. */
   picked: Stand | null = null;
   /** Where, how far around and for which stops the signs were last placed. */
-  private planted: { stands: Stand[]; picked: Stand | null; at: MercatorCoordinate; within: number; hill: boolean } | null = null;
+  private planted: { stands: Stand[]; picked: Stand | null; at: MercatorCoordinate; within: number; hill: number } | null = null;
 
   private map!: MapLibre;
   private renderer!: THREE.WebGLRenderer;

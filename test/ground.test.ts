@@ -43,15 +43,15 @@ test('Line D rides down to São Bento without a jump, and Aliados and the quays 
 
 test('Trains go over the top once the bridge is there, and buses below', () => {
   const p = rails(20);
-  Object.assign(risen, { hill: false, bridge: 0 });
+  Object.assign(risen, { hill: 0, bridge: 0 });
   expect(standing({ network: 'metro' }, p)).toBe(0);
   risen.bridge = 0.5;
   expect(standing({ network: 'metro' }, p)).toBe(BRIDGE.high / 2);
-  Object.assign(risen, { hill: true, bridge: 1 });
+  Object.assign(risen, { hill: 1, bridge: 1 });
   expect(standing({ network: 'metro' }, p)).toBe(BRIDGE.high);
   expect(standing({ network: 'stcp' }, p)).toBe(0);
   expect(ground(rails(250))).toBeGreaterThan(43);
-  Object.assign(risen, { hill: false, bridge: 0 });
+  Object.assign(risen, { hill: 0, bridge: 0 });
 });
 
 test('Only the part of a line on the bridge is taken off the ground, in both directions', () => {

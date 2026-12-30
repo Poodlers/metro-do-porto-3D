@@ -24,6 +24,8 @@ const STYLE = 'https://tiles.openfreemap.org/styles/positron';
 export const BUILDINGS_FROM = 14.5;
 /** Zoom levels it takes them to reach their full height. */
 export const BUILDINGS_RISE = 0.6;
+/** How far they have risen, from 0 to 1. */
+export const grownAt = (zoom: number): number => Math.min(1, Math.max(0, (zoom - BUILDINGS_FROM) / BUILDINGS_RISE));
 const EMPTY = { type: 'FeatureCollection' as const, features: [] };
 
 /** Is this a stop in the street, of buses or historic trams? */
@@ -322,9 +324,7 @@ export function liftLine(map: MapLibre): void {
   }
 }
 
-/** The hill is there from this zoom up. */
-const HILL_FROM = 13;
-/** Raises the hills of Gaia and Porto. Only while they are in view, as the map is drawn in another way then. */
+/** Raises the hills of Gaia and Porto, together with the bridge between them. Only while they are in view, as the map is drawn in another way then. */
 export function raiseHill(map: MapLibre): void {
   addProtocol('hill', async ({ url }) => {
     const [z, x, y] = url.split('/').slice(-3).map(Number);
@@ -335,15 +335,28 @@ export function raiseHill(map: MapLibre): void {
   map.addSource('hill', { type: 'raster-dem', tiles: ['hill://{z}/{x}/{y}'], tileSize: DEM, minzoom: 12, maxzoom: 14, ...HEIGHTS });
   const first = map.getStyle().layers.find((l) => l.type === 'line')?.id;
   map.addSource('hill-shade', { type: 'raster-dem', tiles: ['hill://{z}/{x}/{y}'], tileSize: DEM, minzoom: 12, maxzoom: 14, ...HEIGHTS, bounds });
-  map.addLayer({ id: 'hill-shade', type: 'hillshade', source: 'hill-shade', minzoom: HILL_FROM, paint: { 'hillshade-exaggeration': 0.45, 'hillshade-shadow-color': '#6d7466', 'hillshade-accent-color': '#8d9484', 'hillshade-highlight-color': '#ffffff' } }, first);
+  map.addLayer({ id: 'hill-shade', type: 'hillshade', source: 'hill-shade', minzoom: BUILDINGS_FROM, layout: { visibility: 'none' }, paint: { 'hillshade-exaggeration': ['interpolate', ['linear'], ['zoom'], BUILDINGS_FROM, 0, BUILDINGS_FROM + BUILDINGS_RISE, 0.45], 'hillshade-shadow-color': '#6d7466', 'hillshade-accent-color': '#8d9484', 'hillshade-highlight-color': '#ffffff' } }, first);
   const check = () => {
     const { clientWidth, clientHeight } = map.getCanvas();
     const { lng, lat } = map.getCenter();
-    const seen = map.getZoom() >= HILL_FROM && facesHill([lng, lat], map.getBearing(), map.getPitch(), Math.max(clientWidth, clientHeight) / pixelsPerMetre(map.getZoom()));
-    if (seen === risen.hill) return;
-    risen.hill = seen;
-    map.setTerrain(seen ? { source: 'hill', exaggeration: 1 } : null);
+    const zoom = map.getZoom();
+    const seen = risen.ready && zoom > BUILDINGS_FROM && facesHill([lng, lat], map.getBearing(), map.getPitch(), Math.max(clientWidth, clientHeight) / pixelsPerMetre(zoom));
+    const up = seen ? grownAt(zoom) : 0;
+    if (up === risen.hill) return;
+    const before = risen.hill;
+    risen.hill = up;
+    if (!up || !before) {
+      map.setLayoutProperty('hill-shade', 'visibility', up ? 'visible' : 'none');
+      map.setTerrain(up ? { source: 'hill', exaggeration: up } : null);
+      return;
+    }
+    // Setting it anew in every frame would have all the tiles drawn again.
+    const terrain = map.terrain as unknown as { exaggeration: number; coverage: { exaggeration: number }; resetElevationCache(): void };
+    terrain.exaggeration = terrain.coverage.exaggeration = up;
+    terrain.resetElevationCache();
   };
+  // The model of the bridge may also come while the map stands still.
+  map.on('render', check);
   map.on('move', check);
   check();
 }
