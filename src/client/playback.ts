@@ -361,11 +361,18 @@ export class Playback {
         const at = { at: spot, up, platform: on.platform ?? undefined };
         if (going < 1) return { view: along(on, spot, 62, 21.6), footing: here(on, { ...at, heading: bearing(on.spot, on.before), mood: 'walk' }), pace: 9 };
         const facing = on.platform ? on.out + 180 + turnTo(on.out + 180, coming) * 0.45 : on.look + 180;
+        // Down at Trindade the camera stays on the platform with him, looking the way the train comes from: from any farther away one would see the walls from outside.
+        const deep = isDeep(on);
+        const inside = (): View => {
+          const eye = away(away(spot, 5.2, coming + 180), 0.9, on.out);
+          const aim = away(away(spot, 2.5, coming), 0.5, on.out + 180);
+          return { ...shot({ at: eye, up: up + 2.2 }, { at: aim, up: up + 1.2 }, high, INDOORS), haste: 2.2 };
+        };
         if (beat.act === 'wait') {
           const watch = seconds % 3.2 > 1.5 || beat.length < 2;
-          return { view: on.platform ? along(on, spot, 62, 21.8) : { ...beside(on), bearing: on.look + mix(0, 22, ease(part)) }, footing: here(on, { ...at, heading: facing, mood: watch ? 'watch' : 'tap' }), pace: 0 };
+          return { view: deep ? inside() : on.platform ? along(on, spot, 62, 21.8) : { ...beside(on), bearing: on.look + mix(0, 22, ease(part)) }, footing: here(on, { ...at, heading: facing, mood: watch ? 'watch' : 'tap' }), pace: 0 };
         }
-        return { view: along(on, spot, 50, 20.6), footing: here(on, { ...at, heading: facing + turnTo(facing, coming) * 0.6 * ease(part, 0.1, 0.4), mood: part < 0.45 ? 'tap' : 'glad' }), pace: 0 };
+        return { view: deep ? inside() : along(on, spot, 50, 20.6), footing: here(on, { ...at, heading: facing + turnTo(facing, coming) * 0.6 * ease(part, 0.1, 0.4), mood: part < 0.45 ? 'tap' : 'glad' }), pace: 0 };
       }
       case 'board': return this.boarding(ride, seconds, beat.length, size);
       case 'sit':
@@ -643,7 +650,11 @@ export class Playback {
 
   /** Whether everything is somewhere else than a moment ago, behind the veil. */
   private jumped({ index, beat }: Moment): boolean {
-    return index !== this.shown && (this.script.beats[this.shown]?.act === 'down' || beat.act === 'up');
+    if (index === this.shown) return false;
+    const before = this.script.beats[this.shown]?.act;
+    const { on } = this.rides.get(beat.leg) ?? {};
+    // On line D's platforms at Trindade the camera could only turn round through the wall.
+    return before === 'down' || beat.act === 'up' || (before === 'cross' && !!on && isDeep(on));
   }
 
   /** Doors, driver and all that is seen of the inside. */
@@ -788,8 +799,10 @@ const INDOORS = 56;
 const settledAt = ({ driver }: Room) => BOARD.step[1] + (driver === null ? 0 : BOARD.hello);
 const SEATED = new Set<Act>(['sit', 'gaze', 'out']);
 
+/** Is this one of line D's platforms at Trindade, with its walls around? */
+const isDeep = ({ inside: p }: Call) => !!p && !floorOf(p);
 /** Line D's platforms at Trindade are narrow: how far from the train the camera can be there. */
-const roomFor = ({ inside: p }: Call, metres: number) => (p && !floorOf(p) ? Math.min(metres, 2.9) : metres);
+const roomFor = (call: Call, metres: number) => (isDeep(call) ? Math.min(metres, 2.9) : metres);
 
 /** What is seen of Trindade at one end of a ride. */
 const floorAt = ({ inside: p }: Call): Partial<Footing> => (p ? { station: floorOf(p) ? 'high' : 'low' } : {});

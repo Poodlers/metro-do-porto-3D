@@ -11,7 +11,6 @@ const BOX = 9.2;
 const WHITE = 0xe9ebea;
 const GRANITE = 0x9b9ea1;
 const STONE = 0x6f7376;
-const DARK = 0x1b1d20;
 const STEEL = 0xb9bec3;
 const YELLOW = 0xf5c518;
 /** Platforms of line D, from south to north. */
@@ -113,8 +112,8 @@ class Builder {
   }
 
   /** A ceiling with any four corners. Light from above would leave it dark. */
-  cover(a: Place, b: Place, c: Place, d: Place): void {
-    this.lights.push(Builder.paint(Builder.face(a, b, c, d), 0xcfd2d1));
+  cover(a: Place, b: Place, c: Place, d: Place, color = 0xcfd2d1): void {
+    this.lights.push(Builder.paint(Builder.face(a, b, c, d), color));
   }
 
   panel(texture: THREE.Texture, wide: number, high: number, at: Place, facing: number): void {
@@ -267,6 +266,86 @@ function rails(b: Builder, line: Flat[], z: number): void {
 /** How much higher than the street, and so the tracks, the platforms are. */
 export const DROP = 0.265;
 
+/** The middle between line D's two tracks, from either end of the platforms on into the tunnels. */
+const TO_SOUTH: Flat[] = [[-33.05, SOUTH], [-33.05, -53], [-34.2, -73], [-36.2, -93], [-40.2, -113], [-46.2, -132], [-53.3, -150]];
+const TO_NORTH: Flat[] = [[-33, NORTH], [-32.85, 107], [-32.8, 170]];
+/** From the middle of a tunnel to its walls, up to where its vault begins and up to its crown. */
+const VAULT = { half: 3.95, spring: 3.3, crown: 5.9 };
+/** Its walls and vault, from the right to the left of whoever goes in. */
+const ARCH: Flat[] = [[VAULT.half, -DROP], [VAULT.half, 1.6], ...Array.from({ length: 13 }, (_, i): Flat => {
+  const a = (i / 12) * Math.PI;
+  return [Math.cos(a) * VAULT.half, VAULT.spring + Math.sin(a) * (VAULT.crown - VAULT.spring)];
+}), [-VAULT.half, 1.6], [-VAULT.half, -DROP]];
+/** Metres between its lamps. */
+const LAMPS = 12;
+
+/** A tunnel for both tracks, from its mouth at the end of the platforms to where it is too dark to see. */
+function tunnel(b: Builder, middle: Flat[]): void {
+  // A ring every few metres, square to the way it goes.
+  const cum = middle.map((_, i) => middle.slice(1, i + 1).reduce((sum, p, k) => sum + Math.hypot(p[0] - middle[k][0], p[1] - middle[k][1]), 0));
+  const long = cum[cum.length - 1];
+  const at = (m: number): Flat => {
+    const i = Math.max(1, cum.findIndex((c) => c >= m - 1e-6));
+    const f = (m - cum[i - 1]) / (cum[i] - cum[i - 1]);
+    return [middle[i - 1][0] + (middle[i][0] - middle[i - 1][0]) * f, middle[i - 1][1] + (middle[i][1] - middle[i - 1][1]) * f];
+  };
+  const step = LAMPS / 4;
+  const count = Math.floor(long / step);
+  const rings = Array.from({ length: count + 1 }, (_, i) => {
+    const [p, q] = [at(Math.max(0, i * step - 2)), at(Math.min(long, i * step + 2))];
+    const reach = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    const right: Flat = i ? [(q[1] - p[1]) / reach, -(q[0] - p[0]) / reach] : [Math.sign(q[1] - p[1]), 0];
+    const [x, y] = at(i * step);
+    return (side: number, up: number): Place => [x + right[0] * side, y + right[1] * side, up];
+  });
+  const shade = (color: number, light: number) => new THREE.Color(color).multiplyScalar(light).getHex();
+  const { half } = VAULT;
+  for (let i = 0; i < count; i++) {
+    const [near, far] = [rings[i], rings[i + 1]];
+    // Darker the farther in, but for the light around each lamp.
+    const deep = 1 - 0.8 * Math.min(1, (i * step) / 100);
+    const lit = i % 4 === 1 || i % 4 === 2;
+    const light = deep * (lit ? 1 : 0.72);
+    for (let k = 1; k < ARCH.length; k++) {
+      const [[s0, u0], [s1, u1]] = [ARCH[k - 1], ARCH[k]];
+      const above = Math.max(0, (u0 + u1) / 2 - 2.6) / 3.3;
+      b.cover(far(s0, u0), near(s0, u0), near(s1, u1), far(s1, u1), shade(u1 <= 1.6 && u0 <= 1.6 ? 0x858a8c : 0xa9adab, light * (1 - 0.45 * above)));
+    }
+    b.cover(near(-half, 0.01 - DROP), near(half, 0.01 - DROP), far(half, 0.01 - DROP), far(-half, 0.01 - DROP), shade(0x4b4f52, light));
+    for (const side of [1, -1]) {
+      // A ledge to walk on, and the two rails.
+      const [inner, outer] = [side * (half - 0.55), side * half];
+      const [l, r] = side > 0 ? [inner, outer] : [outer, inner];
+      b.cover(near(l, 0.35), near(r, 0.35), far(r, 0.35), far(l, 0.35), shade(0x9b9ea1, light));
+      const [a, c] = side > 0 ? [near, far] : [far, near];
+      b.cover(c(inner, -DROP), a(inner, -DROP), a(inner, 0.35), c(inner, 0.35), shade(0x6f7376, light));
+      for (const o of [-0.75, 0.75]) {
+        const rail = side * 1.85 + o;
+        b.cover(near(rail - 0.05, 0.08 - DROP), near(rail + 0.05, 0.08 - DROP), far(rail + 0.05, 0.08 - DROP), far(rail - 0.05, 0.08 - DROP), shade(0xb4babf, light));
+      }
+      if (i % 4 !== 1) continue;
+      const lamp = side * (half - 0.06);
+      b.cover(c(lamp, 2.55), a(lamp, 2.55), a(lamp, 2.75), c(lamp, 2.75), 0xfff3d6);
+    }
+  }
+  const last = rings[count];
+  b.cover(last(-half, -DROP), last(half, -DROP), last(half, VAULT.crown), last(-half, VAULT.crown), 0x15171a);
+
+  // The wall around its mouth, with a rim.
+  const [mx, my] = middle[0];
+  const north = middle[1][1] > my;
+  const outline = (by: number) => ARCH.map(([x, up]) => new THREE.Vector2(x === 0 ? 0 : x + Math.sign(x) * by, up + (up > VAULT.spring ? by : 0)));
+  // Drawn facing south, and turned round for the other end.
+  const [left, right] = north ? [BACK2 - mx, BACK1 - mx] : [mx - BACK1, mx - BACK2];
+  const face = new THREE.Shape([[left, -DROP], [right, -DROP], [right, BOX], [left, BOX]].map(([x, y]) => new THREE.Vector2(x, y)));
+  face.holes.push(new THREE.Path(outline(0)));
+  const rim = new THREE.Shape([...outline(0.4), ...outline(0).reverse()]);
+  const put = (shape: THREE.Shape, out: number, color: number) =>
+    b.solid(new THREE.ShapeGeometry(shape).rotateX(Math.PI / 2).translate(0, -out, 0).rotateZ(north ? 0 : Math.PI).translate(mx, my, 0), color);
+  put(face, 0, 0xc4c8c7);
+  put(rim, 0.03, STONE);
+}
+
 /** Line D's platforms and the hall above them. */
 function downstairs(): THREE.Group {
   const b = new Builder();
@@ -314,8 +393,8 @@ function downstairs(): THREE.Group {
   }
   // The box around the tracks, with the mouths of the tunnels.
   b.ceiling([BACK2, SOUTH], [BACK1, NORTH], BOX);
-  b.wall([BACK1, NORTH], [BACK2, NORTH], -DROP, BOX, false, DARK);
-  b.wall([BACK2, SOUTH], [BACK1, SOUTH], -DROP, BOX, false, DARK);
+  tunnel(b, TO_SOUTH);
+  tunnel(b, TO_NORTH);
   for (const x of [-28.6, -37.6]) for (const [s, n] of [[SOUTH, HALL.south - 1], [HALL.north + 1, NORTH]]) b.light([x, s, 4.6], [x, n, 4.6], 0.28);
   for (const y of [-14, 8, 30, 52]) {
     b.panel(nameArt(), 2.6, 0.5, [BACK1 - 0.03, y, 2.3], 270);
