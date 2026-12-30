@@ -675,7 +675,7 @@ export class Playback {
 }
 
 /** How many times its own height the view may move along in a second. */
-const SWEEP = 2;
+const SWEEP = 1.3;
 /** Degrees the camera takes in inside a Vehicle, where there is little room to step back. */
 const INDOORS = 56;
 /** Seconds into boarding at which he is in, and has greeted whom there is to greet. */

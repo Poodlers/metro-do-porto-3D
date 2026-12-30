@@ -28,6 +28,15 @@ interface Way {
   at: number[];
   /** What the clock says as the Vehicle comes to a place, or as it leaves. */
   clock(m: number, leaving?: boolean): number;
+  /** How it goes from each of these places to the next. */
+  stretches: Stretch[];
+}
+
+/** From one stop to the next: seconds to get up to speed and to brake, and all the seconds it takes. */
+interface Stretch {
+  off: number;
+  stop: number;
+  takes: number;
 }
 
 export interface Moment {
@@ -59,6 +68,9 @@ const INSIDE = 1.3;
 /** Seconds a ride stands at each stop on the way, and at all of them together at most. */
 const CALL = 0.4;
 const CALLS = 10;
+/** Seconds a Vehicle takes to get up to speed or to brake; and where it is seen from closer, at both ends of the ride. */
+const RAMP = 0.45;
+const RAMP_CLOSE = 1.8;
 /** Seconds that all of it may take. */
 const LONGEST = 120;
 
@@ -136,22 +148,36 @@ function between(p: number, off: number, stop: number): number {
 
 const standing = (stops: number) => Math.min(CALL, CALLS / Math.max(1, stops));
 
+/** Shares some seconds out over the way so that it cruises at one speed throughout, however far apart the stops are. */
+function paced(at: number[], seconds: number): Stretch[] {
+  const far = at.slice(1).map((m, i) => Math.max(0.1, m - at[i]));
+  const cruising = (speed: number) => far.map((metres, i): Stretch => {
+    const off = i ? RAMP : RAMP_CLOSE;
+    const stop = i < far.length - 1 ? RAMP : RAMP_CLOSE;
+    // Where there is no room to get up to speed, it brakes sooner.
+    const reached = Math.min(1, Math.sqrt((2 * metres) / (speed * (off + stop))));
+    return { off: off * reached, stop: stop * reached, takes: metres / (speed * reached) + ((off + stop) * reached) / 2 };
+  });
+  let [slow, fast] = [0.1, 1e6];
+  for (let i = 0; i < 60; i++) {
+    const speed = Math.sqrt(slow * fast);
+    if (cruising(speed).reduce((sum, x) => sum + x.takes, 0) > seconds) slow = speed;
+    else fast = speed;
+  }
+  return cruising(fast);
+}
+
 /**
  * What the clock says during a ride. It is paced by the distance and not by the timetable, whose whole minutes would have
  * the Vehicle leap over short stretches. At every stop it stands for a moment, however long it waits there.
  */
-function riding({ length, start, end }: Beat, { at, clock }: Way, part: number): number {
-  const stretches = at.length - 1;
-  const stand = standing(stretches - 1);
-  // Longer stretches go a little faster; the first and the last, seen from closer, slower.
-  const shares = at.slice(1).map((m, i) => Math.max(1, m - at[i]) ** 0.75 * (i === 0 || i === stretches - 1 ? 1.5 : 1));
-  const second = (length - stand * (stretches - 1)) / shares.reduce((a, b) => a + b, 0);
+function riding({ length, start, end }: Beat, { at, clock, stretches }: Way, part: number): number {
+  const stand = standing(stretches.length - 1);
   let t = part * length;
-  for (let i = 0; i < stretches; i++) {
-    const takes = shares[i] * second;
-    if (t < takes) return clamp(clock(at[i] + (at[i + 1] - at[i]) * between(t / takes, i ? 0.3 : 0.5, i < stretches - 1 ? 0.3 : 0.5)), start, end);
+  for (const [i, { off, stop, takes }] of stretches.entries()) {
+    if (t < takes) return clamp(clock(at[i] + (at[i + 1] - at[i]) * between(t / takes, off / takes, stop / takes)), start, end);
     t -= takes;
-    if (i === stretches - 1) break;
+    if (i === stretches.length - 1) break;
     if (t < stand) {
       const [comes, leaves] = [clock(at[i + 1]), clock(at[i + 1], true)];
       return clamp(comes + (leaves - comes) * (t / stand), start, end);
@@ -193,11 +219,11 @@ function write(j: Journey): Beat[] {
       clock += length * inside;
     }
     // Long rides are the most sped up.
-    const way: Way = { at: [], clock: (m, leaving) => timeAt(l.trip, l.pattern, m, leaving) + l.shift };
     const { m } = motionAt(l.trip, l.pattern, clock - l.shift);
-    way.at = [m, ...l.pattern.at.slice(l.on + 1, l.off + 1).filter((x) => x > m + 1)];
-    add('ride', i, clamp(7 + 3.2 * Math.sqrt((there - clock) / 60), 9, 28) + standing(way.at.length - 2) * (way.at.length - 2), clock, there);
-    beats[beats.length - 1].way = way;
+    const at = [m, ...l.pattern.at.slice(l.on + 1, l.off + 1).filter((x) => x > m + 1)];
+    const moving = clamp(8 + 4 * Math.sqrt((there - clock) / 60), 10, 36);
+    add('ride', i, moving + standing(at.length - 2) * (at.length - 2), clock, there);
+    beats[beats.length - 1].way = { at, clock: (x, leaving) => timeAt(l.trip, l.pattern, x, leaving) + l.shift, stretches: paced(at, moving) };
     add('alight', i, TAKES.alight, there, l.end);
     if (isUnder(l, 'off')) add('up', i, TAKES.up, l.end);
   });

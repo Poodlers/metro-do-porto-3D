@@ -105,25 +105,35 @@ it('rides on in one go, standing a moment at every stop', () => {
 it('never leaps ahead, also where the timetable gives a short stretch hardly any time', () => {
   const leg = calling(min(0), 6, 2);
   leg.pattern.at = [0, 6700, 7400, 8100, 9100, 9600, 10000];
-  const { fastest, mean } = watch(scriptOf(journey(leg)), leg);
-  expect(fastest).toBeLessThan(mean * 3);
+  const { tops, mean } = watch(scriptOf(journey(leg)), leg);
+  expect(Math.max(...tops)).toBeLessThan(mean * 2);
 });
 
-/** Follows the Vehicle through a ride: seconds it stands at each stop, and metres a second. */
+it('goes no faster between stops far apart than between others', () => {
+  const leg = calling(min(0), 5, 3);
+  leg.pattern.at = [0, 800, 1600, 5600, 6400, 7200];
+  const { tops } = watch(scriptOf(journey(leg)), leg);
+  // From the second stretch to the one before the last.
+  expect(tops[2] / tops[1]).toBeLessThan(1.05);
+  expect(tops[2] / tops[3]).toBeLessThan(1.05);
+});
+
+/** Follows the Vehicle through a ride: seconds it stands at each stop, and its top speed on each stretch, in metres a second. */
 function watch(s: Script, leg: RideLeg) {
   const b = s.beats.find((x) => x.act === 'ride')!;
   const at = (t: number) => motionAt(leg.trip, leg.pattern, s.at(t).clock).m;
   const STEP = 0.02;
   const still = new Map<number, number>();
-  let fastest = 0;
+  const tops: number[] = leg.pattern.at.slice(1).map(() => 0);
   for (let t = b.from; t + STEP < b.from + b.length; t += STEP) {
     const [now, then] = [at(t), at(t + STEP)];
     expect(then).toBeGreaterThanOrEqual(now - 0.01);
-    fastest = Math.max(fastest, (then - now) / STEP);
+    const on = leg.pattern.at.findIndex((x) => x > now + 1) - 1;
+    if (on >= 0) tops[on] = Math.max(tops[on], (then - now) / STEP);
     const k = leg.pattern.at.findIndex((x) => Math.abs(x - now) < 1);
     if (k > 0 && k < leg.off) still.set(k, (still.get(k) ?? 0) + STEP);
   }
-  return { still, fastest, mean: (at(b.from + b.length) - at(b.from)) / b.length };
+  return { still, tops, mean: (at(b.from + b.length) - at(b.from)) / b.length };
 }
 
 it('sets off while he sits down, and shows the window longest on the first ride', () => {
