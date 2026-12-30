@@ -2,10 +2,22 @@ import { Marker, type IControl, type Map as MapLibre } from 'maplibre-gl';
 import type { LonLat } from '../shared/types.ts';
 import { t } from './i18n.ts';
 
-/** Metres of doubt beyond which the browser only knows the neighbourhood. */
+/** Metres of doubt from which the browser only knows the neighbourhood. */
 const ROUGH = 400;
 /** Milliseconds a message stays. */
 const NOTE = 5000;
+
+export interface Whereabouts {
+  at: LonLat;
+  /** The browser only knows the neighbourhood. */
+  rough: boolean;
+}
+/** Why someone could not be found. */
+export type Lost = 'denied' | 'unknown' | 'outside';
+
+export const whyLost = (why: Lost) => ({ denied: t.hereDenied, unknown: t.hereUnknown, outside: t.hereOutside })[why];
+
+const whereabouts = ({ longitude, latitude, accuracy }: GeolocationCoordinates): Whereabouts => ({ at: [longitude, latitude], rough: accuracy >= ROUGH });
 
 /** The button that takes the map to where the person is, and the dot that marks it and moves along. */
 export class HereControl implements IControl {
@@ -18,8 +30,12 @@ export class HereControl implements IControl {
   /** What the browser calls our asking to be told of every move; null while we do not. */
   private watch: number | null = null;
 
-  /** `go` moves the map, as closely as the position is known. */
-  constructor(private go: (at: LonLat, zoom: number) => void) {}
+  private finding: Promise<Whereabouts | Lost> | null = null;
+  /** Where the person was last seen, within the map; null when that is not known. */
+  known: Whereabouts | null = null;
+
+  /** `go` moves the map there. */
+  constructor(private go: (to: Whereabouts) => void) {}
 
   onAdd(map: MapLibre): HTMLElement {
     this.map = map;
@@ -27,7 +43,7 @@ export class HereControl implements IControl {
     this.button.type = 'button';
     this.button.className = 'maplibregl-ctrl-here';
     this.button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6.5"/><circle class="full" cx="12" cy="12" r="2.6"/><path d="M12 2v3.5M12 18.5V22M2 12h3.5M18.5 12H22"/></svg>';
-    this.button.addEventListener('click', () => this.locate());
+    this.button.addEventListener('click', () => void this.locate());
     this.box.append(this.button);
     this.note.className = 'glass here-note';
     this.note.hidden = true;
@@ -51,26 +67,48 @@ export class HereControl implements IControl {
     this.hiding = window.setTimeout(() => (this.note.hidden = true), NOTE);
   }
 
-  private locate(): void {
-    if (!navigator.geolocation) return this.say(t.hereUnknown);
-    if (this.button.classList.contains('busy')) return;
+  private async locate(): Promise<void> {
+    if (this.finding) return;
+    const found = await this.find();
+    if (typeof found === 'string') return this.say(whyLost(found));
+    this.note.hidden = true;
+    this.go(found);
+  }
+
+  /** Finds the person, asking for leave if need be, and marks the place from then on. Says why when it cannot. */
+  find(): Promise<Whereabouts | Lost> {
     this.button.classList.add('busy');
-    const done = (then: () => void) => {
+    return (this.finding ??= this.seek().finally(() => {
+      this.finding = null;
       this.button.classList.remove('busy');
-      then();
-    };
-    navigator.geolocation.getCurrentPosition(
-      ({ coords }) => done(() => this.show([coords.longitude, coords.latitude], coords.accuracy)),
-      (e) => done(() => this.say(e.code === e.PERMISSION_DENIED ? t.hereDenied : t.hereUnknown)),
-      { enableHighAccuracy: true, timeout: 10_000, maximumAge: 15_000 },
-    );
+    }));
+  }
+
+  private async seek(): Promise<Whereabouts | Lost> {
+    if (!navigator.geolocation) return 'unknown';
+    try {
+      const { coords } = await new Promise<GeolocationPosition>((done, failed) =>
+        navigator.geolocation.getCurrentPosition(done, failed, { enableHighAccuracy: true, timeout: 10_000, maximumAge: 15_000 }));
+      const found = whereabouts(coords);
+      if (!this.map.getMaxBounds()?.contains(found.at)) {
+        this.known = null;
+        return 'outside';
+      }
+      this.mark(found);
+      this.follow();
+      return found;
+    } catch (e) {
+      if ((e as GeolocationPositionError).code !== 1) return 'unknown';
+      this.forget();
+      return 'denied';
+    }
   }
 
   /** Keeps the dot where the person is, without moving the map. */
   private follow(): void {
     if (this.watch !== null || !navigator.geolocation) return;
     this.watch = navigator.geolocation.watchPosition(
-      ({ coords }) => this.mark([coords.longitude, coords.latitude]),
+      ({ coords }) => this.mark(whereabouts(coords)),
       // Out of reach for a while, the last place known stays, but paler.
       (e) => (e.code === e.PERMISSION_DENIED ? this.forget() : this.dot?.getElement().classList.add('lost')),
       { enableHighAccuracy: true, maximumAge: 5000 },
@@ -80,19 +118,14 @@ export class HereControl implements IControl {
   private forget(): void {
     if (this.watch !== null) navigator.geolocation.clearWatch(this.watch);
     this.watch = null;
+    this.known = null;
     this.dot?.remove();
     this.dot = null;
   }
 
-  private show(at: LonLat, accuracy: number): void {
-    if (!this.map.getMaxBounds()?.contains(at)) return this.say(t.hereOutside);
-    this.note.hidden = true;
-    this.mark(at);
-    this.follow();
-    this.go(at, accuracy > ROUGH ? 14 : 16.5);
-  }
-
-  private mark(at: LonLat): void {
+  private mark(found: Whereabouts): void {
+    const { at } = found;
+    if (this.map.getMaxBounds()?.contains(at)) this.known = found;
     if (!this.dot) {
       const el = document.createElement('div');
       el.className = 'here';

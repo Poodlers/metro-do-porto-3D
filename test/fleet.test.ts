@@ -299,3 +299,26 @@ describe('how late the next trips of a bus will be', () => {
     expect(Object.keys(on(1600, -8.63))).not.toContain('200_1_1|350|D1|T7|N4@4700');
   });
 });
+
+describe('many stops at once', () => {
+  it('have the same next departure as each has alone', () => {
+    const f = new Fleet(day);
+    f.report(live([bus()], [{ trip: 'train', delay: 120, time: EPOCH }]), 1200, EPOCH);
+    f.update(1200, EPOCH);
+    const next = f.nextDepartures(['a', 'b', 'c'], 1200);
+    for (const id of ['a', 'b', 'c']) expect(next.get(id)).toEqual(f.departures(id, 1200, 1)[0]);
+    expect(next.get('b')!.in).toBeLessThan(200);
+  });
+
+  it('say nothing of a stop where nothing leaves in the next three hours', () => {
+    expect([...new Fleet(day).nextDepartures(['a', 'b', 'c'], 50_000)]).toEqual([]);
+  });
+
+  it('list the lines that call there, each once, in order', () => {
+    const f = new Fleet(day);
+    expect(f.linesAt(['b']).get('b')).toEqual([
+      { line: '200', color: '#123456' }, { line: 'metroBus', color: '#123456' }, { line: 'U', color: '#123456' },
+    ]);
+    expect(f.linesAt(['nowhere']).get('nowhere')).toBeUndefined();
+  });
+});

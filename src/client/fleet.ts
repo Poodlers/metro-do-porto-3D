@@ -363,21 +363,49 @@ export class Fleet {
   /** The next departures from a stop, from the timetable and known delays. */
   departures(stop: string, now: number, count: number): Arrival[] {
     const out: Arrival[] = [];
+    this.eachDeparture(new Set([stop]), now, (_, a) => out.push(a));
+    return out.sort((a, b) => a.in - b.in).slice(0, count);
+  }
+
+  /** The very next departure from each of many stops, looked up in one go. Stops without one are left out. */
+  nextDepartures(stops: string[], now: number): Map<string, Arrival> {
+    const next = new Map<string, Arrival>();
+    this.eachDeparture(new Set(stops), now, (stop, a) => {
+      if (a.in < (next.get(stop)?.in ?? Infinity)) next.set(stop, a);
+    });
+    return next;
+  }
+
+  /** The lines that call at each of these stops. */
+  linesAt(stops: string[]): Map<string, Pick<Arrival, 'line' | 'color'>[]> {
+    const wanted = new Set(stops);
+    const found = new Map<string, Map<string, string>>();
+    for (const p of this.day.patterns) {
+      for (const s of p.stops) {
+        if (!wanted.has(s)) continue;
+        if (!found.has(s)) found.set(s, new Map());
+        found.get(s)!.set(badgeText(p), p.color);
+      }
+    }
+    const order = (a: { line: string }, b: { line: string }) => a.line.localeCompare(b.line, 'en', { numeric: true });
+    return new Map([...found].map(([s, lines]) => [s, [...lines].map(([line, color]) => ({ line, color })).sort(order)]));
+  }
+
+  private eachDeparture(stops: Set<string>, now: number, found: (stop: string, a: Arrival) => void): void {
     /** Where Live buses are in their own trips. */
     const clocks = new Map([...this.buses.values()].filter((b) => b.exact).map(({ bus }) => [bus.trip, bus.time]));
     this.day.patterns.forEach((p, i) => {
       p.stops.forEach((s, k) => {
-        if (s !== stop || k === p.stops.length - 1) return;
+        if (!stops.has(s) || k === p.stops.length - 1) return;
         if (p.at[k] < p.visible[0] - 100 || p.at[k] > p.visible[1] + 100) return;
         for (const t of this.byPattern[i]) {
           const delay = this.delays.get(t.id);
           const clock = clocks.get(t) ?? now - (delay?.shown ?? 0);
           const wait = t.dep[k] - clock;
-          if (wait >= 0 && wait < 3 * 3600) out.push({ line: badgeText(p), color: p.color, headsign: t.headsign, in: wait, live: !!delay || clocks.has(t), trip: t });
+          if (wait >= 0 && wait < 3 * 3600) found(s, { line: badgeText(p), color: p.color, headsign: t.headsign, in: wait, live: !!delay || clocks.has(t), trip: t });
         }
       });
     });
-    return out.sort((a, b) => a.in - b.in).slice(0, count);
   }
 }
 

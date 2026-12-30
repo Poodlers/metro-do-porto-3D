@@ -40,7 +40,7 @@ Lines 1, 18 and 22, with a model of the old Brill trams. Follow one up close and
 
 ### See what is coming to a stop
 
-Search for a stop or click one. Click an arrival to follow the vehicle that will make it, and keep the stops you use as favourites.
+Search for a stop or click one, or open Nearby for those closest to you. Click an arrival to follow the vehicle that will make it, and keep the stops you use as favourites.
 
 ![Arrivals at the Av. Aliados stop](media/stop.jpg)
 

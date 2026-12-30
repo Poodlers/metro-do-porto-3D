@@ -9,7 +9,7 @@ import { LiveFeeds, quickFetch, readArrivals } from './live.ts';
 import { BusStream } from './stream.ts';
 import { carrier, Fleet, predict, progress, type Vehicle } from './fleet.ts';
 import { MODELS_FROM, VehicleLayer } from './layer.ts';
-import { HereControl } from './here.ts';
+import { HereControl, type Whereabouts } from './here.ts';
 import { language, rememberedLanguage, setLanguage, t, type Language } from './i18n.ts';
 import { NETWORKS } from './lines.ts';
 import { addLayers, createMap, pixelsPerMetre, seeThrough, showConstruction, showNetworks, showPickedStop, showRoofs, showRoute, showRoutes } from './map.ts';
@@ -29,6 +29,7 @@ const off = words(recall('off'));
 const on = new Set<Network>(NETWORKS.map((n) => n.id).filter((n) => !off.includes(n)));
 const filter = new LineFilter();
 const horn = new Horn();
+const here = new HereControl(goHere);
 /** Stops the routes on the map call at. */
 let served = new Set<string>();
 /** Where the sign of each stop stands. */
@@ -107,6 +108,11 @@ const ui = new Ui({
     if (v) horn.ring(v);
   },
   carrier: (a) => carrier(a, running),
+  whereabouts: () => here.known,
+  find: () => here.find(),
+  goHere,
+  next: (stops) => fleet?.nextDepartures(stops, secondsInto(day!) ?? 0) ?? new Map(),
+  linesAt: (stops) => fleet?.linesAt(stops) ?? new Map(),
   ride(v) {
     const from = opened?.id ?? null;
     select(v);
@@ -229,10 +235,10 @@ function glide(v: Vehicle): void {
   map.easeTo({ center: v.at, zoom: Math.max(map.getZoom(), 17.3), pitch: Math.max(map.getPitch(), 58), padding: room(), duration: APPROACH });
 }
 
-/** Looks at where the person is, leaving any Vehicle that was being followed. */
-function goHere(at: LonLat, zoom: number): void {
+/** Looks at where the person is, as closely as that is known, leaving any Vehicle that was being followed. */
+function goHere({ at, rough }: Whereabouts): void {
   following = false;
-  map.easeTo({ center: at, zoom: Math.max(map.getZoom(), zoom), padding: room(), duration: 1200 });
+  map.easeTo({ center: at, zoom: Math.max(map.getZoom(), rough ? 14 : 16.5), padding: room(), duration: 1200 });
 }
 
 function select(v: Vehicle): void {
@@ -330,7 +336,7 @@ async function useDate(date: string): Promise<void> {
       roofs = found;
       findRoofs();
     });
-    ui.useDay(next, (s) => on.has(s.network) && (!filter.active(s.network) || served.has(s.id)));
+    ui.useDay(next, (s) => on.has(s.network) && (!filter.active(s.network) || served.has(s.id)), (s) => stands.get(s.id)?.at ?? s.at);
     applyLive();
     // At midnight, keep open what was open.
     place();
@@ -481,7 +487,7 @@ async function start(): Promise<void> {
   for (const b of document.querySelectorAll<HTMLButtonElement>('#language button')) b.addEventListener('click', () => speak(b.value as Language));
   map = await createMap();
   // Added last, it stands above the zoom buttons.
-  map.addControl(new HereControl(goHere), 'bottom-right');
+  map.addControl(here, 'bottom-right');
   // On a phone these buttons stand above the menu.
   new ResizeObserver(() => document.body.style.setProperty('--menu', `${$('panel').offsetHeight}px`)).observe($('panel'));
   // The map's own buttons exist only now.

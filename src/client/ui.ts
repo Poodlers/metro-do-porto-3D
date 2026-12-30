@@ -1,17 +1,32 @@
-import { plain } from '../shared/names.ts';
-import { isBus, type Day, type Network, type Notice, type Stop } from '../shared/types.ts';
+import { stopCode } from '../shared/names.ts';
+import { isBus, type Day, type LonLat, type Network, type Notice, type Stop } from '../shared/types.ts';
 import { busType } from '../shared/buses.ts';
 import { clockText } from './clock.ts';
 import { h, icon } from './dom.ts';
 import { badgeText, progress, type Vehicle, type Arrival } from './fleet.ts';
 import { favourites, isFavourite, toggleFavourite, type Favourite } from './favourites.ts';
 import { canFilter, type Choice, type Filtered, type LineFilter } from './filter.ts';
+import { whyLost, type Lost, type Whereabouts } from './here.ts';
 import { language, t } from './i18n.ts';
 import { NETWORKS } from './lines.ts';
 import { logo } from './logos.ts';
+import { hasMoved, nearby, type Nearby, type NearStop } from './nearby.ts';
+import { stopSearch } from './search.ts';
 import { recall, remember } from './storage.ts';
 import { SOUNDS } from './horn.ts';
 import { inkOn } from './overlay.ts';
+
+type Badge = Pick<Arrival, 'line' | 'color'>;
+/** A stop nearby on screen, with the parts of it that change. */
+interface NearRow {
+  li: HTMLElement;
+  far: HTMLElement;
+  due: HTMLElement;
+}
+/** Lines named on a stop nearby. The busiest has 27. */
+const BADGES = 5;
+/** Milliseconds between looks at what leaves next from the stops nearby. */
+const RETELL = 5000;
 
 export interface Actions {
   follow(on: boolean): void;
@@ -22,6 +37,15 @@ export interface Actions {
   back(): void;
   /** The Vehicle that will make an arrival, if it is about. */
   carrier(arrival: Arrival): { vehicle: Vehicle; before: boolean } | null;
+  /** Where the person was last seen, if known. */
+  whereabouts(): Whereabouts | null;
+  /** Finds the person, asking for leave if need be. */
+  find(): Promise<Whereabouts | Lost>;
+  /** Moves the map to the person. */
+  goHere(to: Whereabouts): void;
+  /** What leaves next from each of these stops. */
+  next(stops: string[]): Map<string, Arrival>;
+  linesAt(stops: string[]): Map<string, Badge[]>;
   /** Follows a Vehicle picked from a stop. */
   ride(vehicle: Vehicle): void;
   toggle(network: Network): void;
@@ -43,6 +67,11 @@ function minutes(s: number): string {
   return s < 45 ? t.now : m < 60 ? `${m}\u00a0min` : `${Math.floor(m / 60)}\u00a0h\u00a0${m % 60}\u00a0min`;
 }
 export const metresText = (m: number) => (m < 1000 ? `${Math.round(m / 10) * 10}\u00a0m` : `${(m / 1000).toFixed(1).replace('.', t.decimal)}\u00a0km`);
+/** "STCP stop TRD5", for stops with a code. */
+function codeText(s: Pick<Stop, 'id' | 'network'>): string | null {
+  const code = stopCode(s);
+  return code && (s.network === 'unir' ? t.unirStop : t.stcpStop)(code);
+}
 const badge = (text: string, color: string) => h('span', { class: 'badge', '--c': color, '--on': inkOn(color) }, text);
 /** How late a Vehicle is, to the second. */
 export function lateText(late: number | undefined): string {
@@ -105,26 +134,28 @@ export class Ui {
   }
 
   /** The tab open on the first screen. */
-  private tab: 'lines' | 'favourites' = 'lines';
+  private tab: 'lines' | 'nearby' | 'favourites' = 'lines';
   private day: Day | null = null;
   private results: (query: string) => Stop[] = () => [];
+  private near: (at: LonLat, all: boolean) => Nearby = () => ({ stops: [], more: 0, hidden: false });
+  /** The stops nearby are on screen. */
+  private listing = false;
+  /** All stops nearby were asked for. */
+  private allNear = false;
+  /** Why the person was not found, or `null` while looking. */
+  private lost: Lost | null = null;
 
-  useDay(day: Day, shown: (s: Stop) => boolean): void {
+  /** `shown` tells the stops on the map, and `place` where the sign of each stands. */
+  useDay(day: Day, shown: (s: Stop) => boolean, place: (s: Stop) => LonLat): void {
     this.day = day;
-    const order: Record<Network, number> = { metro: 0, cp: 1, metrobus: 2, tram: 3, stcp: 4, unir: 5 };
-    const list = Object.values(day.stops).map((s) => ({ s, key: plain(s.name), code: plain(s.id.split(':')[1]) }));
-    this.results = (query) => {
-      const q = plain(query.trim());
-      return list
-        .filter((x) => shown(x.s) && (x.key.includes(q) || x.code === q))
-        .sort((a, b) => +b.key.startsWith(q) - +a.key.startsWith(q) || order[a.s.network] - order[b.s.network] || a.key.localeCompare(b.key))
-        .slice(0, 14)
-        .map((x) => x.s);
-    };
+    const stops = Object.values(day.stops);
+    this.results = stopSearch(stops, shown);
+    this.near = (at, all) => nearby(at, stops, shown, all, place);
   }
 
   private show(refresh: (() => void) | null, frame: (() => void) | null, ...children: Node[]): void {
     this.stopTurn++;
+    this.listing = false;
     this.refresh = refresh;
     this.frame = frame;
     this.view.replaceChildren(...children);
@@ -140,8 +171,28 @@ export class Ui {
   }
 
   private tabs(): HTMLElement {
-    return h('div', { class: 'tabs', role: 'group' }, ...(['lines', 'favourites'] as const).map((id) =>
-      h('button', { 'aria-pressed': this.tab === id, onclick: () => { this.tab = id; this.act.home(); } }, id === 'favourites' && icon('star'), t.tabs[id])));
+    return h('div', { class: 'tabs', role: 'group' }, ...(['lines', 'nearby', 'favourites'] as const).map((id) =>
+      h('button', { 'aria-pressed': this.tab === id, onclick: () => this.turnTo(id) }, id === 'favourites' && icon('star'), id === 'nearby' && icon('pin'), t.tabs[id])));
+  }
+
+  private turnTo(tab: typeof this.tab): void {
+    const opening = tab === 'nearby' && this.tab !== tab;
+    this.tab = tab;
+    if (opening) this.allNear = false;
+    this.act.home();
+    if (opening) this.find();
+  }
+
+  /** Looks for the person, and moves the map there if the stops nearby are still open by then. */
+  private find(): void {
+    this.lost = null;
+    this.ticked = 0;
+    void this.act.find().then((found) => {
+      this.ticked = 0;
+      // Should the place be forgotten later, it is because leave was withdrawn.
+      this.lost = typeof found === 'string' ? found : 'denied';
+      if (typeof found !== 'string' && this.listing && !this.planning) this.act.goHere(found);
+    });
   }
 
   private star(stop: Favourite, changed?: () => void): HTMLElement {
@@ -158,7 +209,7 @@ export class Ui {
   /** A stop in a list, with its star. */
   private stopRow(s: Favourite, changed?: () => void): HTMLElement {
     const gone = !this.day?.stops[s.id];
-    const kind = s.network === 'stcp' ? t.stcpStop(s.id.split(':')[1]) : t.networks[s.network];
+    const kind = codeText(s) ?? t.networks[s.network];
     return h('li', { class: 'with-star' },
       h('button', { disabled: gone, onclick: () => { this.search.blur(); this.act.openStop(s.id); } },
         h('span', { class: 'mark' }, logo(s.network)),
@@ -172,11 +223,81 @@ export class Ui {
       list.length ? h('ul', { class: 'rows' }, ...list.map((s) => this.stopRow(s, () => this.act.home()))) : h('p', { class: 'note' }, t.noFavourites));
   }
 
+  private nearRow({ stop, metres }: NearStop, lines: Badge[]): NearRow {
+    const far = h('span', {}, metresText(metres));
+    const due = h('small');
+    const code = stopCode(stop);
+    const rest = lines.length - BADGES;
+    const li = h('li', { class: 'with-star near' },
+      h('button', { onclick: () => this.act.openStop(stop.id) },
+        h('span', { class: 'mark' }, logo(stop.network)),
+        h('span', { class: 'grow' },
+          h('span', { class: 'name' }, h('b', {}, stop.name), far),
+          h('span', { class: 'lines' }, code && h('span', {}, code), ...lines.slice(0, BADGES).map((l) => badge(l.line, l.color)), rest > 0 && h('span', {}, `+${rest}`)),
+          due)),
+      this.star(stop));
+    return { li, far, due };
+  }
+
+  /** The stops closest to the person, each with what leaves there next. */
+  private nearby(): void {
+    const list = h('ul', { class: 'rows' });
+    const note = h('p', { class: 'note', role: 'status' });
+    const again = h('button', { class: 'more', onclick: () => this.find() }, t.nearby.again);
+    const more = h('button', { class: 'more', onclick: () => { this.allNear = true; from = null; this.ticked = 0; } });
+    const rows = new Map<string, NearRow>();
+    let from: LonLat | null = null;
+    let found: Nearby = { stops: [], more: 0, hidden: false };
+    let told = -Infinity;
+    const say = (text: string) => { if (note.textContent !== text) note.textContent = text; };
+
+    const order = (at: LonLat) => {
+      from = at;
+      told = -Infinity;
+      found = this.near(at, this.allNear);
+      const lines = this.act.linesAt(found.stops.map((s) => s.stop.id).filter((id) => !rows.has(id)));
+      const focused = document.activeElement;
+      list.replaceChildren(...found.stops.map((s) => {
+        const { id } = s.stop;
+        const row = rows.get(id) ?? this.nearRow(s, lines.get(id) ?? []);
+        rows.set(id, row);
+        row.far.textContent = metresText(s.metres);
+        return row.li;
+      }));
+      if (focused instanceof HTMLElement && list.contains(focused)) focused.focus({ preventScroll: true });
+      more.textContent = t.nearby.more(found.more);
+    };
+    const tell = () => {
+      told = performance.now();
+      const next = this.act.next(found.stops.map((s) => s.stop.id));
+      for (const { stop } of found.stops) {
+        const a = next.get(stop.id);
+        rows.get(stop.id)!.due.replaceChildren(...(a ? [h('b', {}, a.line), ` ${t.nearby.towards(a.headsign)} · ${minutes(a.in)}`] : [t.nearby.nothing]));
+      }
+    };
+
+    const refresh = () => {
+      const spot = this.act.whereabouts();
+      list.hidden = !spot;
+      again.hidden = !!spot || !this.lost;
+      more.hidden = !spot || !found.more;
+      if (!spot) return say(this.lost ? whyLost(this.lost) : t.nearby.looking);
+      if (hasMoved(from, spot.at)) order(spot.at);
+      if (performance.now() - told > RETELL) tell();
+      more.hidden = !found.more;
+      say(found.hidden ? t.nearby.hidden : spot.rough ? t.nearby.rough : '');
+    };
+    this.show(refresh, null, this.tabs(), note, again, list, more);
+    refresh();
+    this.listing = true;
+  }
+
   home(on: Set<Network>, filter: LineFilter, counts: () => Map<Network, { all: number; live: number }>, notices: Notice[]): void {
     this.peek(false);
     this.ride.hidden = true;
     if (document.activeElement !== this.search) this.search.value = '';
     if (this.tab === 'favourites') return this.favourites();
+    if (this.tab === 'nearby') return this.nearby();
     const clear = h('button', { class: 'clear', onclick: () => { this.act.clearFilters(); draw(); } }, t.clear);
     const rows = NETWORKS.map((n) => {
       const chips = h('div', { class: 'chips', role: 'group', 'aria-label': t.linesOf(t.networks[n.id]) });
@@ -295,6 +416,7 @@ export class Ui {
     this.peek(true);
     this.ride.hidden = true;
     this.search.value = '';
+    const code = codeText(stop);
     const list = h('ul', { class: 'rows' });
     const note = h('p', { class: 'note' }, ask ? t.asking : '');
     let drawn = '';
@@ -351,7 +473,7 @@ export class Ui {
         } else if (!ask || failed || fromStcp) scheduled();
       },
       null,
-      h('div', { class: 'head' }, this.back(), logo(stop.network, 24), h('h2', {}, stop.name), this.star(stop)),
+      h('div', { class: 'head' }, this.back(), logo(stop.network, 24), h('div', { class: 'named' }, h('h2', {}, stop.name), code && h('small', {}, code)), this.star(stop)),
       list,
       note,
     );

@@ -55,6 +55,8 @@ img.logo { flex: none; display: block; }
 .dot.live { background: #1f9d5b; box-shadow: 0 0 0 3px rgb(31 157 91 / 0.2); }
 
 .head { display: flex; align-items: center; gap: 9px; padding: 12px 0 8px; }
+.head .named { flex: 1; min-width: 0; }
+.head small { display: block; color: var(--mute); font-size: 13px; }
 .icon { width: 36px; height: 36px; border-radius: 9px; display: grid; place-items: center; flex: none; }
 .icon:hover { background: var(--fill); }
 .icon svg { width: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -90,6 +92,7 @@ img.logo { flex: none; display: block; }
 .stops time, .rows time { color: var(--mute); font-size: 13.5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .more { color: #1557a8; font-weight: 600; padding: 8px 0 4px 33px; }
 .note { color: var(--mute); font-size: 13px; margin: 14px 0 8px; }
+.note:empty { display: none; }
 .notice { background: #fdf0cf; color: #644500; border-radius: 9px; padding: 8px 11px; font-size: 13px; margin: 10px 0 0; }
 .notice + .journeys { margin-top: 10px; }
 
@@ -110,6 +113,13 @@ img.logo { flex: none; display: block; }
 .rows li.with-star { display: flex; align-items: center; gap: 4px; }
 .rows li.with-star > button:first-child { flex: 1; min-width: 0; }
 .rows li.with-star > .star { width: 36px; padding: 0; justify-content: center; }
+.rows li.near > button:first-child { padding: 9px 0; }
+.near .name, .near .lines { display: flex; align-items: center; gap: 5px; }
+.near .name { justify-content: space-between; align-items: baseline; gap: 10px; }
+.near .name span, .near .lines { color: var(--mute); font-size: 13px; white-space: nowrap; }
+.near .lines { flex-wrap: wrap; margin: 3px 0; }
+.near .badge { min-width: 22px; height: 20px; padding: 0 5px; font-size: 11px; color: var(--on); }
+.near small b { color: var(--ink); }
 .rows button:disabled { opacity: 0.55; cursor: default; }
 .icon.star svg { stroke-width: 1.6; }
 .icon.star { color: var(--mute); }
