@@ -19,7 +19,9 @@ export const pixelRatio = () => Math.min(devicePixelRatio, 2);
 
 const STYLE = 'https://tiles.openfreemap.org/styles/positron';
 /** Buildings rise from this zoom up. From further away they would hide the lines. */
-const BUILDINGS_FROM = 14.5;
+export const BUILDINGS_FROM = 14.5;
+/** Zoom levels it takes them to reach their full height. */
+export const BUILDINGS_RISE = 0.6;
 const EMPTY = { type: 'FeatureCollection' as const, features: [] };
 
 /** Is this a stop in the street, of buses or historic trams? */
@@ -194,7 +196,7 @@ export function addLayers(map: MapLibre, vehicles: VehicleLayer): void {
   });
   const solid = (height: ExpressionSpecification): FillExtrusionLayerSpecification['paint'] => ({
       'fill-extrusion-color': '#dfdcd7',
-      'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], BUILDINGS_FROM, 0, BUILDINGS_FROM + 0.6, height],
+      'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], BUILDINGS_FROM, 0, BUILDINGS_FROM + BUILDINGS_RISE, height],
       // Anything see-through is drawn twice, and this is most of the scene.
       'fill-extrusion-opacity': 1,
       'fill-extrusion-vertical-gradient': true,

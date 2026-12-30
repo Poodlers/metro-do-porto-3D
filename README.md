@@ -101,6 +101,7 @@ A live bus reports about every 10 seconds, some 15 seconds after the fact. Where
 | `npx tsx scripts/fetch-roads.ts` | Refreshes the streets around STCP routes; run it when STCP changes its routes |
 | `npx tsx scripts/fetch-planner.ts` | Refreshes the places and footpaths of the Trip Planner from OpenStreetMap |
 | `blender --background --factory-startup --python models/build.py` | Rebuilds the vehicle models |
+| `blender --background --factory-startup --python models/monument.py` | Rebuilds the monument of the Rotunda da Boavista |
 
 ## Credits
 
@@ -117,3 +118,4 @@ A live bus reports about every 10 seconds, some 15 seconds after the fact. Where
   - Intercidades: ["Electric Freight Train 20090429"](https://freesound.org/people/Nuno_Mor%C3%A3o/sounds/76722/) by Nuno Morão (CC BY-NC 4.0), an electric locomotive whose class is not stated.
 - The logos of Metro do Porto, STCP, UNIR and CP come from their own sites and belong to them. They only show whose stop is whose: this site is not theirs, nor endorsed by them.
 - The vehicle models are our own, built in Blender from photographs and published dimensions.
+- So is the Monument to the Heroes of the Peninsular War (by José Marques da Silva and Alves de Sousa), sculpted by a script after [photographs on Wikimedia Commons](https://commons.wikimedia.org/wiki/Category:Monumento_aos_Her%C3%B3is_da_Guerra_Peninsular_(Porto)); none of them is part of the model. It is 39 m tall, as measured from those photographs, not the 45 m often quoted.

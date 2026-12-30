@@ -5,6 +5,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { inStreet, isBus, type LonLat, type Model, type Network } from '../shared/types.ts';
 import { CONSISTS, DOORS, lengthOf, SIGNS } from './consist.ts';
 import type { LookName } from './dots.ts';
+import { Monument } from './monument.ts';
 import { sight } from './fog.ts';
 import { standOn, type Fleet, type Vehicle } from './fleet.ts';
 import type { Stand } from '../shared/stands.ts';
@@ -88,6 +89,7 @@ export class VehicleLayer implements CustomLayerInterface {
   private panels = new Map<string, Panel[]>();
   private sheet!: SignSheet;
   private signs!: Record<Network, StandMeshes>;
+  private monument!: Monument;
 
   onAdd(map: MapLibre, gl: WebGLRenderingContext | WebGL2RenderingContext): void {
     this.map = map;
@@ -100,6 +102,7 @@ export class VehicleLayer implements CustomLayerInterface {
     const sky = new THREE.HemisphereLight(0xffffff, 0xb9b4aa, 1.6);
     sky.position.set(0, 0, 1);
     this.scene.add(sun, fill, sky);
+    this.monument = new Monument([sun, fill, sky].map((light) => light.clone()), () => map.triggerRepaint());
     this.sheet = new SignSheet();
     for (const [model, nodes] of Object.entries(SIGNS))
       for (const [node, signs] of Object.entries(nodes)) {
@@ -208,6 +211,8 @@ export class VehicleLayer implements CustomLayerInterface {
     }
     this.placeStands(zoom, centre, unit, reach);
     this.renderer.resetState();
+    // Part of the city, so like the buildings it is behind everything when `clear`.
+    this.monument.draw(this.renderer, this.camera, centre, unit, zoom, reach);
     if (this.clear) this.renderer.clearDepth();
     this.renderer.render(this.scene, this.camera);
     this.traveller?.draw(this.renderer, this.camera, centre, unit);
