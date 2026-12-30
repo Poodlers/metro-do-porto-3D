@@ -6,6 +6,7 @@ import { inStreet, isBus, type LonLat, type Model, type Network } from '../share
 import { CONSISTS, DOORS, lengthOf, SIGNS } from './consist.ts';
 import { Cabin, cutPlanes, type RoomState } from './cabin.ts';
 import type { LookName } from './dots.ts';
+import { BUILDINGS_FROM } from './map.ts';
 import { Monument } from './monument.ts';
 import { sight } from './fog.ts';
 import { standOn, type Fleet, type Vehicle } from './fleet.ts';
@@ -23,6 +24,9 @@ export const MODELS_FROM = 13.6;
 /** Destination signs are legible, and drawn, from this zoom up. */
 const SIGNS_FROM = 15.8;
 const SIGN_CAPACITY = 300;
+
+/** The model that shows through the buildings, as the metro's lines run over them. */
+const THROUGH: Model = 'eurotram';
 
 /** Copies of one sign; those in tunnels are drawn faded, like the Vehicle. */
 interface Panel {
@@ -66,7 +70,7 @@ export function enlarge(zoom: number, { network, model }: Pick<Vehicle, 'network
   return lengthOf(model) > 60 ? k ** 0.6 : k;
 }
 
-/** Draws every Vehicle with Three.js inside the MapLibre scene, so buildings hide them correctly. */
+/** Draws every Vehicle with Three.js inside the MapLibre scene, so buildings hide them correctly. Only the metro shows through them. */
 export class VehicleLayer implements CustomLayerInterface {
   readonly id = 'vehicles';
   readonly type = 'custom' as const;
@@ -95,6 +99,8 @@ export class VehicleLayer implements CustomLayerInterface {
   private signs!: Record<Network, StandMeshes>;
   private monument!: Monument;
   private cabin = new Cabin();
+  /** The solid parts of the metro, and what is drawn of each where a building hides it. */
+  private through: { solid: THREE.InstancedMesh; faded: THREE.InstancedMesh }[] = [];
   /** What the Vehicle of a Playback is painted with. */
   private paints: THREE.Material[] = [];
 
@@ -116,10 +122,14 @@ export class VehicleLayer implements CustomLayerInterface {
       for (const [node, signs] of Object.entries(nodes)) {
         const panels = signs.map((s) => ({ look: s.look, solid: signPanel(s, this.sheet, SIGN_CAPACITY, false), ghost: signPanel(s, this.sheet, SIGN_CAPACITY, true) }));
         for (const p of panels) this.scene.add(p.solid, p.ghost);
+        mark(panels.map((p) => p.solid));
+        if (model === THROUGH) for (const p of panels) this.showThrough(p.solid, p.ghost);
         this.panels.set(`${model}/${node}`, panels);
       }
     this.signs = standMeshes();
-    this.scene.add(...Object.values(this.signs).flat().map((s) => s.mesh));
+    const stands = Object.values(this.signs).flat().map((s) => s.mesh);
+    this.scene.add(...stands);
+    mark(stands);
     for (const model of Object.keys(CONSISTS) as Model[]) void this.loadModel(model);
   }
 
@@ -140,7 +150,10 @@ export class VehicleLayer implements CustomLayerInterface {
       if (this.batches.has(key)) continue;
       const meshes = nodes.get(node) ?? [box(length)];
       const tilted = nodes.has(node);
-      this.batches.set(key, this.batch(meshes, tilted, CAPACITY[model]));
+      const whole = this.batch(meshes, tilted, CAPACITY[model]);
+      this.batches.set(key, whole);
+      mark(whole.solid);
+      if (model === THROUGH) whole.solid.forEach((m, i) => this.showThrough(m, whole.ghost[i]));
       // The one in a Playback moves its doors, so it is drawn in parts.
       for (const leaf of new Set(meshes.map(leafOf))) {
         const batch = this.batch(meshes.filter((m) => leafOf(m) === leaf), tilted, 8);
@@ -151,6 +164,20 @@ export class VehicleLayer implements CustomLayerInterface {
         }
       }
     }
+  }
+
+  /** Where a building hides `solid`, draws it like `ghost`, its look in a tunnel. Not where something else is in front, such as a bus. */
+  private showThrough(solid: THREE.InstancedMesh, ghost: THREE.InstancedMesh): void {
+    const material = (ghost.material as THREE.Material).clone();
+    // The sheet of texts is one for all signs, and changes.
+    if (material instanceof THREE.ShaderMaterial) material.uniforms = (ghost.material as THREE.ShaderMaterial).uniforms;
+    Object.assign(material, { stencilWrite: true, stencilRef: 1, stencilFunc: THREE.NotEqualStencilFunc });
+    const faded = new THREE.InstancedMesh(solid.geometry, material, 0);
+    faded.instanceMatrix = solid.instanceMatrix;
+    faded.frustumCulled = false;
+    faded.renderOrder = ghost.renderOrder;
+    this.through.push({ solid, faded });
+    this.scene.add(faded);
   }
 
   /** Parts are joined into one, painted corner by corner, so that a section takes one draw instead of one per colour. Lights glow, so they stay apart. */
@@ -232,7 +259,16 @@ export class VehicleLayer implements CustomLayerInterface {
     // Part of the city, so like the buildings it is behind everything when `clear`.
     this.monument.draw(this.renderer, this.camera, centre, unit, zoom, reach);
     if (this.clear) this.renderer.clearDepth();
+    // Nothing is hidden when `clear`, or before the buildings rise.
+    const hiding = !this.clear && zoom >= BUILDINGS_FROM;
+    for (const { solid, faded } of this.through) {
+      faded.count = solid.count;
+      faded.visible = hiding && solid.visible;
+    }
+    this.renderer.clearStencil();
     this.renderer.render(this.scene, this.camera);
+    // MapLibre has marks of its own there for the roofs.
+    this.renderer.clearStencil();
     this.traveller?.draw(this.renderer, this.camera, centre, unit);
   }
 
@@ -352,6 +388,11 @@ export class VehicleLayer implements CustomLayerInterface {
     // Inside Trindade there are signs of its own, and this one would stand on the stairs.
     if (this.traveller?.footing?.station) for (const { mesh } of this.signs.metro) mesh.visible = false;
   }
+}
+
+/** Has these leave a mark in the stencil wherever they can be seen. */
+function mark(meshes: THREE.InstancedMesh[]): void {
+  for (const { material } of meshes) Object.assign(material, { stencilWrite: true, stencilRef: 1, stencilZPass: THREE.ReplaceStencilOp });
 }
 
 /** Sends only the copies in use to the graphics card, not all there is room for. */
