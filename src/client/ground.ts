@@ -3,9 +3,9 @@ import type { LonLat, Network } from '../shared/types.ts';
 import BRIDGE from './bridge.json';
 import HILL from './hill.json';
 
-/** The map is flat, but for the hill of Gaia at the end of the Ponte Luís I. This is how high things stand, in metres. */
+/** The map is flat, but for the hills at both ends of the Ponte Luís I. This is how high things stand, in metres. */
 
-/** Is the hill there? And how far has the bridge risen, from 0 to 1? Until its model is there, trains stay on the ground. */
+/** Are the hills there? And how far has the bridge risen, from 0 to 1? Until its model is there, trains stay on the ground. */
 export const risen = { hill: false, bridge: 0 };
 
 const RAD = Math.PI / 180;
@@ -15,7 +15,7 @@ const [WIDE, TALL] = HILL.size;
 
 const metres = ([lon, lat]: LonLat): [number, number] => [(lon - HILL.at[0]) * EAST, (lat - HILL.at[1]) * NORTH];
 
-/** West, south, east and north of the hill. */
+/** West, south, east and north of the hills. */
 export const HILL_BOX = [
   HILL.at[0] + HILL.from[0] / EAST, HILL.at[1] + HILL.from[1] / NORTH,
   HILL.at[0] + (HILL.from[0] + (WIDE - 1) * HILL.step) / EAST, HILL.at[1] + (HILL.from[1] + (TALL - 1) * HILL.step) / NORTH,
@@ -28,8 +28,10 @@ export function facesHill(center: LonLat, bearing: number, pitch: number, size: 
   const [east, north] = [HILL.from[0] + ((WIDE - 1) * HILL.step) / 2 - x, HILL.from[1] + ((TALL - 1) * HILL.step) / 2 - y];
   const [sin, cos] = [Math.sin(bearing * RAD), Math.cos(bearing * RAD)];
   const [ahead, aside] = [east * sin + north * cos, Math.abs(east * cos - north * sin)];
-  const half = Math.hypot(WIDE, TALL) * HILL.step / 2;
-  return ahead > -size - half && ahead < (pitch > 60 ? 5000 : size * 3) + half && aside < size + Math.max(0, ahead) + half;
+  const [across, up] = [(WIDE * HILL.step) / 2, (TALL * HILL.step) / 2];
+  const deep = Math.abs(sin) * across + Math.abs(cos) * up;
+  const broad = Math.abs(cos) * across + Math.abs(sin) * up;
+  return ahead > -size - deep && ahead < (pitch > 60 ? 5000 : size * 3) + deep && aside < size + Math.max(0, ahead) + broad;
 }
 
 /** How high the hill is at a place. 0 beside it. */
@@ -46,22 +48,11 @@ export function hillAt(p: LonLat): number {
 /** How high the ground is now. */
 export const ground = (p: LonLat): number => (risen.hill ? hillAt(p) : 0);
 
-/** From 0 to 1, starting and ending gently, with an even slope in between. As in models/ponte_luis.py. */
-function rise(t: number): number {
-  if (t > 0.5) return 1 - rise(1 - t);
-  const s = BRIDGE.soft;
-  return t <= 0 ? 0 : t < s ? (t * t) / (2 * s * (1 - s)) : (t - s / 2) / (1 - s);
-}
-
 /** The upper deck so many metres from the middle of the bridge towards Gaia: how far to the left the middle of its tracks is, and how high. */
 export function deck(along: number): { middle: number; high: number } {
   const k = Math.max(1, BRIDGE.middle.findIndex(([m]) => m >= along));
   const [[a, left], [b, right]] = [BRIDGE.middle[k - 1], BRIDGE.middle[k]];
-  const [from] = BRIDGE.ends;
-  return {
-    middle: left + ((right - left) * (along - a)) / (b - a),
-    high: along < BRIDGE.level[0] ? BRIDGE.high * rise((along - from) / (BRIDGE.level[0] - from)) : BRIDGE.high,
-  };
+  return { middle: left + ((right - left) * (along - a)) / (b - a), high: BRIDGE.high };
 }
 
 /** How high the rails on the upper deck of the bridge are at a place, or null beside it. */

@@ -2,7 +2,7 @@ import { MercatorCoordinate } from 'maplibre-gl';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { LonLat } from '../shared/types.ts';
-import { onLowerDeck, risen } from './ground.ts';
+import { ground, onLowerDeck, risen } from './ground.ts';
 import { BUILDINGS_FROM, BUILDINGS_RISE, pixelsPerMetre } from './map.ts';
 import { Tourists } from './tourists.ts';
 import { LANDMARKS, PONTE, type Landmark } from './sights.ts';
@@ -133,7 +133,7 @@ export class Landmarks {
     let any = false;
     for (const l of this.all) {
       const c = MercatorCoordinate.fromLngLat(l.at as LonLat);
-      l.body.position.set((c.x - centre.x) / unit, (centre.y - c.y) / unit, 0);
+      l.body.position.set((c.x - centre.x) / unit, (centre.y - c.y) / unit, ground(l.at as LonLat));
       l.body.visible = Math.hypot(l.body.position.x, l.body.position.y) <= reach + (l.wide ?? 100);
       if (!l.body.visible) continue;
       any = true;

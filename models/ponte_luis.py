@@ -2,9 +2,8 @@
 
 blender --background --factory-startup --python models/ponte_luis.py [-- --preview DIR [views]]
 
-In Gaia the upper deck meets the hill (models/hill.py). Porto is flat on the map, so there it comes down to the ground, all the
-way to São Bento, where the line is really in a tunnel. src/client/bridge.json says how, for the trains too.
-Metres; +X runs along the deck from Porto to Gaia, from the middle of the river, and +Z is up from the lower deck's road."""
+The upper deck meets a hill at either end (models/hill.py). src/client/bridge.json says where, for the trains too.
+"""
 import json
 import math
 import os
@@ -20,7 +19,7 @@ from sculpt import Stone, export, paint, preview, rng
 
 with open(os.path.join(ROOT, "src", "client", "bridge.json"), encoding="utf8") as f:
     SHAPE = json.load(f)
-HIGH, LEVEL, ENDS, SOFT = SHAPE["high"], SHAPE["level"], SHAPE["ends"], SHAPE["soft"]
+HIGH, ENDS = SHAPE["high"], SHAPE["ends"]
 
 IRON, DARK, ROAD, PAVING, RAIL, STONE, YELLOW = "#8496a5", "#6c7e8d", "#5d636b", "#c5c3bd", "#c9cdd1", "#cdbd9f", "#f0c419"
 # Half the width of the upper deck and of the lower one, and how deep the upper one's girders are.
@@ -29,17 +28,7 @@ WIDE, LOW, DEEP = 4.6, 4.4, 5.0
 FOOT, CROWN, BASE, TOWER = 84.0, 3.4, 7.6, 91.0
 
 
-def rise(t):
-    """From 0 to 1, starting and ending gently, with an even slope in between."""
-    t = min(1, max(0, t))
-    if t > 0.5:
-        return 1 - rise(1 - t)
-    return t * t / (2 * SOFT * (1 - SOFT)) if t < SOFT else (t - SOFT / 2) / (1 - SOFT)
-
-
 def height(x):
-    if x < LEVEL[0]:
-        return HIGH * rise((x - ENDS[0]) / (LEVEL[0] - ENDS[0]))
     return HIGH
 
 
@@ -124,7 +113,7 @@ def upper(s):
     # Stone below the ends.
     s.hue = STONE
     for low, step in ((ENDS[0], 1), (ENDS[1], -1)):
-        inner = iron[0] if step > 0 else ENDS[1] - 18
+        inner = low + 18 * step
         ground = steps(min(low, inner), max(low, inner), 4.075)
         for a, b in zip(ground, ground[1:]):
             for side in (-1, 1):
@@ -193,6 +182,17 @@ def block(s, x, y, long, wide, high, low=0.0):
     s.loft([ring(high, 0), ring(high, 0.5), ring(high + 0.8, 0.5)], 1, tones=0.03)
 
 
+def cheeks(s, x):
+    """Rounds the corners of the arch in a stone tower."""
+    for y, turn in ((-5.3, 1), (3.9, -1)):
+        curve = [(y + turn * 3.4 * (1 - math.cos(t)), 8.0 + 3.4 * math.sin(t)) for t in (math.pi / 2 * i / 5 for i in range(6))]
+        for a, b in zip(curve, curve[1:]):
+            s.face([(x - 3.75, *a), (x + 3.75, *a), (x + 3.75, *b), (x - 3.75, *b)][::turn], 0.8)
+            for e in (-3.75, 3.75):
+                f = [(x + e, *a), (x + e, *b), (x + e, y, 11.4)]
+                s.face(f if (e < 0) == (turn < 0) else f[::-1])
+
+
 def lower(s, inner):
     s.hue = ROAD
     xs = steps(-TOWER - 4, TOWER + 4, 6)
@@ -228,10 +228,13 @@ def build():
         pier(s, x, outer(x / FOOT), HIGH - DEEP, (1.1, 0.9), 4.6, 3.4, 1)
     for side in (-1, 1):
         for y in (-7.6, 6.2):
-            block(s, side * TOWER, y, 7.5, 4.6, 16.0)
+            block(s, side * TOWER, y, 7.5, 4.6, 11.4)
+        # They are the two legs of an arch over the road.
+        block(s, side * TOWER, -0.7, 7.5, 18.4, 16.0, 11.4)
+        cheeks(s, side * TOWER)
         x = side * TOWER
         pier(s, x, 16.8, height(x) - DEEP, (2.7, 1.5), 6.6, 3.4, 4)
-    for x in (-128, -165, -202, -239, -276, -313, -350, -387, 124, 157):
+    for x in (-128, -165, -202, 124, 157):
         block(s, x, middle(x), 7.5 if height(x) > 25 else 5, 13.5 if height(x) > 25 else 11, 3.2)
         pier(s, x, 4, height(x) - DEEP, (2.5, 1.5), 5.6, 3.4, max(1, round((height(x) - DEEP - 4) / 6)))
     body = s.finish("bridge")

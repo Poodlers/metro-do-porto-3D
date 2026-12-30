@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { deck } from '../src/client/ground.ts';
-import { crowd, waving } from '../src/client/tourists.ts';
+import { crowd, MASTS, waving } from '../src/client/tourists.ts';
 
 test('Tourists stand on the pavements of the upper deck, clear of trains, railing and masts', () => {
   const all = crowd();
@@ -12,8 +12,7 @@ test('Tourists stand on the pavements of the upper deck, clear of trains, railin
     // A train reaches 3.1 m from the middle, and the railing stands at 4.6 m.
     expect(Math.abs(y - middle)).toBeGreaterThan(3.1 + 0.4);
     expect(Math.abs(y - middle)).toBeLessThan(4.6 - 0.4);
-    const mast = (x + 500) % 32;
-    expect(Math.min(mast, 32 - mast)).toBeGreaterThan(0.7);
+    expect(Math.min(...MASTS.map((m) => Math.abs(m - x)))).toBeGreaterThan(0.7);
   }
 });
 

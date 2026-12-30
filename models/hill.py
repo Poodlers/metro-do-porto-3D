@@ -1,9 +1,9 @@
-"""Bakes the hill of Gaia at the end of the Ponte Luís I into src/client/hill.json. The rest of the map stays flat.
+"""Bakes the hills at both ends of the Ponte Luís I into src/client/hill.json. The rest of the map stays flat.
 
 python models/hill.py   (needs numpy and Pillow)
 
-Heights come from the open Terrain Tiles (Mapzen, on AWS), drawn a third lower so that the hill meets the bridge as we have it.
-Away from the river it sinks into the flat map again. Metres east and north of the middle of the bridge."""
+Heights come from the open Terrain Tiles (Mapzen, on AWS), drawn a third lower so that the hills meet the bridge as we have it.
+Away from the river they sink into the flat map again. Metres east and north of the middle of the bridge."""
 import io
 import json
 import math
@@ -16,13 +16,16 @@ from PIL import Image
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 with open(os.path.join(ROOT, "src", "client", "bridge.json"), encoding="utf8") as f:
     BRIDGE = json.load(f)
-AT, HIGH, LAND = BRIDGE["at"], BRIDGE["high"], BRIDGE["ends"][1]
+AT, HIGH, (PORTO, LAND) = BRIDGE["at"], BRIDGE["high"], BRIDGE["ends"]
 KX, KY = 111320 * math.cos(math.radians(AT[1])), 111200
-STEP, WEST, SOUTH, WIDE, TALL = 10.0, -350, -850, 106, 92
+STEP, WEST, SOUTH, WIDE, TALL = 10.0, -480, -850, 119, 178
 ZOOM = 15
 # How high the church stands, on a terrace held up by walls (ways 699946095 and 332760379).
 TERRACE = 55.0
 WALLS = [(110, -152), (59, -172), (70, -223), (81, -231), (90, -265), (103, -358), (118, -385), (181, -350), (218, -330), (300, -290), (288, -98)]
+
+# The road at the foot of the cliff in Porto: metres to the left of the bridge, and along it.
+FOOT = [(-300, -262), (-238, -250), (-130, -199), (-79, -175), (-59, -165), (-48, -154), (-28, -127), (-16, -117), (10, -104), (105, -106), (185, -111), (335, -122), (400, -125)]
 
 
 def smooth(t):
@@ -58,12 +61,29 @@ def inside(x, y, ring):
     return np.where(within, near, 0)
 
 
+def porto(high, along, across):
+    """The cliff where the bridge lands and the Sé behind it. Line D rides down its back to Aliados."""
+    # An even slope for the trains, with gentle ends.
+    t, soft = np.clip((PORTO - 18 - along) / 640, 0, 1), 0.2
+    even = lambda t: np.where(t < soft, t * t / (2 * soft * (1 - soft)), (t - soft / 2) / (1 - soft))
+    down = 1 - np.where(t > 0.5, 1 - even(1 - t), even(t))
+    middle = np.interp(along, *zip(*BRIDGE["middle"]))
+    high = high * down * (1 - smooth((across - 130) / 260)) * (1 - smooth((-90 - across) / 170))
+    # Below the cliff the road stays at the level of the quay.
+    foot = np.interp(across, *zip(*FOOT))
+    high *= smooth((foot - 9 - along) / 27)
+    rail = (1 - smooth((np.abs(across - middle) - 7) / 16)) * smooth((PORTO + 14 - along) / 14)
+    high = high * (1 - rail) + HIGH * down * rail
+    return np.where(along < -90, high, 0)
+
+
 def main():
     x, y = np.meshgrid(WEST + STEP * np.arange(WIDE), SOUTH + STEP * np.arange(TALL))
     turn = math.radians(BRIDGE["turned"])
     along, across = x * math.cos(turn) + y * math.sin(turn), -x * math.sin(turn) + y * math.cos(turn)
     # 5 m is the level of the quays, and 68 m that of the station.
-    high = np.clip(measured(AT[0] + x / KX, AT[1] + y / KY) - 5, 0, None) * HIGH / 63
+    measured_ = np.clip(measured(AT[0] + x / KX, AT[1] + y / KY) - 5, 0, None) * HIGH / 63
+    high = measured_.copy()
     down = 1 - smooth((along - 300) / 390)
     fade = down * (1 - smooth((x - 300) / 360)) * (1 - smooth((-150 - x) / 170))
     high *= fade
@@ -74,9 +94,12 @@ def main():
     # Up to the foot of the terrace on its side.
     rail = (1 - smooth((-across - 9) / 14)) * (1 - smooth((across - 17) / 10)) * smooth((along - LAND + 16) / 16)
     high = high * (1 - rail) + HIGH * down * rail
+    high[along < 0] = 0
     high[(y > -60) & (x < 230)] = 0
+    high = np.maximum(high, porto(measured_, along, across))
     high *= smooth(np.minimum.reduce([x - x.min(), x.max() - x, y - y.min(), y.max() - y]) / 60)
     grid = np.round(high * 10).astype(int)
+    assert grid.max() < 1000
     with open(os.path.join(ROOT, "src", "client", "hill.json"), "w", encoding="utf8") as f:
         json.dump({"at": AT, "step": STEP, "from": [WEST, SOUTH], "size": [WIDE, TALL], "high": grid.ravel().tolist()}, f, separators=(",", ":"))
     print("HIGHEST", grid.max() / 10)

@@ -342,7 +342,7 @@ async function heights(z: number, x: number, y: number): Promise<ArrayBuffer> {
 
 /** The hill is there from this zoom up. */
 const HILL_FROM = 13;
-/** Raises the hill of Gaia. Only while it is in view, as the map is drawn in another way then. */
+/** Raises the hills of Gaia and Porto. Only while they are in view, as the map is drawn in another way then. */
 export function raiseHill(map: MapLibre): void {
   addProtocol('hill', async ({ url }) => {
     const [z, x, y] = url.split('/').slice(-3).map(Number);

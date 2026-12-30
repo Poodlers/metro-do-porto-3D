@@ -11,6 +11,12 @@ const SIZE = 1.25;
 const ASIDE = 4.08;
 /** Along the bridge, from the first pillars in Porto to Gaia. */
 const [FIRST, LAST] = [-205, 196];
+/** Where the masts of the overhead wire stand, about 32 m apart as in models/ponte_luis.py. */
+export const MASTS = (() => {
+  const [from, to] = [BRIDGE.ends[0] + 30, BRIDGE.ends[1] - 12];
+  const n = Math.round((to - from) / 32);
+  return Array.from({ length: n + 1 }, (_, i) => from + ((to - from) * i) / n);
+})();
 const SKIN = ['#f1c9a5', '#e0ac7e', '#b97f56', '#7d5136', '#f6d7bd'];
 const SHIRTS = ['#e4483b', '#2f7fd1', '#f2b705', '#ffffff', '#2fa572', '#ef7fb0', '#7a5cc4', '#ff8a3c'];
 const SHORTS = ['#3f5575', '#c9b48a', '#4a4a4f', '#7d8f5a'];
@@ -46,9 +52,7 @@ export function crowd(): Tourist[] {
       const group = 1 + Math.floor(roll() * 3);
       for (let i = 0; i < group; i++) {
         const along = x + i * (0.95 + roll() * 0.3);
-        // As in models/ponte_luis.py.
-        const mast = (along - BRIDGE.ends[0] - 30) % 32;
-        if (Math.min(mast, 32 - mast) < 0.8 || along > LAST) continue;
+        if (MASTS.some((m) => Math.abs(m - along) < 0.8) || along > LAST) continue;
         const { middle, high } = deck(along);
         all.push({
           at: [along, middle + side * ASIDE, high],

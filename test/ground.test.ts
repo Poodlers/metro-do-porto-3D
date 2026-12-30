@@ -20,24 +20,25 @@ const line = (from: number, to: number) => {
   return new Path(pts);
 };
 
-test('The deck climbs from São Bento without a jump, and is level over the river', () => {
-  expect(deckAt(rails(-535))).toBeNull();
-  expect(deckAt(rails(-529))).toBeLessThan(0.1);
-  for (let x = -528; x < -80; x += 4) {
-    const step = deckAt(rails(x + 4))! - deckAt(rails(x))!;
-    expect(step).toBeGreaterThanOrEqual(0);
-    expect(step / 4).toBeLessThan(0.14);
-  }
+test('The deck is level, and the hills take over at both ends', () => {
+  const [from, to] = BRIDGE.ends;
+  expect(deckAt(rails(from - 1))).toBeNull();
   expect(deckAt(rails(0))).toBe(BRIDGE.high);
   expect(deckAt(rails(0, 15))).toBeNull();
-});
-
-test('The hill takes over where the bridge ends', () => {
-  for (let x = BRIDGE.ends[1]; x < 292; x += 5) expect(Math.abs(hillAt(rails(x)) - BRIDGE.high)).toBeLessThan(0.6);
+  expect(Math.abs(hillAt(rails(from)) - BRIDGE.high)).toBeLessThan(0.6);
+  for (let x = to; x < 292; x += 5) expect(Math.abs(hillAt(rails(x)) - BRIDGE.high)).toBeLessThan(0.6);
   // Nothing steep further on, and flat again before General Torres.
   for (let x = 292; x < 690; x += 10) expect(Math.abs(hillAt([rails(292)[0], rails(x)[1]]) - hillAt([rails(292)[0], rails(x + 10)[1]]))).toBeLessThan(2.5);
-  expect(hillAt([-8.6107, 41.1452])).toBe(0);
-  expect(hillAt([-8.6, 41.5])).toBe(0);
+});
+
+test('Line D rides down to São Bento without a jump, and Aliados and the quays are flat', () => {
+  for (let x = BRIDGE.ends[0]; x > -545; x -= 5) {
+    const step = hillAt(rails(x)) - hillAt(rails(x - 5));
+    expect(step).toBeGreaterThan(-0.4);
+    expect(step / 5).toBeLessThan(0.13);
+  }
+  // Aliados, Clérigos, the quay at the foot of the bridge, and far away.
+  for (const p of [[-8.61109, 41.1487], [-8.6146, 41.1457], [-8.6126, 41.1405], [-8.6, 41.5]] as LonLat[]) expect(hillAt(p)).toBeLessThan(0.3);
 });
 
 test('Trains go over the top once the bridge is there, and buses below', () => {
@@ -81,5 +82,6 @@ test('The hill is raised only when the camera may see it', () => {
   // From the Ribeira towards the east, with the horizon in view.
   expect(facesHill([-8.6125, 41.1392], 105, 74, 800)).toBe(true);
   expect(facesHill([-8.629, 41.158], 0, 60, 800)).toBe(false);
-  expect(facesHill([-8.6093, 41.1521], 0, 60, 500)).toBe(false);
+  // From Marquês, looking away from it.
+  expect(facesHill([-8.6043, 41.1610], 0, 60, 500)).toBe(false);
 });

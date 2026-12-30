@@ -4,7 +4,6 @@ blender --background --factory-startup --python models/serra_do_pilar.py [-- --p
 
 From photographs on Wikimedia Commons and outlines in OpenStreetMap. Run models/hill.py first: everything stands on that ground.
 Metres east (+X), north (+Y) and up from the middle of the Ponte Luís I at the level of its lower deck."""
-import json
 import math
 import os
 import sys
@@ -16,24 +15,14 @@ import bpy
 from mathutils import Vector
 
 from sculpt import Stone, export, paint, preview, rng
+from terrain import HILL, ground, plain, tree
 
-with open(os.path.join(ROOT, "src", "client", "hill.json"), encoding="utf8") as f:
-    HILL = json.load(f)
 FLOOR = 55.0
-GRANITE, WHITE, TILES, GLASS, PAVING, DOOR, LEAF, LEAF2, BARK, SHADE = "#b9a98d", "#f4f2ec", "#cf7044", "#4c5a63", "#cfc8ba", "#23503e", "#7d9a5c", "#94ab69", "#8a7660", "#6f675a"
+GRANITE, WHITE, TILES, GLASS, PAVING, DOOR, SHADE = "#b9a98d", "#f4f2ec", "#cf7044", "#4c5a63", "#cfc8ba", "#23503e", "#6f675a"
 # The middle of the church, and the way its axis runs from the door to the cloister.
 CHURCH, AXIS = Vector((109, -188)), math.radians(18.6)
 ALONG, ASIDE = Vector((math.cos(AXIS), math.sin(AXIS))), Vector((-math.sin(AXIS), math.cos(AXIS)))
 WALL = [(277, -99), (110, -152), (59, -172), (70, -223), (81, -231), (90, -265), (103, -330)]
-
-
-def ground(x, y):
-    w, h = HILL["size"]
-    a, b = (x - HILL["from"][0]) / HILL["step"], (y - HILL["from"][1]) / HILL["step"]
-    i, j = max(0, min(w - 2, int(a))), max(0, min(h - 2, int(b)))
-    a, b = a - i, b - j
-    g = lambda i, j: HILL["high"][j * w + i] / 10
-    return (g(i, j) * (1 - a) + g(i + 1, j) * a) * (1 - b) + (g(i, j + 1) * (1 - a) + g(i + 1, j + 1) * a) * b
 
 
 def spot(u, v, z):
@@ -299,33 +288,6 @@ def below(s):
     house(s, [(49, -160), (62, -158), (74, -149), (52, -141)], 10, 38.5, 1.8, (34.5, 30, 26), 3.4, 2.2, 1.3)
 
 
-def tree(s, x, y, size, palm=False, floor=0.0):
-    z = max(floor, ground(x, y)) - 0.3
-    s.hue = BARK
-    high = size * (1.9 if palm else 0.75)
-    ring = lambda r, h: [(x + r * math.cos(w), y + r * math.sin(w), z + h) for w in (math.pi / 2.5 * i for i in range(5))]
-    s.loft([ring(0.28, 0), ring(0.2, high)], 1, lid=False)
-    if palm:
-        s.hue = LEAF
-        for i in range(9):
-            w = 2 * math.pi * i / 9 + rng.uniform(-0.2, 0.2)
-            c, d = Vector((math.cos(w), math.sin(w), 0)), Vector((-math.sin(w), math.cos(w), 0))
-            o = Vector((x, y, z + high))
-            m, e = o + c * size * 0.45 + Vector((0, 0, 0.7)), o + c * size * 0.85 - Vector((0, 0, 0.9))
-            for f in ([o, m - d * 0.5, e, m + d * 0.5], [o, m + d * 0.5, e, m - d * 0.5]):
-                s.face(f, 1 + rng.uniform(-0.1, 0.1))
-        return
-    s.hue = rng.choice((LEAF, LEAF2))
-    turn = rng.uniform(0, 1)
-    rings = []
-    for k in range(5):
-        t = math.pi * (k + 0.35) / 4.7
-        r = size * 0.52 * math.sin(t)
-        rings.append([(x + r * rng.uniform(0.86, 1.14) * math.cos(w + turn), y + r * rng.uniform(0.86, 1.14) * math.sin(w + turn), z + high + size * 0.42 * (1 - math.cos(t))) for w in (2 * math.pi * i / 8 for i in range(8))])
-    s.loft(rings, 1, tones=0.06)
-    s.face(rings[0][::-1], 0.8)
-
-
 def garden(s):
     """Trees in Jardim do Morro (way 98836111), on the terrace and along the avenue. Where exactly is made up."""
     park = [(23, -208), (-30, -263), (-43, -283), (-46, -307), (-41, -330), (-25, -351), (-10, -360), (65, -400), (74, -385), (52, -298), (34, -212)]
@@ -379,14 +341,7 @@ def main():
     paint([(serra, lambda p, n, sky: white * (0.6 + 0.4 * sky))])
     export([serra], os.path.join(ROOT, "public", "models", "serra-do-pilar.glb"))
     if "--preview" in args:
-        # Only for the pictures.
-        w, h = HILL["size"]
-        mesh = bpy.data.meshes.new("hill")
-        mesh.from_pydata([(HILL["from"][0] + HILL["step"] * i, HILL["from"][1] + HILL["step"] * j, HILL["high"][j * w + i] / 10) for j in range(h) for i in range(w)], [],
-                         [(j * w + i, j * w + i + 1, (j + 1) * w + i + 1, (j + 1) * w + i) for j in range(h - 1) for i in range(w - 1)])
-        color = mesh.color_attributes.new("Color", "BYTE_COLOR", "CORNER")
-        color.data.foreach_set("color", [0.5, 0.55, 0.42, 1] * len(mesh.loops))
-        bpy.context.scene.collection.objects.link(bpy.data.objects.new("hill", mesh))
+        plain()
         i = args.index("--preview")
         preview(args[i + 1], VIEWS, args[i + 2:])
 

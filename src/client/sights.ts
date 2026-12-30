@@ -35,8 +35,14 @@ export const LANDMARKS: Landmark[] = [
     ground: [[[-8.614646, 41.145547], [-8.613781, 41.145780], [-8.613869, 41.145966], [-8.614734, 41.145734]]],
   },
   {
-    // Its upper deck carries line D from São Bento to the hill of Gaia.
+    // Its upper deck carries line D from the hill of the Sé to that of Gaia.
     name: PONTE, at: BRIDGE.at as LonLat, turned: BRIDGE.turned, larger: 1, wide: 560,
+  },
+  {
+    // The cliff where it lands in Porto, with the Fernandine wall, its funicular and the mouth of line D's tunnel.
+    name: 'guindais', at: BRIDGE.at as LonLat, turned: BRIDGE.turned, larger: 1, wide: 380,
+    // The towers of the wall.
+    ground: [[[-26, 160], [-23, 146], [-9, 149], [-13, 163]], [[44, 274], [48, 260], [61, 263], [58, 277]], [[61, 336], [64, 322], [78, 326], [75, 339]]].map((ring) => ring.map(([x, y]) => beside(x, y))),
   },
   {
     // The monastery on the hill, a hotel on the slope below it, and the trees of Jardim do Morro.
