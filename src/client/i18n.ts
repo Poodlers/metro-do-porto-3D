@@ -1,9 +1,7 @@
 import { isHoliday } from '../shared/dates.ts';
-import type { Network, Notice } from '../shared/types.ts';
+import type { Network, Notice, StrikeNotice } from '../shared/types.ts';
 
 export type Language = 'pt' | 'en';
-
-const OPERATOR = { metro: 'Metro', stcp: 'STCP', unir: 'UNIR', cp: 'CP' };
 
 const lateness = (late: number) => {
   const s = Math.abs(Math.round(late));
@@ -99,11 +97,14 @@ const en = {
   type: (name: string) => name,
   fleetNumber: (n: string) => `no. ${n}`,
 
-  notice: (n: Notice) =>
+  strike: {
+    title: 'Strike announced',
+    text: (n: StrikeNotice) => (n.timetable ? `Running with the strike timetable.${n.text ? ` ${n.text.en}` : ''}`
+      : `We couldn't get a strike timetable, so the usual one is shown. Some ${{ metro: 'metros', stcp: 'buses', unir: 'buses', cp: 'trains' }[n.network]} may not run.`),
+  },
+  notice: (n: Exclude<Notice, StrikeNotice>) =>
     n.kind === 'reused' && isHoliday(n.date) ? `The ${n.timetable} timetable has no holiday service for ${n.date}, so that of ${n.used} is used instead.`
     : n.kind === 'reused' ? `The ${n.timetable} timetable does not cover ${n.date}, so ${n.used} is used instead.`
-    : n.kind === 'strike' ? (n.timetable ? `${OPERATOR[n.network]}: running with the strike timetable.${n.text ? ` ${n.text.en}` : ''}`
-      : `${OPERATOR[n.network]}: strike announced, but we couldn't get a strike timetable. Some ${{ metro: 'metros', stcp: 'buses', unir: 'buses', cp: 'trains' }[n.network]} shown may not run.`)
     : n.kind === 'missing' ? `No ${n.timetable} timetable could be loaded.`
     : 'A CP Cut-off Station is missing from the timetable, so some trains may show too far out.',
   plan: {
@@ -230,11 +231,14 @@ const pt: typeof en = {
   type: (name) => name.replace('articulated', 'articulado').replace('double-decker', 'de dois pisos').replace('electric', 'elétrico'),
   fleetNumber: (n) => `n.º ${n}`,
 
+  strike: {
+    title: 'Greve anunciada',
+    text: (n) => (n.timetable ? `A circular com o horário de greve.${n.text ? ` ${n.text.pt}` : ''}`
+      : `Não conseguimos obter o horário de greve, por isso é mostrado o habitual. Alguns ${{ metro: 'metros', stcp: 'autocarros', unir: 'autocarros', cp: 'comboios' }[n.network]} podem não circular.`),
+  },
   notice: (n) =>
     n.kind === 'reused' && isHoliday(n.date) ? `O horário ${n.timetable} não tem serviço de feriado para ${n.date}, por isso é usado o de ${n.used}.`
     : n.kind === 'reused' ? `O horário ${n.timetable} não abrange ${n.date}, por isso é usado o de ${n.used}.`
-    : n.kind === 'strike' ? (n.timetable ? `${OPERATOR[n.network]}: a circular com o horário de greve.${n.text ? ` ${n.text.pt}` : ''}`
-      : `${OPERATOR[n.network]}: greve anunciada, mas não conseguimos obter o horário de greve. Alguns ${{ metro: 'metros', stcp: 'autocarros', unir: 'autocarros', cp: 'comboios' }[n.network]} apresentados podem não circular.`)
     : n.kind === 'missing' ? `Não foi possível carregar o horário ${n.timetable}.`
     : 'Falta no horário uma das estações onde o mapa da CP termina, por isso alguns comboios podem aparecer demasiado longe.',
   plan: {

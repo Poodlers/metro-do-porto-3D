@@ -53,9 +53,12 @@ export type Notice =
   /** `date` is not covered, so the timetable of the day `used` stands in. */
   | { kind: 'reused'; timetable: string; date: string; used: string }
   | { kind: 'missing'; timetable: string }
-  /** A strike is announced. `timetable` says whether the trips shown are those of the strike. What runs differs each time, so `text` comes with its timetable. */
-  | { kind: 'strike'; network: 'metro' | 'stcp' | 'unir' | 'cp'; timetable: boolean; text?: { en: string; pt: string } }
+  /** A strike is announced. `timetable` says whether the trips shown are those of the strike. What runs differs each time, so `text` comes with its timetable.
+   * `days` are those of the strike, and of any announced after it. */
+  | { kind: 'strike'; network: 'metro' | 'stcp' | 'unir' | 'cp'; timetable: boolean; days?: string[]; text?: { en: string; pt: string } }
   | { kind: 'cut-off' };
+
+export type StrikeNotice = Extract<Notice, { kind: 'strike' }>;
 
 export interface Day {
   date: string;

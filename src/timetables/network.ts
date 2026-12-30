@@ -9,7 +9,7 @@ import { platformOf, Rails, type Platforms } from './rails.ts';
 import { Streets } from './streets.ts';
 import { OPERATORS } from './strikenews.ts';
 import { strikeOn } from './strikes.ts';
-import { ONLY_BY_HAND, type Strikes } from './strikewatch.ts';
+import { ONLY_BY_HAND, strikeFrom, type Strikes } from './strikewatch.ts';
 import { tramRuns, tramService, type TramRun } from './trams.ts';
 import { lighten, Track, tunnelsAlong, type Way } from './track.ts';
 
@@ -509,7 +509,7 @@ export class NetworkBuilder {
       if (!strikes.announced[network].includes(date)) continue;
       // STCP and UNIR publish nothing of what they run on a strike day.
       const own = network === 'metro' && sources.metro ? strikeOn(sources.metro, date, strikes.metro) : network === 'cp' ? cpOn(date) : undefined;
-      b.day.notices.push({ kind: 'strike', network, timetable: !!own, ...(own?.notice && { text: own.notice }) });
+      b.day.notices.push({ kind: 'strike', network, timetable: !!own, days: strikeFrom(strikes.announced[network], date), ...(own?.notice && { text: own.notice }) });
     }
     add(sources.metro, 'Metro', (g) => addMetro(b, g, new MetroTracer(), strikes));
     addMetrobus(b, this.metrobus, isHoliday(date));

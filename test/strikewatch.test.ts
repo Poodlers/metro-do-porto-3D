@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { parseGtfs } from '../src/timetables/gtfs.ts';
 import { NetworkBuilder } from '../src/timetables/network.ts';
 import { readStrikePdf } from '../src/timetables/strikepdf.ts';
-import { datedPdfs, findStrikes, readCalendar, readCpNotices, readFeed, rulingsIn } from '../src/timetables/strikewatch.ts';
+import { datedPdfs, findStrikes, readCalendar, readCpNotices, readFeed, rulingsIn, strikeFrom } from '../src/timetables/strikewatch.ts';
 import { makePdf } from './pdf.ts';
 
 const TODAY = '2027-03-01'; // A Monday
@@ -104,9 +104,18 @@ describe('looking for strikes', () => {
     expect(strikes.metro.timetables[strikes.metro.days['2027-03-04']].lines[0].trips).toEqual(['06:00 06:10 06:15']);
 
     const warnings = (date: string) => new NetworkBuilder().build(date, {}, strikes).notices.filter((n) => n.kind === 'strike');
-    expect(warnings('2027-03-03')).toEqual([{ kind: 'strike', network: 'metro', timetable: false }, { kind: 'strike', network: 'stcp', timetable: false }]);
+    expect(warnings('2027-03-03')).toEqual([{ kind: 'strike', network: 'metro', timetable: false, days: ['2027-03-03', '2027-03-04'] }, { kind: 'strike', network: 'stcp', timetable: false, days: ['2027-03-03'] }]);
     expect(warnings('2027-03-02')).toEqual([]);
   });
+
+  it('remembers when a strike began, but not one that is over', async () => {
+    const later = (await findStrikes(g, get, () => {}, '2027-03-06'))!;
+    expect(later.announced.metro).toEqual(expect.arrayContaining(['2027-03-03', '2027-03-04']));
+    expect(later.announced.stcp).toEqual([]);
+  });
+
+  it('gives the days of the strike on a date and of those after it', () =>
+    expect(strikeFrom(['2027-03-01', '2027-03-03', '2027-03-04', '2027-03-09'], '2027-03-04')).toEqual(['2027-03-03', '2027-03-04', '2027-03-09']));
 
   it('knows nothing when nobody answers', async () => expect(await findStrikes(g, async () => { throw new Error('down'); }, () => {}, TODAY)).toBeNull());
 });

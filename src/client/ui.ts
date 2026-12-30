@@ -14,6 +14,7 @@ import { hasMoved, nearby, type Nearby, type NearStop } from './nearby.ts';
 import { stopSearch } from './search.ts';
 import { recall, remember } from './storage.ts';
 import { SOUNDS } from './horn.ts';
+import { noticeBox } from './notice.ts';
 import { inkOn } from './overlay.ts';
 
 type Badge = Pick<Arrival, 'line' | 'color'>;
@@ -357,7 +358,7 @@ export class Ui {
     };
     draw();
     /** A strike matters to everyone, so it goes first. The rest is small print. */
-    const told = (strike: boolean) => notices.filter((n) => (n.kind === 'strike') === strike).map((n) => h('p', { class: 'notice' }, t.notice(n)));
+    const told = (strike: boolean) => notices.filter((n) => (n.kind === 'strike') === strike).map((n) => noticeBox(n));
     this.show(
       () => {
         const c = counts();

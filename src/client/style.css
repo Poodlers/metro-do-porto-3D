@@ -103,6 +103,13 @@ img.logo { flex: none; display: block; }
 .note { color: var(--mute); font-size: 13px; margin: 14px 0 8px; }
 .note:empty { display: none; }
 .notice { background: #fdf0cf; color: #644500; border-radius: 9px; padding: 8px 11px; font-size: 13px; margin: 10px 0 0; }
+.notice.strike { display: flex; gap: 10px; padding: 10px 12px 11px 11px; border: 1px solid #f0d58c; line-height: 1.45; }
+.notice.strike > svg { flex: none; width: 24px; height: 24px; margin-top: -1px; fill: #f7c948; stroke: #644500; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.notice.strike > div { min-width: 0; flex: 1; }
+.notice.strike p { margin: 0; }
+.notice.strike .who { display: flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 700; color: #3f2b00; }
+.notice.strike .badge { height: 22px; border-radius: 11px; padding: 0 9px; }
+.notice.strike .dates { font-weight: 600; margin: 4px 0 2px; }
 .notice + .journeys { margin-top: 10px; }
 
 .rows { list-style: none; margin: 8px 0 0; padding: 0; }

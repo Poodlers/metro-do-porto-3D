@@ -23,6 +23,20 @@ function withHand(announced: Record<Operator, string[]>, found: StrikeTimetables
 }
 export const ONLY_BY_HAND = withHand({ metro: [], stcp: [], unir: [], cp: [] }, { days: {}, timetables: {} });
 
+/** The days of the strike on a date and of those after it. Days in a row are taken for one strike. */
+export function strikeFrom(days: string[], date: string): string[] {
+  let from = date;
+  while (days.includes(addDays(from, -1))) from = addDays(from, -1);
+  return days.filter((d) => d >= from);
+}
+
+/** Leaves out strikes that are over, but keeps the first days of one that is still on. */
+function notOver(days: string[], today: string): string[] {
+  const recent = addDays(today, -2);
+  const first = days.find((d) => d >= recent);
+  return first ? strikeFrom(days, first) : [];
+}
+
 const METRO = 'https://www.metrodoporto.pt';
 /** News sites that answer a search with a feed. */
 const FEEDS = [
@@ -251,7 +265,7 @@ export async function findStrikes(g: Gtfs | undefined, get: Fetch = politeFetch,
   // CP knows better than the calendar, which counts every day from the first strike to the last.
   for (const { op, days } of calendar) if (op !== 'cp' || !cp) announced[op].push(...days);
   for (const op of OPERATORS) {
-    announced[op] = [...new Set(announced[op])].filter((d) => d >= addDays(today, -2)).sort();
+    announced[op] = notOver([...new Set(announced[op])].sort(), today);
     if (announced[op].length) log(`strikes: ${op}: ${announced[op].join(', ')}`);
   }
   return withHand(announced, metro, trains);

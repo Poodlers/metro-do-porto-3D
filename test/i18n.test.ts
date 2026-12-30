@@ -1,5 +1,6 @@
 import { afterEach, expect, it } from 'vitest';
 import { setLanguage, t } from '../src/client/i18n.ts';
+import { daysText } from '../src/client/notice.ts';
 
 afterEach(() => setLanguage('en'));
 
@@ -25,9 +26,13 @@ it('explains a stand-in timetable in both languages', () => {
 it('warns of a strike, with or without its timetable, in both languages', () => {
   const metro = { kind: 'strike', network: 'metro', timetable: true, text: { en: 'Line D only.', pt: 'Só a linha D.' } } as const;
   const stcp = { kind: 'strike', network: 'stcp', timetable: false } as const;
-  expect(t.notice(metro)).toBe('Metro: running with the strike timetable. Line D only.');
-  expect(t.notice(stcp)).toBe("STCP: strike announced, but we couldn't get a strike timetable. Some buses shown may not run.");
+  expect(t.strike.text(metro)).toBe('Running with the strike timetable. Line D only.');
+  expect(t.strike.text(stcp)).toBe("We couldn't get a strike timetable, so the usual one is shown. Some buses may not run.");
   setLanguage('pt');
-  expect(t.notice(metro)).toBe('Metro: a circular com o horário de greve. Só a linha D.');
-  expect(t.notice(stcp)).toBe('STCP: greve anunciada, mas não conseguimos obter o horário de greve. Alguns autocarros apresentados podem não circular.');
+  expect(t.strike.text(metro)).toBe('A circular com o horário de greve. Só a linha D.');
+  expect(t.strike.text(stcp)).toBe('Não conseguimos obter o horário de greve, por isso é mostrado o habitual. Alguns autocarros podem não circular.');
+});
+
+it('puts the days of a strike in words, those in a row as one', () => {
+  expect(daysText(['2026-12-31', '2027-01-01', '2027-01-02', '2027-01-18'])).toBe('Thu, 31 Dec – Sat, 2 Jan · Mon, 18 Jan');
 });

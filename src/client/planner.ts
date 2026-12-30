@@ -13,6 +13,7 @@ import { predict, type Vehicle } from './fleet.ts';
 import { t } from './i18n.ts';
 import { NETWORKS } from './lines.ts';
 import { logo } from './logos.ts';
+import { noticeBox } from './notice.ts';
 import { inkOn } from './overlay.ts';
 import { avatarPicker } from './picker.ts';
 import { momentText, TimePicker } from './timepicker.ts';
@@ -480,7 +481,7 @@ export class TripPlanner {
         : this.state === 'searching' ? [h('p', { class: 'note busy' }, t.plan.searching)]
         : !both ? [note(t.plan.start)]
         : [
-          ...this.notices.map((n) => h('p', { class: 'notice' }, t.notice(n))),
+          ...this.notices.map((n) => noticeBox(n)),
           this.journeys.length ? h('ul', { class: 'journeys' }, ...this.journeys.map((j) => this.card(j))) : note(t.plan.none),
         ]),
     );
