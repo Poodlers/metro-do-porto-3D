@@ -83,6 +83,7 @@ const en = {
 
   notice: (n: Notice) =>
     n.kind === 'reused' ? `The ${n.timetable} timetable does not cover ${n.date}, so ${n.used} is used instead.`
+    : n.kind === 'strike' ? n.text.en
     : n.kind === 'missing' ? `No ${n.timetable} timetable could be loaded.`
     : 'A CP Cut-off Station is missing from the timetable, so some trains may show too far out.',
   plan: {
@@ -196,6 +197,7 @@ const pt: typeof en = {
 
   notice: (n) =>
     n.kind === 'reused' ? `O horário ${n.timetable} não abrange ${n.date}, por isso é usado o de ${n.used}.`
+    : n.kind === 'strike' ? n.text.pt
     : n.kind === 'missing' ? `Não foi possível carregar o horário ${n.timetable}.`
     : 'Falta no horário uma das estações onde o mapa da CP termina, por isso alguns comboios podem aparecer demasiado longe.',
   plan: {

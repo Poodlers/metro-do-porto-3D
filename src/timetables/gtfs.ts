@@ -1,5 +1,5 @@
 import { unzipSync } from 'fflate';
-import { addDays } from '../shared/dates.ts';
+import { addDays, isHoliday } from '../shared/dates.ts';
 import type { LonLat } from '../shared/types.ts';
 import { readCsv } from './csv.ts';
 
@@ -162,18 +162,19 @@ export function span(g: Calendar): [string, string] {
 
 /**
  * The date whose timetable to use: the date itself, or when the file does not cover it,
- * the nearest date with the same weekday that it does cover.
+ * the nearest date with the same weekday that it does cover. An ordinary day never gets the timetable of a holiday that way.
  */
 export function usableDate(g: Calendar, date: string): string | null {
   const [from, to] = span(g);
   const day = compact(date);
   if (day >= from && day <= to && servicesOn(g, date).size) return date;
+  const alike = (d: string) => isHoliday(date) || !isHoliday(d);
   const step = day < from ? 7 : -7;
   const start = day < from || day > to ? date : addDays(date, -7);
   for (let i = 0, d = start; i < 120; i++, d = addDays(d, step)) {
     const c = compact(d);
     if (step < 0 ? c < from : c > to) break;
-    if (c >= from && c <= to && servicesOn(g, d).size) return d;
+    if (c >= from && c <= to && alike(d) && servicesOn(g, d).size) return d;
   }
   // A short file may not hold that weekday at all: any day is better than none.
   for (let i = 0, d = `${to.slice(0, 4)}-${to.slice(4, 6)}-${to.slice(6)}`; i < 60; i++, d = addDays(d, -1))

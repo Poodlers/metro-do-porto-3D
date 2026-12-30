@@ -217,6 +217,8 @@ export class Ui {
       this.ticked = 0;
     };
     draw();
+    /** A strike matters to everyone, so it goes first. The rest is small print. */
+    const told = (strike: boolean) => notices.filter((n) => (n.kind === 'strike') === strike).map((n) => h('p', { class: 'notice' }, t.notice(n)));
     this.show(
       () => {
         const c = counts();
@@ -227,10 +229,11 @@ export class Ui {
       },
       null,
       this.tabs(),
+      ...told(true),
       h('div', { class: 'filters' }, h('h3', {}, t.shown), clear),
       h('ul', { class: 'rows' }, ...rows.map((r) => h('li', {}, r.row, r.chips))),
       h('ul', { class: 'rows settings' }, h('li', {}, sounds)),
-      ...notices.map((n) => h('p', { class: 'notice' }, t.notice(n))),
+      ...told(false),
       h('p', { class: 'note' }, t.unofficial),
       h('p', { class: 'note' }, t.hint),
     );

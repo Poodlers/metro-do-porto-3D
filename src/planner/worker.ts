@@ -1,5 +1,5 @@
 import { addDays } from '../shared/dates.ts';
-import type { Day, LonLat } from '../shared/types.ts';
+import type { Day, LonLat, Notice } from '../shared/types.ts';
 import { unzipped } from '../shared/unzip.ts';
 import type { Journey } from './journey.ts';
 import { Places, type Place, type PlaceData } from './places.ts';
@@ -14,7 +14,7 @@ export interface Requests {
   search: { ask: { text: string }; answer: Place[] };
   /** The name of the street a place is on, or null. */
   street: { ask: { at: LonLat }; answer: string | null };
-  plan: { ask: { date: string; question: Question }; answer: Journey[] };
+  plan: { ask: { date: string; question: Question }; answer: { journeys: Journey[]; notices: Notice[] } };
 }
 export type Kind = keyof Requests;
 
@@ -59,7 +59,10 @@ const answers: { [K in Kind]: (ask: Requests[K]['ask']) => Promise<Requests[K]['
   },
   search: async ({ text }) => (await places)?.search(text) ?? [],
   street: async ({ at }) => (await walks('')).streetAt(at),
-  plan: async ({ date, question }) => (await planner(question.at >= EVENING ? `${date}+${addDays(date, 1)}` : date)).plan(question),
+  plan: async ({ date, question }) => ({
+    journeys: (await planner(question.at >= EVENING ? `${date}+${addDays(date, 1)}` : date)).plan(question),
+    notices: (await day(date)).notices.filter((n) => n.kind === 'strike'),
+  }),
 };
 
 addEventListener('message', async ({ data }: MessageEvent<{ id: number; kind: Kind; ask: never }>) => {

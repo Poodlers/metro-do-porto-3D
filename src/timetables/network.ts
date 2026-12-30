@@ -1,11 +1,12 @@
 import { readFileSync } from 'node:fs';
-import { addDays } from '../shared/dates.ts';
+import { addDays, isHoliday } from '../shared/dates.ts';
 import { distance, Path, placeStops } from '../shared/geo.ts';
 import { calmName, COLORS, plain } from '../shared/names.ts';
 import type { Day, LonLat, Model, Network, Pattern, Shape, Stop, Trip } from '../shared/types.ts';
 import { areaOf, calendarOf, servicesOn, usableDate, type Gtfs, type GtfsTrip } from './gtfs.ts';
 import { platformOf, Rails, type Platforms } from './rails.ts';
 import { Streets } from './streets.ts';
+import { strikeOn } from './strikes.ts';
 import { tramRuns, tramService, type TramRun } from './trams.ts';
 import { lighten, Track, tunnelsAlong, type Way } from './track.ts';
 
@@ -103,18 +104,24 @@ function ease(arr: number[], dep: number[], at: number[], tooFast: number): void
 /** Yesterday's trips due in this long before midnight are kept, since they may be running late. */
 const LATE = 2 * 3600;
 
+/** Trips that replace a timetable's own on a day. Those of the lines in `normal` still run. */
+export interface Instead {
+  trips: GtfsTrip[];
+  normal: string[];
+}
+
 /** Every trip of a timetable that may run at some point during `date`, those from the day before included. */
-function tripsOn(g: Gtfs, date: string): { trip: GtfsTrip; shift: number; reused: string | null }[] {
+export function tripsOn(g: Gtfs, date: string, instead?: (date: string) => Instead | undefined): { trip: GtfsTrip; shift: number; reused: string | null }[] {
   const out: { trip: GtfsTrip; shift: number; reused: string | null }[] = [];
   for (const shift of [0, DAY]) {
     const wanted = addDays(date, shift ? -1 : 0);
     const used = usableDate(g, wanted);
-    if (!used) continue;
-    const services = servicesOn(g, used);
-    for (const trip of g.trips) {
-      if (!services.has(trip.service)) continue;
+    const services = used ? servicesOn(g, used) : new Set<string>();
+    const special = instead?.(wanted);
+    const usual = g.trips.filter((t) => services.has(t.service) && (!special || special.normal.includes(t.route)));
+    for (const trip of [...usual, ...(special?.trips ?? [])]) {
       if (shift && trip.arr[trip.arr.length - 1] <= DAY - LATE) continue;
-      out.push({ trip, shift, reused: used === wanted ? null : used });
+      out.push({ trip, shift, reused: special || used === wanted ? null : used });
     }
   }
   return out;
@@ -128,12 +135,12 @@ const shifted = (t: GtfsTrip, headsign: string, shift: number): Omit<Trip, 'patt
 });
 
 /** `variant` tells apart trips with the same stops that still take different tracks. */
-function addGtfs(b: Builder, network: Network, label: string, g: Gtfs, make: (t: GtfsTrip, stops: Stop[]) => Made | null, variant?: (t: GtfsTrip) => string): void {
+function addGtfs(b: Builder, network: Network, label: string, g: Gtfs, make: (t: GtfsTrip, stops: Stop[]) => Made | null, { variant, instead }: { variant?: (t: GtfsTrip) => string; instead?: (date: string) => Instead | undefined } = {}): void {
   // CP writes destinations without accents. Where one is a stop, use the stop's own name.
   const names = new Map([...g.stops.values()].map((s) => [plain(s.name), s.name]));
   const destination = (h: string) => (network === 'stcp' ? calmName(h) : network === 'unir' ? h : (names.get(plain(h)) ?? h));
   let reused: string | null = null;
-  for (const { trip, shift, reused: r } of tripsOn(g, b.day.date)) {
+  for (const { trip, shift, reused: r } of tripsOn(g, b.day.date, instead)) {
     if (!shift) reused ??= r;
     b.add([network, trip.route, trip.shape, ...trip.stops, ...(variant ? [variant(trip)] : [])].join('|'), shifted(trip, destination(trip.headsign), shift), () => {
       const stops = trip.stops.map((id): Stop => {
@@ -223,6 +230,8 @@ export class MetroTracer {
 const METRO_NAMES: Record<string, string> = { Bx: 'B expresso' };
 
 function addMetro(b: Builder, g: Gtfs, tracer: MetroTracer): void {
+  const strike = strikeOn(g, b.day.date);
+  if (strike) b.day.notices.push({ kind: 'strike', text: strike.notice });
   addGtfs(b, 'metro', 'Metro', g, (t, stops) => {
     const route = g.routes.get(t.route)!;
     const turns = route.name !== 'E' ? undefined : stops[0].name === TRINDADE ? 'start' : stops[stops.length - 1].name === TRINDADE ? 'end' : undefined;
@@ -231,7 +240,7 @@ function addMetro(b: Builder, g: Gtfs, tracer: MetroTracer): void {
       stops,
       placed: tracer.trace(route.name, stops.map((s) => s.at), turns),
     };
-  });
+  }, { instead: (date) => strikeOn(g, date) });
 }
 
 // ---------- STCP ----------
@@ -355,7 +364,7 @@ function addCp(b: Builder, g: Gtfs, tunnels: LonLat[][], { rails, platforms }: S
         keep: [a, z],
       },
     };
-  }, (t) => calls(t).map((c) => c.platform ?? '').join());
+  }, { variant: (t) => calls(t).map((c) => c.platform ?? '').join() });
 }
 
 function onPlatforms(rails: Rails, drawn: Path, at: number[], calls: { station: string; platform?: string }[]): { pts: LonLat[]; at: number[] } {
@@ -503,20 +512,4 @@ export class NetworkBuilder {
     }
     return shape;
   }
-}
-
-/** National holidays with a fixed date, plus those that follow Easter. */
-export function isHoliday(date: string): boolean {
-  const [y, m, d] = date.split('-').map(Number);
-  const fixed = ['1-1', '4-25', '5-1', '6-10', '6-24', '8-15', '10-5', '11-1', '12-1', '12-8', '12-25'];
-  if (fixed.includes(`${m}-${d}`)) return true;
-  const a = y % 19;
-  const c = Math.floor(y / 100);
-  const h = (c - Math.floor(c / 4) - Math.floor((8 * c + 13) / 25) + 19 * a + 15) % 30;
-  const i = h - Math.floor(h / 28) * (1 - Math.floor(29 / (h + 1)) * Math.floor((21 - a) / 11));
-  const j = (y + Math.floor(y / 4) + i + 2 - c + Math.floor(c / 4)) % 7;
-  const l = i - j;
-  const month = 3 + Math.floor((l + 40) / 44);
-  const easter = `${y}-${String(month).padStart(2, '0')}-${String(l + 28 - 31 * Math.floor(month / 4)).padStart(2, '0')}`;
-  return [-2, 0, 60].some((n) => addDays(easter, n) === date);
 }

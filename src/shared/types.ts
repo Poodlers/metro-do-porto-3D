@@ -53,6 +53,8 @@ export type Notice =
   /** `date` is not covered, so the timetable of the day `used` stands in. */
   | { kind: 'reused'; timetable: string; date: string; used: string }
   | { kind: 'missing'; timetable: string }
+  /** The operator is on strike. What runs differs each time, so the words come with the strike's timetable. */
+  | { kind: 'strike'; text: { en: string; pt: string } }
   | { kind: 'cut-off' };
 
 export interface Day {

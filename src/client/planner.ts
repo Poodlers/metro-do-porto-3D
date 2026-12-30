@@ -3,7 +3,7 @@ import { refreshed, type Journey, type RideLeg } from '../planner/journey.ts';
 import type { Place } from '../planner/places.ts';
 import { addDays, DAYS_AHEAD, inPorto } from '../shared/dates.ts';
 import { distance } from '../shared/geo.ts';
-import type { LonLat, Network } from '../shared/types.ts';
+import type { LonLat, Network, Notice } from '../shared/types.ts';
 import { ask } from './ask.ts';
 import type { AvatarId } from './avatars.ts';
 import { awaited, type Prediction } from './awaited.ts';
@@ -70,6 +70,8 @@ export class TripPlanner {
   private time = '';
   private without = new Set<Network>();
   private journeys: Journey[] = [];
+  /** What the user should know about the day planned for. */
+  private notices: Notice[] = [];
   /** The one on the map, and whether its steps are folded away. */
   private chosen: string | null = null;
   private folded = false;
@@ -253,9 +255,10 @@ export class TripPlanner {
     const today = date === inPorto(Date.now()).date;
     const late = today ? { ...this.around.late(), ...this.foreseen } : {};
     try {
-      const found = await ask('plan', { date, question: { from: from.at, to: to.at, at, arriveBy: this.when === 'arrive', without: [...this.without], late, fromStop: from.stop, toStop: to.stop } });
+      const { journeys, notices } = await ask('plan', { date, question: { from: from.at, to: to.at, at, arriveBy: this.when === 'arrive', without: [...this.without], late, fromStop: from.stop, toStop: to.stop } });
       if (turn !== this.turn) return;
-      this.take(found, again && !(told && !this.picked), late, today);
+      this.notices = notices;
+      this.take(journeys, again && !(told && !this.picked), late, today);
       this.state = 'done';
     } catch {
       if (turn !== this.turn || again) return;
@@ -460,8 +463,10 @@ export class TripPlanner {
         : this.state === 'failed' ? [note(t.plan.failed), h('button', { class: 'clear', onclick: () => void this.prepare() }, t.plan.retry)]
         : this.state === 'searching' ? [h('p', { class: 'note busy' }, t.plan.searching)]
         : !both ? [note(t.plan.start)]
-        : this.journeys.length ? [h('ul', { class: 'journeys' }, ...this.journeys.map((j) => this.card(j)))]
-        : [note(t.plan.none)]),
+        : [
+          ...this.notices.map((n) => h('p', { class: 'notice' }, t.notice(n))),
+          this.journeys.length ? h('ul', { class: 'journeys' }, ...this.journeys.map((j) => this.card(j))) : note(t.plan.none),
+        ]),
     );
     this.mark();
   }

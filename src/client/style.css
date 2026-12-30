@@ -91,6 +91,7 @@ img.logo { flex: none; display: block; }
 .more { color: #1557a8; font-weight: 600; padding: 8px 0 4px 33px; }
 .note { color: var(--mute); font-size: 13px; margin: 14px 0 8px; }
 .notice { background: #fdf0cf; color: #644500; border-radius: 9px; padding: 8px 11px; font-size: 13px; margin: 10px 0 0; }
+.notice + .journeys { margin-top: 10px; }
 
 .rows { list-style: none; margin: 8px 0 0; padding: 0; }
 .rows li { border-top: 1px solid var(--line); }
