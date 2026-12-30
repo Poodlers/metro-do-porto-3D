@@ -22,6 +22,8 @@ it('has him wait to the right of the train, so on the outside of either track', 
 
 it('knows the stations with one platform between the tracks', () => {
   expect(platformOnRight(past('João de Deus', 'D', north), 'off')).toBe(false);
+  expect(platformOnRight(past('Pólo Universitário', 'D', north), 'on')).toBe(false);
+  expect(platformOnRight(past('Pólo Universitário', 'D', south), 'on')).toBe(false);
   expect(platformOnRight(past('Verdes', 'B', north), 'on')).toBe(false);
   expect(platformOnRight(past('Verdes', 'E', north), 'on')).toBe(true);
 });

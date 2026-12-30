@@ -3,8 +3,8 @@ import { bearing, distance, Path } from './geo.ts';
 import { eastOf, platformAt } from './trindade.ts';
 import type { LonLat } from './types.ts';
 
-/** Stations with one platform between their tracks, as mapped in OpenStreetMap in December 2026; some only have it for certain lines. */
-const BETWEEN: Record<string, string[] | 'all'> = { 'D. João II': 'all', 'João de Deus': 'all', Verdes: ['B'] };
+/** Stations with one platform between their tracks, as mapped in OpenStreetMap in December 2026 or known from being there; some only have it for certain lines. */
+const BETWEEN: Record<string, string[] | 'all'> = { 'D. João II': 'all', 'João de Deus': 'all', 'Pólo Universitário': 'all', Verdes: ['B'] };
 
 const directionAt = (path: Path, m: number) => bearing(path.at(Math.max(0, m - 6)), path.at(Math.min(path.length, m + 6)));
 
