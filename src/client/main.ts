@@ -140,7 +140,7 @@ function room() {
 
 function drawRoutes(): void {
   if (!day || !fleet) return;
-  served = showRoutes(map, day, fleet.paths, (p) => filter.route(p));
+  served = showRoutes(map, day, fleet.paths, stands, (p) => filter.route(p));
   layer.stands = shownStands();
 }
 
@@ -486,6 +486,7 @@ async function start(): Promise<void> {
       const known = clock.present && planner!.today ? running : [];
       void playback!.start(j, (l) => predict(l.trip, l.pattern, known).model).then(() => { document.body.classList.add('playing'); planner!.names(true); }, (e: Error) => console.warn('No Playback', e));
     },
+    signAt: (stop) => stands.get(stop)?.at,
     wear: (id) => playback!.wear(id),
     changed: () => { layer.stands = shownStands(); placed = 0; },
     leave: letGo,

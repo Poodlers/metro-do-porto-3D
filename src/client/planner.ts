@@ -31,6 +31,8 @@ export interface Around {
   expected(stop: string): Promise<Prediction[]>;
   /** The space the panels take. */
   room(): { left: number; top: number; right: number; bottom: number };
+  /** Where the sign of a stop stands. */
+  signAt(stop: string): LonLat | undefined;
   play(j: Journey): void;
   /** Another Avatar has been picked. */
   wear(id: AvatarId): void;
@@ -87,7 +89,7 @@ export class TripPlanner {
   private opened = new Set<string>();
 
   constructor(private gl: MapLibre, private around: Around) {
-    this.map = new PlanMap(gl, (end, at) => void this.pinned(end, at));
+    this.map = new PlanMap(gl, (end, at) => void this.pinned(end, at), (stop) => around.signAt(stop));
     gl.on('click', (e) => {
       if (!this.open || !this.dropping) return;
       // Not a click on a Vehicle that happens to be there.

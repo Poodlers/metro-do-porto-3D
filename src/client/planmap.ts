@@ -1,12 +1,16 @@
-import { LngLatBounds, Marker, type LayerSpecification, type Map as MapLibre } from 'maplibre-gl';
+import { LngLatBounds, Marker, type FilterSpecification, type LayerSpecification, type Map as MapLibre } from 'maplibre-gl';
 import type { Journey } from '../planner/journey.ts';
 import { Path } from '../shared/geo.ts';
 import type { LonLat } from '../shared/types.ts';
 import { h } from './dom.ts';
-import { labelled } from './map.ts';
+import { besideSign, labelled } from './map.ts';
 
 type End = 'from' | 'to';
-const SOURCES = ['plan-walks', 'plan-rides', 'plan-stops'] as const;
+const SOURCES = ['plan-walks', 'plan-rides', 'plan-stops', 'plan-names'] as const;
+/** Writes the name of one stop over everything else, for while the Traveller stands there. */
+const NAME_HERE = 'plan-name-here';
+const NOWHERE: FilterSpecification = ['==', ['get', 'id'], ''];
+export const nameOver = (map: MapLibre, stop: string | null) => void map.setFilter(NAME_HERE, stop ? ['==', ['get', 'id'], stop] : NOWHERE);
 const empty = { type: 'FeatureCollection' as const, features: [] };
 
 export const PIN_COLORS: Record<End, string> = { from: '#1f9d5b', to: '#d4303b' };
@@ -24,7 +28,7 @@ export const ridden = (l: Extract<Journey['legs'][number], { kind: 'ride' }>) =>
 export class PlanMap {
   private pins = new Map<End, Marker>();
 
-  constructor(private map: MapLibre, private moved: (end: End, at: LonLat) => void) {
+  constructor(private map: MapLibre, private moved: (end: End, at: LonLat) => void, private signAt: (stop: string) => LonLat | undefined) {
     const labels = map.getStyle().layers.find((l) => l.type === 'symbol')?.id;
     for (const id of SOURCES) map.addSource(id, { type: 'geojson', data: empty });
     const add = (layer: LayerSpecification) => map.addLayer(layer, labels);
@@ -40,11 +44,13 @@ export class PlanMap {
         'circle-color': '#ffffff', 'circle-stroke-color': ['get', 'color'], 'circle-stroke-width': ['case', ['get', 'main'], 3, 1.4], 'circle-pitch-alignment': 'map',
       },
     });
-    map.addLayer({
-      id: 'plan-names', type: 'symbol', source: 'plan-stops', filter: ['get', 'main'],
-      layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': 13, 'icon-size': 13 / 11, 'icon-allow-overlap': true, 'text-optional': true, ...labelled },
-      paint: { 'text-color': '#16191d', 'text-halo-color': '#ffffff', 'text-halo-width': 1.8 },
-    }, 'vehicles');
+    const names = (id: string, filter: FilterSpecification, more = {}): LayerSpecification => ({
+      id, type: 'symbol', source: 'plan-names', filter,
+      layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': 13, 'icon-size': 13 / 11, 'icon-allow-overlap': true, 'text-optional': true, ...labelled, ...more },
+      paint: { 'text-color': '#16191d', 'text-halo-color': '#ffffff', 'text-halo-width': 1.8, ...besideSign },
+    });
+    map.addLayer(names('plan-names', ['get', 'main']), 'vehicles');
+    map.addLayer(names(NAME_HERE, NOWHERE, { 'text-allow-overlap': true, 'icon-ignore-placement': true, 'text-ignore-placement': true }));
   }
 
   private set(id: (typeof SOURCES)[number], features: object[]): void {
@@ -57,10 +63,12 @@ export class PlanMap {
     const rides = legs.filter((l) => l.kind === 'ride');
     this.set('plan-walks', legs.flatMap((l) => (l.kind === 'walk' && l.pts.length > 1 ? [line(l.pts)] : [])));
     this.set('plan-rides', rides.map((l) => line(ridden(l), { color: l.pattern.color })));
-    this.set('plan-stops', rides.flatMap((l) => l.stops.slice(l.on, l.off + 1).map((s, i, all) => ({
-      type: 'Feature', geometry: { type: 'Point', coordinates: s.at },
-      properties: { name: s.name, network: l.pattern.network, color: l.pattern.color, main: i === 0 || i === all.length - 1 },
-    }))));
+    const stops = (at: (s: { id: string; at: LonLat }) => LonLat) => rides.flatMap((l) => l.stops.slice(l.on, l.off + 1).map((s, i, all) => ({
+      type: 'Feature', geometry: { type: 'Point', coordinates: at(s) },
+      properties: { id: s.id, name: s.name, network: l.pattern.network, color: l.pattern.color, main: i === 0 || i === all.length - 1 },
+    })));
+    this.set('plan-stops', stops((s) => s.at));
+    this.set('plan-names', stops((s) => this.signAt(s.id) ?? s.at));
   }
 
   /** Writes the names of all stops along the rides, or only of those where one gets on or off. */

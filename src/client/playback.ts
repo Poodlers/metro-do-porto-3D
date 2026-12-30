@@ -17,6 +17,7 @@ import { t } from './i18n.ts';
 import { ASIDE, type Star } from './layer.ts';
 import { pixelRatio } from './map.ts';
 import { avatarPicker, showPicked } from './picker.ts';
+import { nameOver } from './planmap.ts';
 import { heightOf } from './station.ts';
 import { Traveller, type Footing, type Platform } from './traveller.ts';
 import { metresText } from './ui.ts';
@@ -110,6 +111,8 @@ export class Playback {
   private speed = 1;
   private paused = false;
   private last = 0;
+  /** The stop whose name is drawn over everything else. */
+  private onTop: string | null = null;
   /** The floor of Trindade last shown. */
   private floor: Footing['station'];
   /** The Beat last shown. */
@@ -181,6 +184,7 @@ export class Playback {
     this.pace.end();
     this.star = null;
     this.traveller.footing = null;
+    this.raise(null);
     this.root.hidden = this.veil.hidden = true;
     this.ended();
   }
@@ -310,7 +314,8 @@ export class Playback {
     if (beat.act === 'cheer' || !ride || leg.kind !== 'ride') {
       const last = this.walks.get(beat.leg);
       const at = last ? last.at(last.length) : ride ? ride.off.spot : this.traveller.footing!.at;
-      const heading = last ? this.headingOn(last, last.length, 3) : (ride?.off.look ?? 0) + 180;
+      // At a stop with his back to the Vehicle, which would otherwise be in the way.
+      const heading = last ? this.headingOn(last, last.length, 3) : ride?.off.look ?? 0;
       return { view: { center: at, bearing: heading + 180 + 50 * part, pitch: 70, zoom: 22.9 + tall, haste: 3 }, footing: { at, up: 0, heading, size: usual, mood: 'cheer' }, pace: 0 };
     }
     if (beat.act === 'cross') return this.crossing(ride, part * beat.length, beat.length);
@@ -616,9 +621,24 @@ export class Playback {
     this.traveller.footing = footing;
     // At the end he goes on cheering.
     this.traveller.move(running || act === 'cheer' ? passed * Math.min(1.5, this.speed) : 0, pace);
+    this.raise(this.stopBy(moment.beat));
     this.show(moment);
     this.cover(moment);
     this.map.triggerRepaint();
+  }
+
+  /** Beside its sign, the platform must not cover a stop's name. Elsewhere no name is written across a Vehicle. */
+  private raise(stop: string | null): void {
+    if (stop === this.onTop) return;
+    this.onTop = stop;
+    nameOver(this.map, stop);
+  }
+
+  /** The stop at whose sign he is. */
+  private stopBy({ act, leg: i }: Beat): string | null {
+    const leg = this.journey.legs[i];
+    if (leg.kind !== 'ride' || (act !== 'greet' && act !== 'cheer')) return null;
+    return leg.stops[act === 'greet' ? leg.on : leg.off].id;
   }
 
   /** Whether everything is somewhere else than a moment ago, behind the veil. */

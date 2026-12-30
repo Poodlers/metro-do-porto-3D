@@ -4,6 +4,7 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import { COLORS } from '../shared/names.ts';
 import type { Day, LonLat, Network } from '../shared/types.ts';
 import type { Path } from '../shared/geo.ts';
+import type { Stand } from '../shared/stands.ts';
 import { stopPoints, stripes, trackBeds, type Shown } from './lines.ts';
 import { addLogos, LOGO_HIGH, logoImage, logoRatio } from './logos.ts';
 import type { Roofs } from './roofs.ts';
@@ -146,9 +147,15 @@ export const labelled = {
   'text-anchor': 'left', 'text-justify': 'left', 'text-offset': each((n) => ['literal', [(LABEL_FROM + LOGO_HIGH * logoRatio(n) + 4) / 11, 0]], 'metro'),
 } as const;
 
+/** Pixels for metres to the right and down on the ground. */
+const shifted = (zoom: number, right: number, down: number) => [zoom, ['literal', [right, down].map((m) => m * pixelsPerMetre(zoom))]];
+/** Names start beside the foot of a stop's sign, so that it never stands before them. Up close there is room in front of it, which keeps them on a narrow screen. */
+const CLEAR = ['interpolate', ['exponential', 2], ['zoom'], ...[shifted(11, 1, 1.3), shifted(20.2, 1, 1.3), shifted(21.4, -0.7, 1.3), shifted(24, -0.7, 1.3)].flat()] as never;
+export const besideSign = { 'text-translate': CLEAR, 'icon-translate': CLEAR, 'text-translate-anchor': 'viewport', 'icon-translate-anchor': 'viewport' } as const;
+
 export function addLayers(map: MapLibre, vehicles: VehicleLayer): void {
   const labels = map.getStyle().layers.find((l) => l.type === 'symbol')?.id;
-  for (const id of ['beds', 'stripes', 'construction', 'route', 'stops', 'apart']) map.addSource(id, { type: 'geojson', data: EMPTY });
+  for (const id of ['beds', 'stripes', 'construction', 'route', 'stops', 'names', 'apart']) map.addSource(id, { type: 'geojson', data: EMPTY });
   const add = (layer: LayerSpecification) => map.addLayer(layer, labels);
   const tunnel = (under: string, over: string): ExpressionSpecification => ['case', ['get', 'tunnel'], under, over];
 
@@ -221,14 +228,14 @@ export function addLayers(map: MapLibre, vehicles: VehicleLayer): void {
   const font = ['Noto Sans Bold'];
   for (const [id, network, minzoom, ink] of [['names-unir', 'unir', 16.8, '#a03c1c'], ['names-bus', 'stcp', 16.4, '#14598a'], ['names-tram', 'tram', 15.2, '#6f3f0c']] as const)
     map.addLayer({
-      id, type: 'symbol', source: 'stops', minzoom, filter: ['==', ['get', 'network'], network],
+      id, type: 'symbol', source: 'names', minzoom, filter: ['==', ['get', 'network'], network],
       layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Regular'], 'text-size': 11, ...labelled },
-      paint: { 'text-color': ink, 'text-halo-color': '#ffffff', 'text-halo-width': 1.4 },
+      paint: { 'text-color': ink, 'text-halo-color': '#ffffff', 'text-halo-width': 1.4, ...besideSign },
     });
   map.addLayer({
-    id: 'names-rail', type: 'symbol', source: 'stops', minzoom: 11.6, filter: ['!', STREET],
+    id: 'names-rail', type: 'symbol', source: 'names', minzoom: 11.6, filter: ['!', STREET],
     layout: { 'text-field': ['get', 'name'], 'text-font': font, 'text-size': ['interpolate', ['linear'], ['zoom'], 12, 11, 16, 14], 'icon-size': ['interpolate', ['linear'], ['zoom'], 12, 1, 16, 14 / 11], ...labelled },
-    paint: { 'text-color': '#16191d', 'text-halo-color': '#ffffff', 'text-halo-width': 1.6 },
+    paint: { 'text-color': '#16191d', 'text-halo-color': '#ffffff', 'text-halo-width': 1.6, ...besideSign },
   });
   // After every label, so that no name is written across a Vehicle.
   map.addLayer(vehicles);
@@ -248,12 +255,13 @@ type Setter = { setData(data: unknown): void };
 
 const set = (map: MapLibre, id: string, data: unknown) => (map.getSource(id) as unknown as Setter).setData(data);
 
-/** Draws the routes to show, and returns the stops they call at. */
-export function showRoutes(map: MapLibre, day: Day, paths: Path[], shown: Shown): Set<string> {
+/** Draws the routes to show, and returns the stops they call at. Their names are written where their signs stand. */
+export function showRoutes(map: MapLibre, day: Day, paths: Path[], stands: Map<string, Stand>, shown: Shown): Set<string> {
   const stops = stopPoints(day, shown);
   set(map, 'beds', trackBeds(day, paths, shown));
   set(map, 'stripes', stripes(day, paths, shown));
   set(map, 'stops', stops);
+  set(map, 'names', { ...stops, features: stops.features.map((f) => ({ ...f, geometry: { type: 'Point', coordinates: stands.get(f.properties!.id)?.at ?? day.stops[f.properties!.id].at } })) });
   return new Set(stops.features.map((f) => String(f.properties!.id)));
 }
 
