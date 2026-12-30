@@ -8,6 +8,8 @@ import { BUILDINGS_FROM, BUILDINGS_RISE } from './map.ts';
 const AT: LonLat = [-8.6291391, 41.1579193];
 /** Its front, with Victory, looks this many degrees south of east, down the axis of its base. */
 const TURNED = 12.5;
+/** Times life size, so that it stands out among the buildings. */
+const LARGER = 1.3;
 
 /** The Monument to the Heroes of the Peninsular War, in the middle of the Rotunda da Boavista. */
 export class Monument {
@@ -54,7 +56,7 @@ export class Monument {
     this.body.position.set((c.x - centre.x) / unit, (centre.y - c.y) / unit, 0);
     if (Math.hypot(this.body.position.x, this.body.position.y) > reach + 50) return;
     if (!this.asked) void this.load();
-    this.body.scale.z = grown;
+    this.body.scale.set(LARGER, LARGER, LARGER * grown);
     renderer.render(this.scene, camera);
   }
 }
