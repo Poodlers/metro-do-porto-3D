@@ -12,7 +12,7 @@ import { MODELS_FROM, VehicleLayer } from './layer.ts';
 import { HereControl } from './here.ts';
 import { language, rememberedLanguage, setLanguage, t, type Language } from './i18n.ts';
 import { NETWORKS } from './lines.ts';
-import { addLayers, createMap, pixelsPerMetre, seeThrough, showConstruction, showNetworks, showRoofs, showRoute, showRoutes } from './map.ts';
+import { addLayers, createMap, pixelsPerMetre, seeThrough, showConstruction, showNetworks, showPickedStop, showRoofs, showRoute, showRoutes } from './map.ts';
 import { Roofs } from './roofs.ts';
 import { standsOf, type Stand } from '../shared/stands.ts';
 import { Overlay } from './overlay.ts';
@@ -175,9 +175,21 @@ function setMode(plan: boolean): void {
     else if (day && !ui.searching) home();
   }
   layer.stands = shownStands();
+  markStop();
   placed = 0;
   map.setPadding(room());
   if (plan) planner.frame();
+}
+
+/** Makes the stop whose arrivals are open stand out on the live map. */
+let marked: Stop | null = null;
+function markStop(): void {
+  const stop = planning() ? null : opened;
+  if (stop === marked) return;
+  marked = stop;
+  const stand = (stop && stands.get(stop.id)) ?? null;
+  showPickedStop(map, stop, stand?.at);
+  layer.picked = stand;
 }
 
 /** Leaves the selected Vehicle, but not the page that is open. */
@@ -192,6 +204,7 @@ function clearSelection(): void {
   origin = null;
   opened = null;
   following = false;
+  markStop();
   showRoute(map, null);
 }
 
@@ -227,6 +240,7 @@ function select(v: Vehicle): void {
   following = true;
   // The Trip Planner leaves the live map as it was.
   if (!planning()) origin = opened = null;
+  markStop();
   void horn.wake(v.model);
   showVehicle(v);
   // Last, as showing it may fold the menu and move the map.
@@ -259,6 +273,7 @@ function openStop(id: string): void {
 
 function showStop(stop: Stop): void {
   opened = stop;
+  markStop();
   const { id } = stop;
   const colors = new Map(day!.patterns.map((p) => [p.name, p.color]));
   const ask =

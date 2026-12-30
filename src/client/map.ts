@@ -2,7 +2,7 @@ import { AttributionControl, type GeoJSONSource, Map as MapLibre, NavigationCont
 import 'maplibre-gl/dist/maplibre-gl.css';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import { COLORS } from '../shared/names.ts';
-import type { Day, LonLat, Network } from '../shared/types.ts';
+import type { Day, LonLat, Network, Stop } from '../shared/types.ts';
 import type { Path } from '../shared/geo.ts';
 import type { Stand } from '../shared/stands.ts';
 import { stopPoints, stripes, trackBeds, type Shown } from './lines.ts';
@@ -155,7 +155,7 @@ export const besideSign = { 'text-translate': CLEAR, 'icon-translate': CLEAR, 't
 
 export function addLayers(map: MapLibre, vehicles: VehicleLayer): void {
   const labels = map.getStyle().layers.find((l) => l.type === 'symbol')?.id;
-  for (const id of ['beds', 'stripes', 'construction', 'route', 'stops', 'names', 'apart']) map.addSource(id, { type: 'geojson', data: EMPTY });
+  for (const id of ['beds', 'stripes', 'construction', 'route', 'stops', 'names', 'picked', 'apart']) map.addSource(id, { type: 'geojson', data: EMPTY });
   const add = (layer: LayerSpecification) => map.addLayer(layer, labels);
   const tunnel = (under: string, over: string): ExpressionSpecification => ['case', ['get', 'tunnel'], under, over];
 
@@ -237,6 +237,22 @@ export function addLayers(map: MapLibre, vehicles: VehicleLayer): void {
     layout: { 'text-field': ['get', 'name'], 'text-font': font, 'text-size': ['interpolate', ['linear'], ['zoom'], 12, 11, 16, 14], 'icon-size': ['interpolate', ['linear'], ['zoom'], 12, 1, 16, 14 / 11], ...labelled },
     paint: { 'text-color': '#16191d', 'text-halo-color': '#ffffff', 'text-halo-width': 1.6, ...besideSign },
   });
+  // The stop whose arrivals are open, over all the others and seen from any distance.
+  map.addLayer({
+    id: 'picked-ring', type: 'circle', source: 'picked', filter: ['!', ['get', 'sign']],
+    paint: {
+      'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, 7, 15, 11, 18, 20],
+      'circle-color': ['get', 'color'], 'circle-opacity': 0.22, 'circle-stroke-color': ['get', 'color'],
+      'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 11, 2.5, 16, 4.5],
+      'circle-pitch-alignment': 'map',
+    },
+  });
+  map.addLayer({
+    id: 'picked-name', type: 'symbol', source: 'picked', filter: ['get', 'sign'],
+    // It keeps its place whatever else is there, and its usual name gives way to it.
+    layout: { 'text-field': ['get', 'name'], 'text-font': font, 'text-size': 17, 'icon-size': 17 / 11, 'text-allow-overlap': true, 'icon-allow-overlap': true, ...labelled },
+    paint: { 'text-color': '#16191d', 'text-halo-color': '#ffffff', 'text-halo-width': 2.4, ...besideSign },
+  });
   // After every label, so that no name is written across a Vehicle.
   map.addLayer(vehicles);
   // Station roofs and covered terminals: a canopy to see through, with nothing underneath.
@@ -263,6 +279,12 @@ export function showRoutes(map: MapLibre, day: Day, paths: Path[], stands: Map<s
   set(map, 'stops', stops);
   set(map, 'names', { ...stops, features: stops.features.map((f) => ({ ...f, geometry: { type: 'Point', coordinates: stands.get(f.properties!.id)?.at ?? day.stops[f.properties!.id].at } })) });
   return new Set(stops.features.map((f) => String(f.properties!.id)));
+}
+
+/** Marks one stop above all others, or none. */
+export function showPickedStop(map: MapLibre, stop: Stop | null, sign?: LonLat): void {
+  const point = (at: LonLat, isSign: boolean) => ({ type: 'Feature', properties: { name: stop!.name, network: stop!.network, color: COLORS[stop!.network], sign: isSign }, geometry: { type: 'Point', coordinates: at } });
+  set(map, 'picked', stop ? { type: 'FeatureCollection', features: [point(stop.at, false), point(sign ?? stop.at, true)] } : EMPTY);
 }
 
 export function showConstruction(map: MapLibre, construction: LonLat[]): void {

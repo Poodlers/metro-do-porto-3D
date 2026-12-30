@@ -86,8 +86,10 @@ export class VehicleLayer implements CustomLayerInterface {
   clear = false;
   /** The stops whose signs are shown. */
   stands: Stand[] = [];
+  /** The stop whose sign stands out. */
+  picked: Stand | null = null;
   /** Where, how far around and for which stops the signs were last placed. */
-  private planted: { stands: Stand[]; at: MercatorCoordinate; within: number } | null = null;
+  private planted: { stands: Stand[]; picked: Stand | null; at: MercatorCoordinate; within: number } | null = null;
 
   private map!: MapLibre;
   private renderer!: THREE.WebGLRenderer;
@@ -364,21 +366,25 @@ export class VehicleLayer implements CustomLayerInterface {
     const view = Math.min(reach, 1800);
     const old = this.planted;
     const moved = old ? Math.hypot(old.at.x - centre.x, old.at.y - centre.y) / unit : Infinity;
-    if (!old || old.stands !== this.stands || moved + view > old.within || old.within > view * 3 + 600) {
+    if (!old || old.stands !== this.stands || old.picked !== this.picked || moved + view > old.within || old.within > view * 3 + 600) {
       const within = view * 1.5 + 200;
       for (const { mesh } of parts) mesh.count = 0;
-      for (const { at, along, network } of this.stands) {
+      const { picked } = this;
+      // First, so that there is always room for it, and even if its network is switched off.
+      for (const stand of picked ? [picked, ...this.stands.filter((s) => s.id !== picked.id)] : this.stands) {
+        const { at, along, network } = stand;
+        const size = stand === picked ? 1.2 * PICKED[network] : 1.2;
         const c = MercatorCoordinate.fromLngLat(at);
         const [x, y] = [(c.x - centre.x) / unit, (centre.y - c.y) / unit];
         if (Math.hypot(x, y) > within) continue;
         for (const { mesh, fixed } of this.signs[network]) {
           if (mesh.count >= mesh.instanceMatrix.count) continue;
-          matrix.makeRotationZ(fixed ? (-along * Math.PI) / 180 : 0).scale(scale.set(1.2, 1.2, 1.2)).setPosition(x, y, 0);
+          matrix.makeRotationZ(fixed ? (-along * Math.PI) / 180 : 0).scale(scale.set(size, size, size)).setPosition(x, y, 0);
           mesh.setMatrixAt(mesh.count++, matrix);
         }
       }
       for (const { mesh } of parts) send(mesh.instanceMatrix, mesh.count);
-      this.planted = { stands: this.stands, at: centre, within };
+      this.planted = { stands: this.stands, picked, at: centre, within };
     }
     const { at } = this.planted!;
     for (const { mesh } of parts) {
@@ -389,6 +395,9 @@ export class VehicleLayer implements CustomLayerInterface {
     if (this.traveller?.footing?.station) for (const { mesh } of this.signs.metro) mesh.visible = false;
   }
 }
+
+/** How many times larger the sign of the picked stop is. Those in the street are small, and a shelter must not reach the lane. */
+const PICKED: Record<Network, number> = { stcp: 1.9, unir: 1.9, tram: 1.7, metro: 1.5, cp: 1.5, metrobus: 1.25 };
 
 /** Has these leave a mark in the stencil wherever they can be seen. */
 function mark(meshes: THREE.InstancedMesh[]): void {
