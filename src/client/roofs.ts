@@ -16,14 +16,24 @@ interface Part {
   geometry: { type: 'Polygon'; coordinates: Ring[] };
 }
 
+/** Lets the map draw if it is time to. Browsers make repeated timeouts wait longer than that. */
+const rest = () =>
+  new Promise<void>((done) => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => {
+      port1.close();
+      done();
+    };
+    port2.postMessage(null);
+  });
+
 /** Returns a function to call often in long work, which now and then waits a moment so that the map keeps moving. */
 function breather(): () => Promise<void> | null {
   let since = performance.now();
   return () =>
-    performance.now() - since < SLICE ? null : new Promise((done) => setTimeout(() => {
+    performance.now() - since < SLICE ? null : rest().then(() => {
       since = performance.now();
-      done();
-    }));
+    });
 }
 
 /** Is a point inside a polygon with holes? */

@@ -1,4 +1,4 @@
-import { AttributionControl, type GeoJSONSource, Map as MapLibre, NavigationControl, setWorkerUrl, type ExpressionSpecification, type FillExtrusionLayerSpecification, type LayerSpecification, type StyleSpecification } from 'maplibre-gl';
+import { AttributionControl, type GeoJSONSource, Map as MapLibre, NavigationControl, setWorkerCount, setWorkerUrl, type ExpressionSpecification, type FillExtrusionLayerSpecification, type LayerSpecification, type StyleSpecification } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import { COLORS } from '../shared/names.ts';
@@ -11,6 +11,8 @@ import type { VehicleLayer } from './layer.ts';
 
 // The built site has to be told where its worker file ended up.
 setWorkerUrl(workerUrl);
+// One worker is the default nearly everywhere. Zooming in on a Vehicle needs many tiles at once, and they would wait for each other.
+setWorkerCount(Math.min(3, Math.max(1, Math.floor((navigator.hardwareConcurrency || 2) / 2))));
 
 /** Sharper than this costs a lot to draw and can hardly be seen. */
 export const pixelRatio = () => Math.min(devicePixelRatio, 2);
@@ -220,8 +222,8 @@ export function showConstruction(map: MapLibre, construction: LonLat[]): void {
   set(map, 'construction', { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: construction } });
 }
 
-/** Buildings handed to MapLibre at once. Copying them to its worker holds up the map, and there can be tens of thousands. */
-const BATCH = 500;
+/** Buildings handed to MapLibre at once. Copying them to its worker holds up the map, but every batch has it make the tiles around again. */
+const BATCH = 1000;
 const without = (ids: Iterable<number>): ExpressionSpecification => ['all', ['!=', ['get', 'hide_3d'], true], ['!', ['in', ['id'], ['literal', [...ids]]]]];
 let drawn: Roofs | null = null;
 
