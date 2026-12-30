@@ -58,6 +58,12 @@ const STRIPES = [
 const inPlace = (s: { sharing: number; both: boolean; slot: number }): ExpressionSpecification =>
   ['all', ['==', ['get', 'sharing'], s.sharing], ['==', ['get', 'both'], s.both], ['==', ['get', 'slot'], s.slot]];
 
+/** The metro's rails are drawn over the buildings with its stripes; the others stay on the ground. */
+const RAILS: Record<'rails' | 'rails-metro', ExpressionSpecification> = {
+  rails: ['!', ['in', ['get', 'network'], ['literal', ['metro', 'metrobus']]]],
+  'rails-metro': ['==', ['get', 'network'], 'metro'],
+};
+
 /** Thin and readable from afar, true to size from street level. */
 const roadWidth = (width: number): ExpressionSpecification =>
   ['interpolate', ['exponential', 2], ['zoom'], 10, width / 7, 13, width / 4, 16, Math.max(width / 1.6, width * pixelsPerMetre(16)), 17.5, width * pixelsPerMetre(17.5), 22, width * pixelsPerMetre(22)] as unknown as ExpressionSpecification;
@@ -161,16 +167,18 @@ export function addLayers(map: MapLibre, vehicles: VehicleLayer): void {
   });
   // Paler in tunnels. Not see-through, or it would darken where the stripes of two tracks meet.
   const pale: ExpressionSpecification = ['interpolate', ['linear'], ['case', ['get', 'tunnel'], 0.4, 0], 0, ['to-color', ['get', 'color']], 1, '#e2e0dc'];
-  for (const s of STRIPES)
+  const addStripes = (which: typeof STRIPES) => which.forEach((s) =>
     add({
       id: s.id, type: 'line', source: 'stripes', filter: inPlace(s), layout: { 'line-join': 'round' },
       paint: { 'line-color': pale, 'line-width': s.width, 'line-offset': s.slot ? stripe(s.sharing, s.both, s.slot) : 0 },
-    });
+    }));
+  addStripes(STRIPES.filter((s) => !s.sharing));
   // Two rails, drawn as the edges of a gauge-wide line.
-  add({
-    id: 'rails', type: 'line', source: 'beds', minzoom: 17, filter: ['!=', ['get', 'network'], 'metrobus'],
+  const addRails = (id: keyof typeof RAILS) => add({
+    id, type: 'line', source: 'beds', minzoom: 17, filter: RAILS[id],
     paint: { 'line-color': ['case', ['==', ['get', 'network'], 'tram'], '#6b6f75', tunnel('#bdbbb6', '#a9adb3')], 'line-gap-width': metres(1.435), 'line-width': metres(0.13, 0.7), 'line-opacity': ['interpolate', ['linear'], ['zoom'], 17, 0, 18, 1] },
   });
+  addRails('rails');
   add({
     id: 'construction', type: 'line', source: 'construction',
     paint: { 'line-color': COLORS.metrobus, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 2, 17, 5], 'line-dasharray': [1.6, 1.4], 'line-opacity': 0.75 },
@@ -186,14 +194,6 @@ export function addLayers(map: MapLibre, vehicles: VehicleLayer): void {
         'circle-pitch-alignment': 'map',
       },
     });
-  add({
-    id: 'stops-rail', type: 'circle', source: 'stops', filter: ['!', STREET],
-    paint: {
-      'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 2.2, 13, 4.2, 17, 8],
-      'circle-color': '#ffffff', 'circle-stroke-color': ['get', 'color'],
-      'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 10, 1.3, 14, 2.6],
-    },
-  });
   const solid = (height: ExpressionSpecification): FillExtrusionLayerSpecification['paint'] => ({
       'fill-extrusion-color': '#dfdcd7',
       'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], BUILDINGS_FROM, 0, BUILDINGS_FROM + BUILDINGS_RISE, height],
@@ -207,6 +207,17 @@ export function addLayers(map: MapLibre, vehicles: VehicleLayer): void {
     paint: { ...solid(['coalesce', ['get', 'render_height'], 6]), 'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0] },
   });
   add({ id: 'buildings-apart', type: 'fill-extrusion', source: 'apart', minzoom: BUILDINGS_FROM, filter: ['!', ['get', 'roof']], paint: solid(['get', 'height']) });
+  // Over the buildings, which would hide most of the metro in the centre. Stations and rails belong on top of the stripes.
+  addStripes(STRIPES.filter((s) => s.sharing));
+  addRails('rails-metro');
+  add({
+    id: 'stops-rail', type: 'circle', source: 'stops', filter: ['!', STREET],
+    paint: {
+      'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 2.2, 13, 4.2, 17, 8],
+      'circle-color': '#ffffff', 'circle-stroke-color': ['get', 'color'],
+      'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 10, 1.3, 14, 2.6],
+    },
+  });
   const font = ['Noto Sans Bold'];
   for (const [id, network, minzoom, ink] of [['names-unir', 'unir', 16.8, '#a03c1c'], ['names-bus', 'stcp', 16.4, '#14598a'], ['names-tram', 'tram', 15.2, '#6f3f0c']] as const)
     map.addLayer({
@@ -286,11 +297,11 @@ export function seeThrough(map: MapLibre, yes: boolean): void {
 export function showNetworks(map: MapLibre, on: Set<Network>): void {
   const among: ExpressionSpecification = ['in', ['get', 'network'], ['literal', [...on]]];
   map.setFilter('beds', among);
-  map.setFilter('rails', ['all', among, ['!=', ['get', 'network'], 'metrobus']]);
+  for (const [id, own] of Object.entries(RAILS)) map.setFilter(id, ['all', among, own]);
   for (const s of STRIPES) map.setFilter(s.id, ['all', among, inPlace(s)]);
   for (const [id, network] of [['bus', 'stcp'], ['unir', 'unir'], ['tram', 'tram']]) for (const kind of ['stops', 'names']) map.setFilter(`${kind}-${id}`, ['all', among, ['==', ['get', 'network'], network]]);
   for (const id of ['stops-rail', 'names-rail']) map.setFilter(id, ['all', among, ['!', STREET]]);
   map.setLayoutProperty('construction', 'visibility', on.has('metrobus') ? 'visible' : 'none');
   // Dozens of layers with nothing in them still take time in every frame.
-  for (const id of ['beds', 'rails', ...STRIPES.map((s) => s.id), ...['rail', 'bus', 'unir', 'tram'].flatMap((n) => [`stops-${n}`, `names-${n}`])]) map.setLayoutProperty(id, 'visibility', on.size ? 'visible' : 'none');
+  for (const id of ['beds', ...Object.keys(RAILS), ...STRIPES.map((s) => s.id), ...['rail', 'bus', 'unir', 'tram'].flatMap((n) => [`stops-${n}`, `names-${n}`])]) map.setLayoutProperty(id, 'visibility', on.size ? 'visible' : 'none');
 }
