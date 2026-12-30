@@ -437,10 +437,9 @@ export class Ui {
     const list = h('ul', { class: 'rows' });
     const note = h('p', { class: 'note' }, ask ? t.asking : '');
     let drawn = '';
-    let some = false;
     const fill = (items: Arrival[]) => {
+      note.textContent = '';
       const found = items.map((a) => this.act.carrier(a));
-      some = found.some(Boolean);
       // Rows are only replaced when they change, or a click would fall between two of them.
       const now = JSON.stringify([items.map((a, i) => [a.line, a.headsign, a.live, minutes(a.in), found[i]?.vehicle.key, found[i]?.before])]);
       if (now === drawn) return;
@@ -464,11 +463,6 @@ export class Ui {
       );
       if (focused >= 0) list.children[focused]?.querySelector('button')?.focus();
     };
-    const say = (text: string) => { note.textContent = some ? `${text} ${t.tapToFollow}` : text; };
-    const scheduled = () => {
-      fill(departures());
-      say(departures().some((d) => d.live) ? t.someLive : t.allScheduled);
-    };
     let fromStcp: { items: Arrival[]; at: number } | null = null;
     let asked = -Infinity;
     let failed = false;
@@ -486,8 +480,7 @@ export class Ui {
         if (fromStcp?.items.length) {
           const gone = (performance.now() - fromStcp.at) / 1000;
           fill(fromStcp.items.map((a) => ({ ...a, in: a.in - gone })).filter((a) => a.in > -20));
-          say(t.fromStcp);
-        } else if (!ask || failed || fromStcp) scheduled();
+        } else if (!ask || failed || fromStcp) fill(departures());
       },
       null,
       h('div', { class: 'head' }, this.back(), logo(stop.network, 24), h('h2', {}, `${stop.name}\u00a0`, codePill(stop)), this.star(stop)),
