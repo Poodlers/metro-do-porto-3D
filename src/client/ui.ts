@@ -22,6 +22,8 @@ interface NearRow {
   li: HTMLElement;
   far: HTMLElement;
   due: HTMLElement;
+  /** What `due` says now. */
+  said: string;
 }
 /** Lines named on a stop nearby. The busiest has 27. */
 const BADGES = 5;
@@ -37,14 +39,14 @@ export interface Actions {
   back(): void;
   /** The Vehicle that will make an arrival, if it is about. */
   carrier(arrival: Arrival): { vehicle: Vehicle; before: boolean } | null;
-  /** Where the person was last seen, if known. */
-  whereabouts(): Whereabouts | null;
+  /** Where the person was last seen, or why that is not known; null while looking. */
+  whereabouts(): Whereabouts | Lost | null;
   /** Finds the person, asking for leave if need be. */
   find(): Promise<Whereabouts | Lost>;
   /** Moves the map to the person. */
   goHere(to: Whereabouts): void;
-  /** What leaves next from each of these stops. */
-  next(stops: string[]): Map<string, Arrival>;
+  /** What leaves next from each of these stops; null while the day shown is still loading. */
+  next(stops: string[]): Map<string, Arrival> | null;
   linesAt(stops: string[]): Map<string, Badge[]>;
   /** Follows a Vehicle picked from a stop. */
   ride(vehicle: Vehicle): void;
@@ -71,6 +73,11 @@ export const metresText = (m: number) => (m < 1000 ? `${Math.round(m / 10) * 10}
 function codeText(s: Pick<Stop, 'id' | 'network'>): string | null {
   const code = stopCode(s);
   return code && (s.network === 'unir' ? t.unirStop : t.stcpStop)(code);
+}
+/** Waves for what is Live, a clock for what is only Scheduled. */
+function signal(live: boolean): HTMLElement {
+  const label = live ? t.live : t.scheduled;
+  return h('span', { 'class': live ? 'signal live' : 'signal', 'role': 'img', 'aria-label': label, 'title': label }, icon(live ? 'live' : 'clock'));
 }
 const badge = (text: string, color: string) => h('span', { class: 'badge', '--c': color, '--on': inkOn(color) }, text);
 /** How late a Vehicle is, to the second. */
@@ -142,15 +149,13 @@ export class Ui {
   private listing = false;
   /** All stops nearby were asked for. */
   private allNear = false;
-  /** Why the person was not found, or `null` while looking. */
-  private lost: Lost | null = null;
 
-  /** `shown` tells the stops on the map, and `place` where the sign of each stands. */
-  useDay(day: Day, shown: (s: Stop) => boolean, place: (s: Stop) => LonLat): void {
+  /** `shown` tells the stops on the map, and `signAt` where the sign of each stands. */
+  useDay(day: Day, shown: (s: Stop) => boolean, signAt: (s: Stop) => LonLat): void {
     this.day = day;
     const stops = Object.values(day.stops);
     this.results = stopSearch(stops, shown);
-    this.near = (at, all) => nearby(at, stops, shown, all, place);
+    this.near = (at, all) => nearby(at, stops, shown, all, signAt);
   }
 
   private show(refresh: (() => void) | null, frame: (() => void) | null, ...children: Node[]): void {
@@ -178,19 +183,17 @@ export class Ui {
   private turnTo(tab: typeof this.tab): void {
     const opening = tab === 'nearby' && this.tab !== tab;
     this.tab = tab;
-    if (opening) this.allNear = false;
+    if (opening) {
+      this.allNear = false;
+      this.find();
+    }
     this.act.home();
-    if (opening) this.find();
   }
 
   /** Looks for the person, and moves the map there if the stops nearby are still open by then. */
   private find(): void {
-    this.lost = null;
-    this.ticked = 0;
     void this.act.find().then((found) => {
       this.ticked = 0;
-      // Should the place be forgotten later, it is because leave was withdrawn.
-      this.lost = typeof found === 'string' ? found : 'denied';
       if (typeof found !== 'string' && this.listing && !this.planning) this.act.goHere(found);
     });
   }
@@ -236,14 +239,14 @@ export class Ui {
           h('span', { class: 'lines' }, code && h('span', {}, code), ...lines.slice(0, BADGES).map((l) => badge(l.line, l.color)), rest > 0 && h('span', {}, `+${rest}`)),
           due)),
       this.star(stop));
-    return { li, far, due };
+    return { li, far, due, said: '' };
   }
 
   /** The stops closest to the person, each with what leaves there next. */
   private nearby(): void {
     const list = h('ul', { class: 'rows' });
     const note = h('p', { class: 'note', role: 'status' });
-    const again = h('button', { class: 'more', onclick: () => this.find() }, t.nearby.again);
+    const again = h('button', { class: 'more', onclick: () => { this.find(); refresh(); } }, t.nearby.again);
     const more = h('button', { class: 'more', onclick: () => { this.allNear = true; from = null; this.ticked = 0; } });
     const rows = new Map<string, NearRow>();
     let from: LonLat | null = null;
@@ -270,18 +273,25 @@ export class Ui {
     const tell = () => {
       told = performance.now();
       const next = this.act.next(found.stops.map((s) => s.stop.id));
+      if (!next) return;
       for (const { stop } of found.stops) {
         const a = next.get(stop.id);
-        rows.get(stop.id)!.due.replaceChildren(...(a ? [h('b', {}, a.line), ` ${t.nearby.towards(a.headsign)} · ${minutes(a.in)}`] : [t.nearby.nothing]));
+        const row = rows.get(stop.id)!;
+        // Only replaced when it changes, or a click would fall between two of them.
+        const now = JSON.stringify(a ? [a.line, a.headsign, minutes(a.in), a.live] : []);
+        if (now === row.said) continue;
+        row.said = now;
+        row.due.replaceChildren(...(a ? [h('b', {}, a.line), ` ${t.nearby.towards(a.headsign)} · `, h('span', { class: 'when-due' }, `${minutes(a.in)} `, signal(a.live))] : [t.nearby.nothing]));
       }
     };
 
     const refresh = () => {
       const spot = this.act.whereabouts();
-      list.hidden = !spot;
-      again.hidden = !!spot || !this.lost;
-      more.hidden = !spot || !found.more;
-      if (!spot) return say(this.lost ? whyLost(this.lost) : t.nearby.looking);
+      const lost = typeof spot === 'string';
+      again.hidden = !lost;
+      list.hidden = more.hidden = lost || !spot;
+      if (lost) return say(whyLost(spot));
+      if (!spot) return say(t.nearby.looking);
       if (hasMoved(from, spot.at)) order(spot.at);
       if (performance.now() - told > RETELL) tell();
       more.hidden = !found.more;
@@ -436,12 +446,12 @@ export class Ui {
           const parts = [
             badge(a.line, a.color),
             h('span', { class: 'grow' }, a.headsign, f?.before && h('small', {}, t.before)),
-            a.live && h('i', { class: 'dot live', title: t.live }),
             h('time', {}, wait),
+            signal(a.live),
           ];
           // Asked again when clicked, as the bus will have moved on.
           const go = () => { const v = this.act.carrier(a)?.vehicle; if (v) this.act.ride(v); };
-          return h('li', {}, f ? h('button', { class: 'due', 'aria-label': t.followIt(a.line, a.headsign, wait), onclick: go }, ...parts, icon('go')) : h('div', { class: 'due' }, ...parts));
+          return h('li', {}, f ? h('button', { class: 'due', 'aria-label': `${t.followIt(a.line, a.headsign, wait)}. ${a.live ? t.live : t.scheduled}`, onclick: go }, ...parts, icon('go')) : h('div', { class: 'due' }, ...parts));
         }),
         ...(items.length ? [] : [h('li', {}, h('div', {}, t.nothing))]),
       );
@@ -505,7 +515,7 @@ export class Ui {
     el.replaceChildren(
       h('header', { '--on': inkOn(color) }, h('b', {}, line), h('span', {}, to)),
       h('p', {}, next),
-      h('p', { class: `late ${tone}` }, late),
+      h('p', { class: `late ${tone}` }, signal(v.live), late),
       ...(v.fleetNumber ? [h('p', { class: 'type' }, `${v.network === 'unir' ? t.unirBus : t.type(busType(v.fleetNumber)?.name ?? t.typeUnknown)} · ${t.fleetNumber(v.fleetNumber)}`)] : []),
     );
   }
@@ -530,7 +540,7 @@ export class Ui {
     const bar = () => h('i');
     const [bar1, bar2] = [bar(), bar()];
     const [status, next, from1, to1, from2, to2] = Array.from({ length: 6 }, () => h('span'));
-    const [pill1, pill2] = [h('span'), h('span')];
+    const [delay1, delay2] = [h('span'), h('span')];
     const list = h('ol', { class: 'stops' });
     const note = h('p', { class: 'note' });
     const more = h('button', { class: 'more', onclick: () => { all = true; this.ticked = 0; } });
@@ -547,7 +557,7 @@ export class Ui {
     this.ride.style.setProperty('--tint', color);
     this.ride.replaceChildren(
       h('div', { class: 'head' }, badge(badgeText(first.pattern), color), h('h2', {}, title), stopRide),
-      h('p', { class: 'status' }, next, pill2),
+      h('p', { class: 'status' }, next, delay2),
       h('div', { class: 'track' }, bar2),
       h('div', { class: 'ends' }, from2, to2),
     );
@@ -556,12 +566,20 @@ export class Ui {
       target.setAttribute('aria-pressed', String(following()));
       main.textContent = following() ? t.unfollow : t.follow;
       const v = current();
-      for (const pill of [pill1, pill2]) {
-        pill.hidden = !v?.live || v.late === undefined;
-        if (v?.late === undefined) continue;
-        pill.className = `delay ${mood(v.late)}`;
-        pill.textContent = lateShort(v.late);
-        pill.title = lateText(v.late);
+      for (const el of [delay1, delay2]) {
+        el.hidden = !v;
+        if (!v) continue;
+        // A clock alone when Scheduled, as nothing is known of how late it is.
+        const late = v.live ? v.late : undefined;
+        const text = late === undefined ? '' : lateShort(late);
+        const look = `delay ${late === undefined ? '' : mood(late)}`;
+        const key = [language, v.live, text].join('|');
+        if (el.dataset.key !== key) {
+          el.dataset.key = key;
+          el.replaceChildren(text, signal(v.live));
+        }
+        el.className = look;
+        el.title = v.live ? lateText(v.late) : t.scheduled;
       }
       if (!v) {
         status.textContent = t.gone;
@@ -586,7 +604,7 @@ export class Ui {
       more.textContent = t.more(rest, stations, p.ahead[p.ahead.length - 1]?.name);
       note.textContent = v.live
         ? t.heard(t.source(v.network), Math.max(0, Math.round(v.age ?? 0)))
-        : v.network === 'tram' ? t.tramHours : t.notHeard;
+        : t.notHeard;
     };
     this.show(
       update,
@@ -595,7 +613,7 @@ export class Ui {
         if (v) bar1.style.transform = bar2.style.transform = `scaleX(${progress(v, day).share})`;
       },
       h('div', { class: 'head' }, this.back(), badge(badgeText(first.pattern), color), h('h2', {}, title), target),
-      h('p', { class: 'status' }, h('i', { class: 'dot' }), status, pill1),
+      h('p', { class: 'status' }, h('i', { class: 'dot' }), status, delay1),
       h('div', { class: 'track' }, bar1),
       h('div', { class: 'ends' }, from1, to1),
       h('div', { class: 'actions' }, main, h('button', { onclick: () => this.act.wholeLine() }, t.fullLine), !!SOUNDS[first.model] && sound),

@@ -24,9 +24,9 @@ export interface Nearby {
   hidden: boolean;
 }
 
-/** The stops close to a place, in a straight line. `place` says where the sign of each stands. */
-export function nearby(at: LonLat, stops: Stop[], shown: (s: Stop) => boolean, all = false, place = (s: Stop) => s.at): Nearby {
-  const every = stops.map((stop) => ({ stop, metres: distance(at, place(stop)) })).sort((a, b) => a.metres - b.metres);
+/** The stops close to where someone is, in a straight line. `signAt` says where the sign of each stands. */
+export function nearby(at: LonLat, stops: Stop[], shown: (s: Stop) => boolean, all = false, signAt = (s: Stop) => s.at): Nearby {
+  const every = stops.map((stop) => ({ stop, metres: distance(at, signAt(stop)) })).sort((a, b) => a.metres - b.metres);
   const seen = every.filter((s) => shown(s.stop));
   const near = seen.filter((s) => s.metres <= NEAR);
   if (!near.length) {

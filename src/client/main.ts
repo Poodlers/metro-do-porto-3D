@@ -111,7 +111,10 @@ const ui = new Ui({
   whereabouts: () => here.known,
   find: () => here.find(),
   goHere,
-  next: (stops) => fleet?.nextDepartures(stops, secondsInto(day!) ?? 0) ?? new Map(),
+  next(stops) {
+    const now = day && secondsInto(day);
+    return now === null ? null : fleet?.nextDepartures(stops, now) ?? null;
+  },
   linesAt: (stops) => fleet?.linesAt(stops) ?? new Map(),
   ride(v) {
     const from = opened?.id ?? null;

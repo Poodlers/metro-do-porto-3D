@@ -31,8 +31,8 @@ export class HereControl implements IControl {
   private watch: number | null = null;
 
   private finding: Promise<Whereabouts | Lost> | null = null;
-  /** Where the person was last seen, within the map; null when that is not known. */
-  known: Whereabouts | null = null;
+  /** Where the person was last seen, or why that is not known; null until there is an answer. */
+  known: Whereabouts | Lost | null = null;
 
   /** `go` moves the map there. */
   constructor(private go: (to: Whereabouts) => void) {}
@@ -68,7 +68,6 @@ export class HereControl implements IControl {
   }
 
   private async locate(): Promise<void> {
-    if (this.finding) return;
     const found = await this.find();
     if (typeof found === 'string') return this.say(whyLost(found));
     this.note.hidden = true;
@@ -78,6 +77,7 @@ export class HereControl implements IControl {
   /** Finds the person, asking for leave if need be, and marks the place from then on. Says why when it cannot. */
   find(): Promise<Whereabouts | Lost> {
     this.button.classList.add('busy');
+    if (typeof this.known === 'string') this.known = null;
     return (this.finding ??= this.seek().finally(() => {
       this.finding = null;
       this.button.classList.remove('busy');
@@ -85,20 +85,21 @@ export class HereControl implements IControl {
   }
 
   private async seek(): Promise<Whereabouts | Lost> {
-    if (!navigator.geolocation) return 'unknown';
+    if (!navigator.geolocation) return (this.known = 'unknown');
     try {
       const { coords } = await new Promise<GeolocationPosition>((done, failed) =>
         navigator.geolocation.getCurrentPosition(done, failed, { enableHighAccuracy: true, timeout: 10_000, maximumAge: 15_000 }));
       const found = whereabouts(coords);
-      if (!this.map.getMaxBounds()?.contains(found.at)) {
-        this.known = null;
-        return 'outside';
-      }
+      if (!this.map.getMaxBounds()?.contains(found.at)) return (this.known = 'outside');
       this.mark(found);
       this.follow();
       return found;
     } catch (e) {
-      if ((e as GeolocationPositionError).code !== 1) return 'unknown';
+      if ((e as GeolocationPositionError).code !== 1) {
+        // The last place known is better than none.
+        this.known ??= 'unknown';
+        return 'unknown';
+      }
       this.forget();
       return 'denied';
     }
@@ -118,14 +119,14 @@ export class HereControl implements IControl {
   private forget(): void {
     if (this.watch !== null) navigator.geolocation.clearWatch(this.watch);
     this.watch = null;
-    this.known = null;
+    this.known = 'denied';
     this.dot?.remove();
     this.dot = null;
   }
 
   private mark(found: Whereabouts): void {
     const { at } = found;
-    if (this.map.getMaxBounds()?.contains(at)) this.known = found;
+    this.known = this.map.getMaxBounds()?.contains(at) ? found : 'outside';
     if (!this.dot) {
       const el = document.createElement('div');
       el.className = 'here';
