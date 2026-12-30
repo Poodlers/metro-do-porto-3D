@@ -385,6 +385,11 @@ export class Ui {
     );
   }
 
+  /** Puts away the card of the Vehicle that was followed. */
+  leave(): void {
+    this.ride.hidden = true;
+  }
+
   private back(): HTMLElement {
     return h('button', { class: 'icon back', 'aria-label': t.back, onclick: () => this.act.back() }, icon('back'));
   }

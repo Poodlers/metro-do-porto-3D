@@ -36,6 +36,8 @@ export interface Around {
   wear(id: AvatarId): void;
   /** Something else is to be shown on the map. */
   changed(): void;
+  /** The whole Journey is about to be shown, so no Vehicle is to be followed any longer. */
+  leave(): void;
 }
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -46,6 +48,8 @@ const REFRESH = 30_000;
 const FORESEEN = 60 * 60;
 const STOPS_ASKED = 8;
 const NEWS = 45;
+/** Metres from where one gets on within which a Vehicle is worth showing with the Journey. */
+const NEAR = 3000;
 
 interface EndSpot {
   name: string;
@@ -86,6 +90,8 @@ export class TripPlanner {
     this.map = new PlanMap(gl, (end, at) => void this.pinned(end, at));
     gl.on('click', (e) => {
       if (!this.open || !this.dropping) return;
+      // Not a click on a Vehicle that happens to be there.
+      e.preventDefault();
       const end = this.dropping;
       this.drop(end === 'from' ? 'to' : null);
       void this.pinned(end, [e.lngLat.lng, e.lngLat.lat]);
@@ -145,13 +151,13 @@ export class TripPlanner {
     return this.moment().date === inPorto(Date.now()).date;
   }
 
-  /** The Vehicle that will make the next ride of the chosen Journey, if it is on the road. */
-  next(): Vehicle | null {
-    const j = this.journey;
-    if (!j || this.moment().date !== inPorto(Date.now()).date) return null;
+  /** The Vehicles that will make the rides of the chosen Journey still to come, those of them on the road, in that order. */
+  vehicles(): Vehicle[] {
+    if (!this.journey || !this.today) return [];
     const { sec } = inPorto(Date.now());
-    const ride = j.legs.find((l): l is RideLeg => l.kind === 'ride' && l.end > sec);
-    return (ride && predict(ride.trip, ride.pattern, this.around.running()).vehicle) ?? null;
+    const running = this.around.running();
+    const found = this.journey.legs.flatMap((l) => (l.kind === 'ride' && l.end > sec ? predict(l.trip, l.pattern, running).vehicle ?? [] : []));
+    return [...new Set(found)];
   }
 
   /** The stops to put signs at: where the chosen Journey gets on and off. */
@@ -323,13 +329,17 @@ export class TripPlanner {
     }
   }
 
-  /** Shows the whole of the chosen Journey. */
+  /** Shows the whole of the chosen Journey, with the Vehicles already near where one gets on. */
   frame(): void {
     const j = this.journey;
     if (!j || !this.open) return;
+    this.around.leave();
     // The map counts this on top of the space the panels take.
     this.gl.setPadding(this.around.room());
-    this.gl.fitBounds(PlanMap.bounds(j), { padding: { left: 50, top: 0, right: 70, bottom: 30 }, pitch: 40, maxZoom: 17, duration: 1100 });
+    const bounds = PlanMap.bounds(j);
+    const boards = j.legs.flatMap((l) => (l.kind === 'ride' ? [l.stops[l.on].at] : []));
+    for (const v of this.vehicles()) if (boards.some((at) => distance(at, v.at) < NEAR)) bounds.extend(v.at);
+    this.gl.fitBounds(bounds, { padding: { left: 50, top: 0, right: 70, bottom: 30 }, pitch: 40, maxZoom: 17, duration: 1100 });
   }
 
   // ---------- the panel ----------

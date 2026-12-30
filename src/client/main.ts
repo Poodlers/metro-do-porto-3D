@@ -76,11 +76,12 @@ let planner: TripPlanner | null = null;
 const planning = () => !!planner?.open;
 let playback: Playback | null = null;
 
-/** The selected Vehicle, even one of a network that is switched off. */
-const current = () => planning() ? null : running.find((v) => v.key === selected) ?? null;
+/** The selected Vehicle, even one of a network that is switched off. In the Trip Planner, only one of the chosen Journey. */
+const current = () => (selected && (planning() ? planner!.vehicles() : running).find((v) => v.key === selected)) || null;
 
 const ui = new Ui({
   follow(yes) {
+    if (!yes && planning()) return letGo();
     following = yes;
     const v = current();
     if (yes && v) glide(v);
@@ -153,6 +154,7 @@ function setMode(plan: boolean): void {
     left = { selected, following };
     following = false;
   }
+  letGo();
   planner.show(plan);
   document.body.classList.toggle('planning', plan);
   for (const b of document.querySelectorAll<HTMLButtonElement>('#modes button')) b.setAttribute('aria-pressed', String((b.value === 'plan') === plan));
@@ -168,12 +170,21 @@ function setMode(plan: boolean): void {
     if (v) {
       showVehicle(v);
       if (following) glide(v);
-    }
+    } else if (opened) showStop(opened);
+    // Following a Vehicle in the Trip Planner has put its own page here.
+    else if (day && !ui.searching) home();
   }
   layer.stands = shownStands();
   placed = 0;
   map.setPadding(room());
   if (plan) planner.frame();
+}
+
+/** Leaves the selected Vehicle, but not the page that is open. */
+function letGo(): void {
+  selected = null;
+  following = false;
+  ui.leave();
 }
 
 function clearSelection(): void {
@@ -213,9 +224,9 @@ function goHere(at: LonLat, zoom: number): void {
 
 function select(v: Vehicle): void {
   selected = v.key;
-  origin = null;
   following = true;
-  opened = null;
+  // The Trip Planner leaves the live map as it was.
+  if (!planning()) origin = opened = null;
   void horn.wake(v.model);
   showVehicle(v);
   // Last, as showing it may fold the menu and move the map.
@@ -230,7 +241,8 @@ function carryOn(v: Vehicle): void {
 
 function showVehicle(v: Vehicle): void {
   shown = v.pattern;
-  showRoute(map, isBus(v.network) ? v.path.slice(...v.pattern.visible) : null, v.pattern.color);
+  // The Trip Planner has its own lines on the map.
+  showRoute(map, isBus(v.network) && !planning() ? v.path.slice(...v.pattern.visible) : null, v.pattern.color);
   ui.vehicle(current, day!, () => following);
 }
 
@@ -274,10 +286,11 @@ function place(): boolean {
   // One that has turned round carries on as its next trip.
   const turned = selected && !current() && running.find((v) => v.before === selected);
   if (turned) carryOn(turned);
-  const next = planning() ? planner!.next() : null;
-  vehicles = planning() ? (next ? [next] : []) : running.filter((v) => v.key === selected || (on.has(v.network) && filter.vehicle(v.pattern, v.at)));
+  // Its ride is over, or another Journey was chosen.
+  if (planning() && selected && !current()) letGo();
+  vehicles = planning() ? planner!.vehicles() : running.filter((v) => v.key === selected || (on.has(v.network) && filter.vehicle(v.pattern, v.at)));
   layer.vehicles = vehicles;
-  layer.selected = planning() ? (next?.key ?? null) : selected;
+  layer.selected = selected ?? (planning() ? vehicles[0]?.key ?? null : null);
   return true;
 }
 
@@ -388,7 +401,7 @@ function frame(at: number): void {
     else drawOverlay();
   }
   if (planning()) planner!.tick();
-  else ui.tick(at);
+  if (!planning() || current()) ui.tick(at);
 }
 
 /** When Vehicles were last moved. */
@@ -417,7 +430,7 @@ function drawOverlay(): void {
     caption = p.atStop ? [day.stops[v.pattern.stops[v.motion.stop]].name, ` · ${v.network === 'metrobus' || v.network === 'tram' ? t.atStop : t.atStation}`] : [p.to, ` · ${metresText(p.left)}`];
   }
   // In a Playback the Vehicle itself is there to be seen.
-  overlay.draw(playback?.playing ? [] : vehicles, planning() ? null : selected, caption);
+  overlay.draw(playback?.playing ? [] : vehicles, selected, caption);
   ui.bubble(v && isBus(v.network) ? v : null, day, overlay.anchor);
 }
 
@@ -438,7 +451,7 @@ function speak(l: Language): void {
   ui.relabel();
   planner?.relabel();
   if (!day || ui.searching) return;
-  if (planning()) return;
+  if (planning() && !current()) return;
   if (current()) ui.vehicle(current, day, () => following);
   else if (opened) showStop(opened);
   else home();
@@ -469,11 +482,13 @@ async function start(): Promise<void> {
     expected: (stop) => (clock.present ? expected(stop) : Promise.resolve([])),
     room,
     play: (j) => {
+      letGo();
       const known = clock.present && planner!.today ? running : [];
       void playback!.start(j, (l) => predict(l.trip, l.pattern, known).model).then(() => { document.body.classList.add('playing'); planner!.names(true); }, (e: Error) => console.warn('No Playback', e));
     },
     wear: (id) => playback!.wear(id),
     changed: () => { layer.stands = shownStands(); placed = 0; },
+    leave: letGo,
   });
   playback = new Playback(map, () => {
     document.body.classList.remove('playing');
@@ -516,17 +531,21 @@ async function start(): Promise<void> {
   clear();
   addEventListener('resize', clear);
   map.on('click', (e) => {
-    if (planning()) return;
+    if (e.defaultPrevented) return;
     const v = overlay.pick(e.point.x, e.point.y);
     if (v) return select(v);
+    // There is no page to close here, as there is on the live map.
+    if (planning()) return letGo();
     const { x, y } = e.point;
     const stop = map.queryRenderedFeatures([[x - 7, y - 7], [x + 7, y + 7]], { layers: ['stops-rail', 'names-rail', 'stops-bus', 'names-bus', 'stops-unir', 'names-unir', 'stops-tram', 'names-tram'] })[0];
     if (stop) openStop(String(stop.properties.id));
   });
   addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && selected) home();
+    if (e.key !== 'Escape' || !selected) return;
+    if (planning()) letGo();
+    else home();
   });
-  map.on('mousemove', (e) => (map.getCanvas().style.cursor = planning() ? planner!.cursor : overlay.pick(e.point.x, e.point.y) ? 'pointer' : ''));
+  map.on('mousemove', (e) => (map.getCanvas().style.cursor = (planning() && planner!.cursor) || (overlay.pick(e.point.x, e.point.y) ? 'pointer' : '')));
   for (const id of ['stops-rail', 'stops-bus', 'stops-unir', 'stops-tram']) map.on('mouseenter', id, () => (map.getCanvas().style.cursor = 'pointer'));
 
   const picker = $<HTMLInputElement>('picker');

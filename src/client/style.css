@@ -184,7 +184,7 @@ img.logo { flex: none; display: block; }
 .modes button { text-align: center; }
 .panel.folded #planner { display: none; }
 .panel.folded .modes { margin: 8px 0 0; }
-body.planning .search, body.planning #view, body.planning #ride, body.planning #bubble, body.planning #bar { display: none; }
+body.planning .search, body.planning #view, body.planning #bar { display: none; }
 #planner { overflow-y: auto; margin: 0 -16px; padding: 0 16px 8px; scrollbar-width: thin; }
 .ends-form { display: flex; align-items: center; gap: 4px; margin-right: -8px; }
 .ends-form .both { flex: 1; min-width: 0; border-radius: 12px; background: var(--fill); position: relative; }
