@@ -38,6 +38,9 @@ const OFF_ROAD = 14;
 const SWITCH = 16;
 /** Farthest looked for a way from one matched point to the next. */
 const SEARCH = 110;
+/** A drawing that leaves the road and comes back is taken to be careless if driving there is at most this much longer,
+ * and it is never farther than so many metres from the road. */
+const CARELESS = { longer: 1.7, off: 60, search: 400, tries: 5 };
 /** Metres of driving that turning round in the road counts as. Buses rarely do. */
 const TURN_BACK = 55;
 const CELL = 0.0005;
@@ -111,9 +114,9 @@ export class Streets {
     return [...out.slice(0, 10), { piece: -1, m: 0, cost: OFF_ROAD }];
   }
 
-  /** Every junction within SEARCH metres of driving from the end of a piece, with the last piece on the way there. */
-  private around(piece: number): Map<number, { far: number; by: number }> {
-    let found = this.reached.get(piece);
+  /** Every junction within so many metres of driving from the end of a piece, with the last piece on the way there. */
+  private around(piece: number, search = SEARCH): Map<number, { far: number; by: number }> {
+    let found = search === SEARCH ? this.reached.get(piece) : undefined;
     if (found) return found;
     const start = this.pieces[piece].to;
     found = new Map([[start, { far: 0, by: piece }]]);
@@ -127,20 +130,20 @@ export class Streets {
         const { to, len } = this.pieces[i];
         // The two directions of a piece are stored next to each other.
         const d = far + len + (i === (by ^ 1) ? TURN_BACK : 0);
-        if (d > SEARCH || d >= (found.get(to)?.far ?? Infinity)) continue;
+        if (d > search || d >= (found.get(to)?.far ?? Infinity)) continue;
         found.set(to, { far: d, by: i });
         open.add(to);
       }
     }
-    this.reached.set(piece, found);
+    if (search === SEARCH) this.reached.set(piece, found);
     return found;
   }
 
   /** Metres of driving from one matched point to another, or Infinity. */
-  private drive(a: Candidate, b: Candidate): number {
+  private drive(a: Candidate, b: Candidate, search = SEARCH): number {
     if (a.piece === b.piece && b.m >= a.m - 1) return Math.max(0, b.m - a.m);
     const p = this.pieces[a.piece];
-    const way = this.around(a.piece).get(this.pieces[b.piece].from);
+    const way = this.around(a.piece, search).get(this.pieces[b.piece].from);
     if (!way) return Infinity;
     return p.len - a.m + way.far + b.m + (way.by === (b.piece ^ 1) ? TURN_BACK : 0);
   }
@@ -183,7 +186,32 @@ export class Streets {
       chosen[i] = options[i][k];
       if (i > 0) k = back[i - 1][k];
     }
-    return this.join(chosen, points);
+    return this.keepOn(chosen, points);
+  }
+
+  /** Stays on the road where the drawing only seems to leave it, as STCP's do halfway over the Ponte Luís I. */
+  private keepOn(chosen: Candidate[], points: LonLat[]): Shape {
+    const kept = chosen.map(() => true);
+    for (let i = 1; i < chosen.length; i++) {
+      if (chosen[i].piece >= 0 || chosen[i - 1].piece < 0) continue;
+      let back = i;
+      while (back < chosen.length && chosen[back].piece < 0) back++;
+      // It may first come back to a wrong road.
+      for (let end = back; end < Math.min(chosen.length, back + CARELESS.tries); end++) {
+        const [a, b] = [chosen[i - 1], chosen[end]];
+        if (b.piece < 0) break;
+        const drawn = new Path(points.slice(i - 1, end + 1));
+        if (this.drive(a, b, CARELESS.search) > drawn.length * CARELESS.longer) continue;
+        const road = new Path(this.join([a, b], [points[i - 1], points[end]]).pts);
+        if (!road.length || points.slice(i, end).some((p) => road.project(p).off > CARELESS.off)) continue;
+        kept.fill(false, i, end);
+        back = end;
+        break;
+      }
+      i = back;
+    }
+    const on = <T>(list: T[]) => list.filter((_, i) => kept[i]);
+    return this.join(on(chosen), on(points));
   }
 
   private join(chosen: Candidate[], points: LonLat[]): Shape {
@@ -213,7 +241,8 @@ export class Streets {
       const piece = this.pieces[c.piece];
       if (before && before.piece >= 0 && !(before.piece === c.piece && c.m >= before.m - 1)) {
         const start = this.pieces[before.piece];
-        const reach = this.around(before.piece);
+        const near = this.around(before.piece);
+        const reach = near.has(piece.from) ? near : this.around(before.piece, CARELESS.search);
         const steps: Piece[] = [];
         for (let node = piece.from; node !== start.to; ) {
           const by = this.pieces[reach.get(node)!.by];

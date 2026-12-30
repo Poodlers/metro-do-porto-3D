@@ -41,6 +41,11 @@ describe('putting a drawn route onto the streets', () => {
     expect(tunnels[0][1]).toBeCloseTo(new Path(pts).length, 0);
   });
 
+  it('stays on the road where a careless drawing cuts a corner from far off', () => {
+    const { pts } = streets.match(line([5, 0], [60, -4], [160, 50], [200, 110], [200, 190]));
+    expect(stray(pts, line([0, 0], [200, 0], [200, 200]))).toBeLessThan(0.2);
+  });
+
   it('keeps the drawn line where there is no street, and goes there and back', () => {
     const field = line([1000, 1000], [1300, 1100]);
     expect(stray(streets.match(field).pts, field)).toBeLessThan(0.1);
