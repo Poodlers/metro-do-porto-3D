@@ -2,7 +2,7 @@ import { stopCode } from '../shared/names.ts';
 import { isBus, type Day, type LonLat, type Network, type Notice, type Stop } from '../shared/types.ts';
 import { busType } from '../shared/buses.ts';
 import { clockText } from './clock.ts';
-import { h, icon } from './dom.ts';
+import { h, icon, scrollbarWidth } from './dom.ts';
 import { badgeText, progress, type Vehicle, type Arrival } from './fleet.ts';
 import { favourites, isFavourite, toggleFavourite, type Favourite } from './favourites.ts';
 import { canFilter, type Choice, type Filtered, type LineFilter } from './filter.ts';
@@ -126,6 +126,10 @@ export class Ui {
       this.fold();
     });
     this.panel.classList.toggle('folded', this.closed);
+    // It changes with the zoom of the page.
+    const measure = () => this.panel.style.setProperty('--scrollbar', `${scrollbarWidth()}px`);
+    measure();
+    addEventListener('resize', measure);
     this.search.addEventListener('input', () => this.onSearch());
     this.search.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') this.view.querySelector<HTMLButtonElement>('.rows button')?.click();

@@ -25,7 +25,8 @@ button { border: 0; background: none; padding: 0; cursor: pointer; text-align: l
   box-shadow: 0 6px 24px rgb(0 0 0 / 0.13);
 }
 .panel { left: 16px; top: 16px; width: 344px; max-width: calc(100vw - 32px); max-height: calc(100vh - 100px); display: flex; flex-direction: column; padding: 14px 16px 6px; }
-#view { overflow-y: auto; margin: 0 -16px; padding: 0 16px 8px; scrollbar-width: thin; }
+/* The scrollbar has its place within the margin, so that what is beside it is as wide with it as without. */
+#view, #planner { overflow: hidden auto; --edge: calc(16px - var(--scrollbar, 0px)); margin: 0 -16px; padding: 0 var(--edge) 8px 16px; scrollbar-width: thin; scrollbar-gutter: stable; }
 h1 { font-size: 22px; line-height: 1; letter-spacing: -0.025em; margin: 2px 0 12px; }
 .title { display: flex; justify-content: space-between; align-items: center; margin: -2px 0 10px; flex: none; }
 .title h1 { margin: 0; flex: 1; font-size: 18.5px; white-space: nowrap; }
@@ -139,7 +140,7 @@ img.logo { flex: none; display: block; }
 .tabs button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; height: 32px; border-radius: 8px; font-size: 14px; font-weight: 600; color: var(--mute); }
 .tabs button[aria-pressed='true'] { background: #fff; color: var(--ink); box-shadow: 0 1px 3px rgb(0 0 0 / 0.14); }
 .tabs svg { width: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
-.filters { display: flex; align-items: center; justify-content: space-between; min-height: 40px; margin: 5px -16px 0; padding: 0 16px; position: sticky; top: 0; z-index: 1; background: #efefed; }
+.filters { display: flex; align-items: center; justify-content: space-between; min-height: 40px; margin: 5px calc(-1 * var(--edge)) 0 -16px; padding: 0 var(--edge) 0 16px; position: sticky; top: 0; z-index: 1; background: #efefed; }
 .filters h3 { margin: 0; }
 .clear { height: 28px; padding: 0 11px; border-radius: 8px; background: var(--ink); color: #fff; font-size: 13px; font-weight: 600; }
 .filters + .rows { margin-top: 0; }
@@ -210,8 +211,7 @@ body.playing .here { display: none; }
 .panel.folded #planner { display: none; }
 .panel.folded .modes { margin: 8px 0 0; }
 body.planning .search, body.planning #view, body.planning #bar { display: none; }
-#planner { overflow-y: auto; margin: 0 -16px; padding: 0 16px 8px; scrollbar-width: thin; }
-.ends-form { display: flex; align-items: center; gap: 4px; margin-right: -8px; }
+.ends-form { display: flex; align-items: center; gap: 4px; margin-right: calc(-1 * min(8px, var(--edge))); }
 .ends-form .both { flex: 1; min-width: 0; border-radius: 12px; background: var(--fill); position: relative; }
 .ends-form .both::before { content: ''; position: absolute; left: 18px; top: 31px; height: 26px; border-left: 3px dotted #9aa0a6; }
 .end { display: flex; align-items: center; padding-left: 13px; }
@@ -233,14 +233,14 @@ body.planning .search, body.planning #view, body.planning #bar { display: none; 
 .chips.nets { padding: 0 0 10px; }
 .chips.nets button { height: 26px; font-size: 12.5px; }
 .chips.nets button[aria-pressed='false'] { color: var(--mute); text-decoration: line-through; box-shadow: inset 0 0 0 1.5px rgb(22 25 29 / 0.18); }
-.results { border-top: 1px solid var(--line); margin: 0 -16px; padding: 0 16px; }
+.results { border-top: 1px solid var(--line); margin: 0 calc(-1 * var(--edge)) 0 -16px; padding: 0 var(--edge) 0 16px; }
 .places .mark svg { width: 20px; fill: none; stroke: var(--mute); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .places button.marked, .places button:hover { background: var(--fill); }
-.places li > button { margin: 0 -16px; padding: 9px 16px 9px 8px !important; width: calc(100% + 32px) !important; }
+.places li > button { margin: 0 calc(-1 * var(--edge)) 0 -16px; padding: 9px var(--edge) 9px 8px !important; width: calc(100% + 16px + var(--edge)) !important; }
 .busy::before { content: ''; display: inline-block; width: 13px; height: 13px; margin: 0 8px -2px 0; border: 2.5px solid rgb(22 25 29 / 0.18); border-top-color: var(--ink); border-radius: 50%; animation: spin 0.8s linear infinite; }
 @keyframes spin { to { transform: rotate(1turn); } }
-.journeys { list-style: none; margin: 0 -16px; padding: 0; }
-.journey { border-bottom: 1px solid var(--line); padding: 0 16px; border-left: 4px solid transparent; }
+.journeys { list-style: none; margin: 0 calc(-1 * var(--edge)) 0 -16px; padding: 0; }
+.journey { border-bottom: 1px solid var(--line); padding: 0 var(--edge) 0 16px; border-left: 4px solid transparent; }
 .journey { transition: background 0.25s, border-color 0.25s; }
 .journey.chosen { background: #fff; border-left-color: #1a6fd1; }
 /* Folds to nothing and back, whatever is inside. */

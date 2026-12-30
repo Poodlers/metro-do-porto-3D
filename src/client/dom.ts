@@ -16,6 +16,15 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Props = 
   return el;
 }
 
+/** Pixels a thin scrollbar takes; none where it floats over what scrolls, as on phones. */
+export function scrollbarWidth(): number {
+  const probe = h('div', { style: 'position:absolute;visibility:hidden;width:50px;overflow-y:scroll;scrollbar-width:thin' });
+  document.body.append(probe);
+  const width = probe.offsetWidth - probe.clientWidth;
+  probe.remove();
+  return width;
+}
+
 const PATHS = {
   back: 'M12 4 6 10l6 6',
   go: 'm8 5 5 5-5 5',
