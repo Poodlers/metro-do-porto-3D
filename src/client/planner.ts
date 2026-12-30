@@ -1,9 +1,10 @@
 import type { Map as MapLibre } from 'maplibre-gl';
 import { refreshed, type Journey, type RideLeg } from '../planner/journey.ts';
+import { strikeOnRide, strikesOnJourney, strikesToTell, type StrikesAbout } from '../planner/strikes.ts';
 import type { Place } from '../planner/places.ts';
 import { addDays, DAYS_AHEAD, inPorto, type Moment } from '../shared/dates.ts';
 import { distance } from '../shared/geo.ts';
-import type { LonLat, Network, Notice } from '../shared/types.ts';
+import type { LonLat, Network } from '../shared/types.ts';
 import { ask } from './ask.ts';
 import type { AvatarId } from './avatars.ts';
 import { awaited, type Prediction } from './awaited.ts';
@@ -16,7 +17,7 @@ import { t } from './i18n.ts';
 import type { Shown } from './landmarks.ts';
 import { NETWORKS } from './lines.ts';
 import { logo } from './logos.ts';
-import { noticeBox } from './notice.ts';
+import { noticeBox, strikeFlag } from './notice.ts';
 import { inkOn } from './overlay.ts';
 import { avatarPicker } from './picker.ts';
 import { momentText, TimePicker } from './timepicker.ts';
@@ -77,7 +78,7 @@ export class TripPlanner {
   private without = new Set<Network>();
   private journeys: Journey[] = [];
   /** What the user should know about the day planned for. */
-  private notices: Notice[] = [];
+  private strikes: StrikesAbout = { today: [], tomorrow: [] };
   /** The one on the map, and whether its steps are folded away. */
   private chosen: string | null = null;
   private folded = false;
@@ -274,9 +275,9 @@ export class TripPlanner {
     const today = date === inPorto(Date.now()).date;
     const late = today ? { ...this.around.late(), ...this.foreseen } : {};
     try {
-      const { journeys, notices } = await ask('plan', { date, question: { from: from.at, to: to.at, at, arriveBy: this.when === 'arrive', without: [...this.without], late, fromStop: from.stop, toStop: to.stop } });
+      const { journeys, strikes } = await ask('plan', { date, question: { from: from.at, to: to.at, at, arriveBy: this.when === 'arrive', without: [...this.without], late, fromStop: from.stop, toStop: to.stop } });
       if (turn !== this.turn) return;
-      this.notices = notices;
+      this.strikes = strikes;
       this.take(journeys, again && !(told && !this.picked), late, today);
       this.state = 'done';
     } catch {
@@ -490,6 +491,7 @@ export class TripPlanner {
     if (document.activeElement instanceof HTMLInputElement && document.activeElement.getAttribute('aria-expanded') === 'true') return;
     const note = (text: string) => h('p', { class: 'note' }, text);
     const both = this.ends.from && this.ends.to;
+    const strikes = strikesToTell(this.journeys, this.strikes);
     this.cards.clear();
     this.results.replaceChildren(
       ...(this.state === 'loading' ? [h('p', { class: 'note busy' }, t.plan.loading)]
@@ -497,8 +499,9 @@ export class TripPlanner {
         : this.state === 'searching' ? [h('p', { class: 'note busy' }, t.plan.searching)]
         : !both ? [note(t.plan.start)]
         : [
-          ...this.notices.map((n) => noticeBox(n)),
+          ...strikes.above.map((n) => noticeBox(n)),
           this.journeys.length ? h('ul', { class: 'journeys' }, ...this.journeys.map((j) => this.card(j))) : note(t.plan.none),
+          ...strikes.below.map((n) => noticeBox(n)),
         ]),
     );
     this.mark();
@@ -520,6 +523,7 @@ export class TripPlanner {
         j.metres >= 20 && t.plan.walking(metresText(j.metres)),
         first && t.plan.leaves(clockText(first.start), first.stops[first.on].name),
       ].filter(Boolean).join(' · ')),
+      ...strikesOnJourney(j, this.strikes).map((n) => strikeFlag(n)),
       h('span', { class: 'chevron' }, icon('fold')));
     const fold = h('div', { class: 'unfold' }, h('div', {}, this.steps(j)));
     const root = h('li', { class: 'journey' },
@@ -551,6 +555,7 @@ export class TripPlanner {
         const { stops, on, off, pattern } = l;
         const between = stops.slice(on + 1, off);
         const key = `${j.id}#${i}`;
+        const strike = strikeOnRide(l, this.strikes);
         const details = h('details', { open: this.opened.has(key), ontoggle: () => { if (details.open) this.opened.add(key); else this.opened.delete(key); } },
           h('summary', {}, t.plan.stops(off - on, time(l.end - l.start))),
           h('ul', {}, ...between.map((s) => h('li', {}, s.name))));
@@ -559,6 +564,7 @@ export class TripPlanner {
           h('li', { class: 'ride-leg', '--c': pattern.color }, h('time'), h('i', { class: 'rail' }), h('span', { class: 'grow' },
             h('span', { class: 'by' }, this.badge(l), h('span', {}, t.plan.towards(l.trip.headsign))),
             l.late !== undefined ? h('span', { class: `state ${mood(l.late)}` }, h('i', { class: 'dot live' }), t.plan.liveLate(lateShort(l.late))) : h('span', { class: 'state' }, t.plan.scheduled),
+            strike && strikeFlag(strike, false),
             between.length ? details : h('small', {}, t.plan.stops(off - on, time(l.end - l.start))))),
           place(l.end, stops[off].name, logo(pattern.network, 18), 'off'));
       }

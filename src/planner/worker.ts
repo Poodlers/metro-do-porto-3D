@@ -1,9 +1,10 @@
 import { addDays } from '../shared/dates.ts';
-import type { Day, LonLat, Notice } from '../shared/types.ts';
+import type { Day, LonLat } from '../shared/types.ts';
 import { unzipped } from '../shared/unzip.ts';
 import type { Journey } from './journey.ts';
 import { Places, type Place, type PlaceData } from './places.ts';
 import { Planner, type Question } from './planning.ts';
+import type { StrikesAbout } from './strikes.ts';
 import { unpack } from './walkfile.ts';
 import { Walks } from './walking.ts';
 
@@ -14,7 +15,7 @@ export interface Requests {
   search: { ask: { text: string }; answer: Place[] };
   /** The name of the street a place is on, or null. */
   street: { ask: { at: LonLat }; answer: string | null };
-  plan: { ask: { date: string; question: Question }; answer: { journeys: Journey[]; notices: Notice[] } };
+  plan: { ask: { date: string; question: Question }; answer: { journeys: Journey[]; strikes: StrikesAbout } };
 }
 export type Kind = keyof Requests;
 
@@ -50,6 +51,8 @@ const planner = once(async (key) => {
 /** From when on the next day's Trips may be needed. */
 const EVENING = 20 * 3600;
 
+const strikes = async (date: string) => (await day(date)).notices.filter((n) => n.kind === 'strike');
+
 const answers: { [K in Kind]: (ask: Requests[K]['ask']) => Promise<Requests[K]['answer']> } = {
   async prepare({ date }) {
     places ??= Promise.all([list(''), day(date)]).then(([l, d]) => new Places(l, Object.values(d.stops)));
@@ -61,7 +64,7 @@ const answers: { [K in Kind]: (ask: Requests[K]['ask']) => Promise<Requests[K]['
   street: async ({ at }) => (await walks('')).streetAt(at),
   plan: async ({ date, question }) => ({
     journeys: (await planner(question.at >= EVENING ? `${date}+${addDays(date, 1)}` : date)).plan(question),
-    notices: (await day(date)).notices.filter((n) => n.kind === 'strike'),
+    strikes: { today: await strikes(date), tomorrow: question.at >= EVENING ? await strikes(addDays(date, 1)).catch(() => []) : [] },
   }),
 };
 

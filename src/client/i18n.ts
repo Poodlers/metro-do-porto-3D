@@ -99,6 +99,7 @@ const en = {
 
   strike: {
     title: 'Strike announced',
+    short: (timetable: boolean): string => (timetable ? 'Strike timetable' : 'Strike: may not run'),
     text: (n: StrikeNotice) => (n.timetable ? `Running with the strike timetable.${n.text ? ` ${n.text.en}` : ''}`
       : `We couldn't get a strike timetable, so the usual one is shown. Some ${{ metro: 'metros', stcp: 'buses', unir: 'buses', cp: 'trains' }[n.network]} may not run.`),
   },
@@ -233,6 +234,7 @@ const pt: typeof en = {
 
   strike: {
     title: 'Greve anunciada',
+    short: (timetable) => (timetable ? 'Horário de greve' : 'Greve: pode não circular'),
     text: (n) => (n.timetable ? `A circular com o horário de greve.${n.text ? ` ${n.text.pt}` : ''}`
       : `Não conseguimos obter o horário de greve, por isso é mostrado o habitual. Alguns ${{ metro: 'metros', stcp: 'autocarros', unir: 'autocarros', cp: 'comboios' }[n.network]} podem não circular.`),
   },

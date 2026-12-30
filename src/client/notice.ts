@@ -1,6 +1,6 @@
 import { addDays } from '../shared/dates.ts';
 import { COLORS } from '../shared/names.ts';
-import type { Notice } from '../shared/types.ts';
+import type { Notice, StrikeNotice } from '../shared/types.ts';
 import { h, icon } from './dom.ts';
 import { t } from './i18n.ts';
 import { inkOn } from './overlay.ts';
@@ -19,12 +19,16 @@ export function daysText(days: string[]): string {
   return runs.map(([from, to]) => (from === to ? dayText(from) : `${dayText(from)} – ${dayText(to)}`)).join(' · ');
 }
 
+const pill = (n: StrikeNotice) => h('span', { class: 'badge', '--c': COLORS[n.network], '--on': inkOn(COLORS[n.network]) }, OPERATOR[n.network]);
+
+/** A strike in a few words, for a Journey or, without the operator, for one of its rides. */
+export const strikeFlag = (n: StrikeNotice, named = true) => h('span', { class: 'strike-flag' }, icon('warning'), named && pill(n), t.strike.short(n.timetable));
+
 /** What the user should know about the timetables. A strike stands out, and says whose it is and when. */
 export function noticeBox(n: Notice): HTMLElement {
   if (n.kind !== 'strike') return h('p', { class: 'notice' }, t.notice(n));
-  const color = COLORS[n.network];
   return h('div', { class: 'notice strike' }, icon('warning'), h('div', {},
-    h('p', { class: 'who' }, h('span', { class: 'badge', '--c': color, '--on': inkOn(color) }, OPERATOR[n.network]), t.strike.title),
+    h('p', { class: 'who' }, pill(n), t.strike.title),
     !!n.days?.length && h('p', { class: 'dates' }, daysText(n.days)),
     h('p', {}, t.strike.text(n))));
 }
