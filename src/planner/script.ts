@@ -1,13 +1,14 @@
 import { inTunnel } from '../shared/geo.ts';
 import { motionAt, timeAt } from '../shared/motion.ts';
-import { besideDriver } from '../shared/types.ts';
+import { doorBy, lasting, platformAt, wayAcross } from '../shared/trindade.ts';
+import { besideDriver, inStreet } from '../shared/types.ts';
 import type { Journey, RideLeg } from './journey.ts';
 
 /**
  * What is going on. After boarding, he sits down, gazes out of the window, and the view goes out to the Vehicle, which
- * then rides along its line without a break.
+ * then rides along its line without a break. To change at a stop he goes straight across to the next Vehicle.
  */
-export type Act = 'walk' | 'greet' | 'down' | 'wait' | 'arrive' | 'board' | 'sit' | 'gaze' | 'out' | 'ride' | 'alight' | 'up' | 'cheer';
+export type Act = 'walk' | 'greet' | 'down' | 'wait' | 'arrive' | 'board' | 'sit' | 'gaze' | 'out' | 'ride' | 'alight' | 'cross' | 'up' | 'cheer';
 
 export interface Beat {
   act: Act;
@@ -57,7 +58,7 @@ export interface Script {
 }
 
 /** Seconds each thing takes. While he greets, boards and the like, the clock stands still. */
-const TAKES = { greet: 3, down: 2.2, arrive: 3, board: 4.2, hello: 1.4, alight: 3.6, up: 2, cheer: 4 };
+const TAKES = { greet: 3, down: 2.2, arrive: 3, board: 4.2, hello: 1.4, alight: 3.6, cross: 2.2, up: 2, cheer: 4 };
 /** Seconds inside, at the window and going out of it, on the first ride; and how much of that on the others. */
 const WINDOW = { sit: 1.5, gaze: 1.3, out: 1.4 };
 const AGAIN = 0.65;
@@ -71,6 +72,8 @@ const CALLS = 10;
 /** Seconds a Vehicle takes to get up to speed or to brake; and where it is seen from closer, at both ends of the ride. */
 const RAMP = 0.45;
 const RAMP_CLOSE = 1.8;
+/** Seconds of the wait, at most, that walking across to the next Vehicle takes. */
+const CROSSING = 150;
 /** Seconds that all of it may take. */
 const LONGEST = 120;
 
@@ -89,6 +92,19 @@ export function isUnder({ pattern, stops, shape, ...ends }: RideLeg, end: 'on' |
   const k = ends[end];
   const known = pattern.network === 'metro' ? AT_THE_MOUTH[stops[k]?.name] : undefined;
   return known ? known(pattern.line) : inTunnel(shape.tunnels, pattern.at[k]);
+}
+
+/** The ride before this one, if he changes from it at the same stop. */
+export function changedFrom(j: Journey, leg: number): RideLeg | null {
+  const before = j.legs[leg - 1]?.kind === 'wait' ? j.legs[leg - 2] : j.legs[leg - 1];
+  return before?.kind === 'ride' ? before : null;
+}
+
+/** Seconds it takes to walk from the platform of one ride to that of the next. Buses and trams come to where he is. */
+function crossing(from: RideLeg, to: RideLeg): number {
+  if (inStreet(to.pattern.network)) return 0;
+  const [a, b] = [platformAt(from, 'off'), platformAt(to, 'on')];
+  return a && b ? lasting(wayAcross(a, doorBy(a), b, doorBy(b))) : TAKES.cross;
 }
 
 /** Starts and stops gently. Gives how far along, from 0 to 1. */
@@ -198,9 +214,19 @@ function write(j: Journey): Beat[] {
     const before = j.legs[i - 1];
     const start = before?.kind === 'wait' ? before.start : l.start;
     const arriving = Math.max(start, l.start - ARRIVING);
-    add('greet', i, TAKES.greet, start);
-    if (isUnder(l, 'on')) add('down', i, TAKES.down, start);
-    if (arriving > start) add('wait', i, clamp(3.5 + (arriving - start) / 240, 3.5, 6), start, arriving);
+    const from = changedFrom(j, i);
+    let ready = start;
+    if (from) {
+      const across = crossing(from, l);
+      const indoors = platformAt(from, 'off') && platformAt(l, 'on');
+      if (!indoors && isUnder(from, 'off') && !isUnder(l, 'on')) add('up', i - (before === from ? 1 : 2), TAKES.up, start);
+      if (!indoors && !isUnder(from, 'off') && isUnder(l, 'on')) add('down', i, TAKES.down, start);
+      else if (across) add('cross', i, across, start, (ready = Math.min(arriving, start + CROSSING)));
+    } else {
+      add('greet', i, TAKES.greet, start);
+      if (isUnder(l, 'on')) add('down', i, TAKES.down, start);
+    }
+    if (arriving > ready) add('wait', i, clamp(3.5 + (arriving - ready) / 240, 3.5, 6), ready, arriving);
     // Seen even when there is no wait: it is what he has come for.
     add('arrive', i, TAKES.arrive, arriving, l.start);
     // On a bus he greets the driver.
@@ -225,7 +251,8 @@ function write(j: Journey): Beat[] {
     add('ride', i, moving + standing(at.length - 2) * (at.length - 2), clock, there);
     beats[beats.length - 1].way = { at, clock: (x, leaving) => timeAt(l.trip, l.pattern, x, leaving) + l.shift, stretches: paced(at, moving) };
     add('alight', i, TAKES.alight, there, l.end);
-    if (isUnder(l, 'off')) add('up', i, TAKES.up, l.end);
+    const on = j.legs[i + 1]?.kind === 'wait' ? j.legs[i + 2] : j.legs[i + 1];
+    if (isUnder(l, 'off') && on?.kind !== 'ride') add('up', i, TAKES.up, l.end);
   });
   add('cheer', j.legs.length - 1, TAKES.cheer, j.end);
   return beats;

@@ -1,9 +1,10 @@
 import type { Map as MapLibre } from 'maplibre-gl';
 import type { Journey, RideLeg } from '../planner/journey.ts';
-import { isUnder, scriptOf, type Act, type Beat, type Moment, type Script } from '../planner/script.ts';
+import { changedFrom, isUnder, scriptOf, type Act, type Beat, type Moment, type Script } from '../planner/script.ts';
 import { bearing, distance, inTunnel, Path } from '../shared/geo.ts';
 import { motionAt } from '../shared/motion.ts';
 import { away } from '../shared/stands.ts';
+import { doorBy, eastOf, floorOf, lonLat, platformAt, progressOn, wayAcross, type PlatformId, type Way } from '../shared/trindade.ts';
 import { besideDriver, inStreet, isBus, type LonLat, type Model } from '../shared/types.ts';
 import { AVATAR_IDS, pickedAvatar, type AvatarId } from './avatars.ts';
 import { SEAT_IN, type Room } from './cabin.ts';
@@ -16,6 +17,7 @@ import { t } from './i18n.ts';
 import { ASIDE, type Star } from './layer.ts';
 import { pixelRatio } from './map.ts';
 import { avatarPicker, showPicked } from './picker.ts';
+import { heightOf } from './station.ts';
 import { Traveller, type Footing, type Platform } from './traveller.ts';
 import { metresText } from './ui.ts';
 
@@ -61,6 +63,15 @@ interface Call {
   room: Room;
   /** What he waits on beside a track. In the street he waits at the sign. */
   platform: Platform | null;
+  /** Which platform of Trindade it is, when changing there. */
+  inside: PlatformId | null;
+}
+
+/** How he changes from one ride to the next at the same stop. */
+interface Change {
+  from: Ride;
+  /** The way through Trindade, if it is there. */
+  way: Way | null;
 }
 
 interface Ride {
@@ -70,6 +81,10 @@ interface Ride {
   star: Star;
   on: Call;
   off: Call;
+  /** How he comes to it from the ride before, if he does not walk there from another stop. */
+  change: Change | null;
+  /** He changes from it to another at the same stop. */
+  goesOn: boolean;
 }
 
 /** Everything about a moment that is to be seen. */
@@ -95,6 +110,8 @@ export class Playback {
   private speed = 1;
   private paused = false;
   private last = 0;
+  /** The floor of Trindade last shown. */
+  private floor: Footing['station'];
   /** The Beat last shown. */
   private shown = -1;
   /** How far inside a tunnel the Vehicle is, from 0 to 1, changing gradually. */
@@ -129,6 +146,15 @@ export class Playback {
       this.walks.set(i, new Path(l.pts.length > 1 ? l.pts : [l.from.at, l.to.at]));
     });
     j.legs.forEach((l, i) => l.kind === 'ride' && this.rides.set(i, this.rideOf(l, i, model(l))));
+    // Changing at a stop, he goes from one place straight to the next.
+    for (const [i, ride] of this.rides) {
+      const leg = changedFrom(j, i);
+      const from = leg && [...this.rides.values()].find((r) => r.leg === leg);
+      if (!from) continue;
+      from.goesOn = true;
+      const [a, b] = [from.off.inside, ride.on.inside];
+      ride.change = { from, way: a && b ? wayAcross(a, from.off.before, b, ride.on.before) : null };
+    }
     // He walks from and to his places beside the signs, not to the signs themselves.
     for (const [i, path] of this.walks) {
       const before = this.rides.get(i - 1)?.off.spot;
@@ -183,6 +209,7 @@ export class Playback {
       key: `playback-${index}`, network: pattern.network, pattern, model, path, trip, clock: 0, now: 0, live: false,
       motion: motionAt(trip, pattern, leg.start - shift), at: path.at(pattern.at[leg.on]),
     };
+    const next = this.journey.legs.slice(index + 1).find((l) => l.kind !== 'wait');
     const star: Star = { vehicle, side: 'r', open: 0, aside: 0, solid: 1, room: null };
     const call = (end: 'on' | 'off'): Call => {
       const walk = this.walks.get(end === 'on' ? index - 1 - (this.journey.legs[index - 1]?.kind === 'wait' ? 1 : 0) : index + 1);
@@ -192,7 +219,10 @@ export class Playback {
       const m = pattern.at[leg[end]];
       const on = path.at(m);
       const along = bearing(standOn(path, m - 6), standOn(path, m + 6));
-      const right = isBus(pattern.network) || turnTo(along, bearing(on, sign)) >= 0;
+      // At Trindade it matters where one gets off and on, to be on the right platform and near the stairs.
+      const other = end === 'on' ? changedFrom(this.journey, index) : next?.kind === 'ride' ? next : null;
+      const inside = other && platformAt(other, end === 'on' ? 'off' : 'on') && platformAt(leg, end);
+      const right = inside ? turnTo(along, eastOf(inside) ? 90 : -90) >= 0 : isBus(pattern.network) || turnTo(along, bearing(on, sign)) >= 0;
       const out = along + (right ? 90 : -90);
       const bus = isBus(pattern.network);
       // How far the sign is from the path. A bus pulls in next to it; anything on rails cannot, so he keeps clear.
@@ -207,11 +237,11 @@ export class Playback {
       const clear = aside + side + 0.7;
       if (off < clear) spot = away(spot, clear - off, out);
       const under = isUnder(leg, end);
-      const { room, door } = this.roomAt(vehicle, m, right ? -1 : 1, aside, end === 'on', spot);
+      const { room, door } = this.roomAt(vehicle, m, right ? -1 : 1, aside, end === 'on', inside ? doorBy(inside) : spot);
       const platform = inStreet(pattern.network) ? null : { at: door, heading: out, high: floor < 0.5 ? floor - 0.04 : floor * 0.78, long: Math.min(60, lengthOf(model) + 6), under };
-      return { sign, spot, look, door, out, before: away(door, CLEAR, out), under, aside, room, platform };
+      return { sign, spot, look, door, out, before: away(door, CLEAR, out), under, aside, room, platform, inside };
     };
-    return { leg, index, path, star, on: call('on'), off: call('off') };
+    return { leg, index, path, star, on: call('on'), off: call('off'), change: null, goesOn: false };
   }
 
   /** The door to use at a stop, and the section it is in. Beside a driver one gets on in front and off behind; otherwise the nearest will do. */
@@ -283,6 +313,7 @@ export class Playback {
       const heading = last ? this.headingOn(last, last.length, 3) : (ride?.off.look ?? 0) + 180;
       return { view: { center: at, bearing: heading + 180 + 50 * part, pitch: 70, zoom: 22.9 + tall, haste: 3 }, footing: { at, up: 0, heading, size: usual, mood: 'cheer' }, pace: 0 };
     }
+    if (beat.act === 'cross') return this.crossing(ride, part * beat.length, beat.length);
     return ride.leg === leg ? this.riding(ride, beat, index, part) : { view: this.above(ride), footing: null, pace: 0 };
   }
 
@@ -293,7 +324,7 @@ export class Playback {
     const { on, off, leg } = ride;
     const size = this.sizeIn(ride.on.room);
     const seconds = part * beat.length;
-    const here = (call: Call, footing: Partial<Footing>): Footing => ({ at: call.spot, up: 0, heading: call.look + 180, size, mood: 'stand', ...(call.platform && !call.under && { platform: call.platform }), ...footing });
+    const here = (call: Call, footing: Partial<Footing>): Footing => ({ at: call.spot, up: 0, heading: call.look + 180, size, mood: 'stand', ...(call.platform && !call.under && { platform: call.platform }), ...floorAt(call), ...footing });
     // Signs of stations are tall.
     const tower = on.platform ? 0.5 : 0;
     /** The camera in front of him, with the sign beside him. */
@@ -317,7 +348,7 @@ export class Playback {
       case 'wait':
       case 'arrive': {
         // From the sign to the platform first, unless he has come down to it.
-        const first = beat.act === 'wait' || this.script.beats[index - 1]?.act !== 'wait';
+        const first = !ride.change && (beat.act === 'wait' || this.script.beats[index - 1]?.act !== 'wait');
         const going = first && !on.under && on.platform ? ease(seconds, 0, Math.min(TO_PLATFORM, beat.length * 0.7)) : 1;
         const spot = on.platform ? between(on.spot, on.before, going) : on.spot;
         const coming = bearing(spot, ride.path.at(Math.max(0, leg.pattern.at[leg.on] - 60)));
@@ -372,9 +403,9 @@ export class Playback {
     // From outside, close to the doorway.
     const { high } = this.camera;
     const near = ease(seconds, 0.6, BOARD.step[1]);
-    const outside = mixed([door + 4.5, s * (side + 7.5 * this.back), floor + 3.4], [door - 0.55, s * (side + 1.7 * this.back), floor + 1.8], near);
+    const outside = mixed([door + 4.5, s * (side + roomFor(on, 7.5 * this.back)), floor + (on.inside ? 2.4 : 3.4)], [door - 0.55, s * (side + 1.7 * this.back), floor + 1.8], near);
     const tallness = this.traveller.build.eyes * size * 0.86;
-    const footing: Footing = { at: spot, up, heading, size, mood: greeting ? 'hello' : walks ? 'walk' : 'stand', aboard: step > 0.35, platform: on.platform ?? undefined };
+    const footing: Footing = { at: spot, up, heading, size, mood: greeting ? 'hello' : walks ? 'walk' : 'stand', aboard: step > 0.35, platform: on.platform ?? undefined, ...floorAt(on) };
     if (driver !== null && step >= 1) {
       // From the side, with the two of them face to face; then along to his seat.
       const rest = ease(seconds, settled, length);
@@ -437,17 +468,64 @@ export class Playback {
     const out = ease(seconds, ...ALIGHT.out);
     const go = ease(seconds, ALIGHT.out[1] - 0.1, length);
     // Underground the way out is along the platform.
-    const to = off.under ? away(off.before, 4, frame.along + 180) : off.spot;
+    // To change he stays on the platform, or beside a street where the next one will stop.
+    const next = ride.goesOn ? [...this.rides.values()].find((r) => r.change?.from === ride) : null;
+    const stays = !!next && !!off.platform;
+    const to = stays ? off.before : next && distance(next.on.spot, off.before) < 25 ? next.on.spot : off.under ? away(off.before, 4, frame.along + 180) : off.spot;
     const spot = go > 0 ? between(off.before, to, go) : between(place(frame, [door, 0, 0]).at, off.before, out);
     const walks = (out > 0 && out < 1) || (go > 0 && go < 1);
     const heading = go > 0 && distance(off.before, to) > 0.5 ? off.out + turnTo(off.out, bearing(off.before, to)) * ease(go, 0, 0.12) : off.out;
-    const up = go > 0 ? (off.under ? base : base * (1 - ease(go, 0.3, 0.6))) : mix(floor, base, ease(out * (side + CLEAR), side + 0.05, side + 0.7));
-    const eye = place(frame, [door + 5, s * (side + 8 * this.back), floor + 3.6]);
+    const up = go > 0 ? (off.under || stays ? base : base * (1 - ease(go, 0.3, 0.6))) : mix(floor, base, ease(out * (side + CLEAR), side + 0.05, side + 0.7));
+    const eye = place(frame, [door + 5, s * (side + roomFor(off, 8 * this.back)), floor + (off.inside ? 2.3 : 3.6)]);
     return {
-      view: shot(eye, { at: between(off.door, spot, ease(seconds, 0.6, length)), up: floor + 0.9 }, this.camera.high),
-      footing: { at: spot, up, heading, size, mood: walks ? 'walk' : 'stand', aboard: out < 0.6, platform: off.platform ?? undefined },
+      view: shot(eye, { at: between(off.door, spot, ease(seconds, 0.6, length)), up: floor + 0.9 }, this.camera.high, off.inside ? INDOORS : USUAL),
+      footing: { at: spot, up, heading, size, mood: walks ? 'walk' : 'stand', aboard: out < 0.6, platform: off.platform ?? undefined, ...floorAt(off) },
       pace: 10,
     };
+  }
+
+  /** From the platform of one ride to that of the next. */
+  private crossing({ change, on }: Ride, seconds: number, length: number): Scene {
+    const { from: { off }, way } = change!;
+    const size = this.sizeIn(on.room);
+    if (way) return this.through(way, seconds, size);
+    // Up from below, he starts at the sign.
+    const start = off.under && !on.under ? off.spot : off.before;
+    const far = distance(start, on.before);
+    const go = ease(seconds, 0, length * clamp(far / 6, 0.35, 0.95));
+    const at = between(start, on.before, go);
+    const walks = go > 0 && go < 1 && far > 0.6;
+    const [a, b] = [start === off.spot ? 0 : off.platform?.high ?? 0, on.platform?.high ?? 0];
+    const platform = (go < 0.5 ? off.platform : on.platform) ?? undefined;
+    return {
+      view: { center: at, up: 0.8, bearing: on.out + 180 + on.room.side * 62, pitch: 72, zoom: 21.7 + Math.log2(this.camera.high / 1000), haste: 2.2 },
+      footing: { at, up: mix(a, b, go), heading: walks ? bearing(start, on.before) : on.out + 180, size, mood: walks ? 'walk' : 'stand', platform },
+      pace: 10,
+    };
+  }
+
+  /** Through Trindade: along the platform, up or down the stairs, and past the validators in the hall. */
+  private through(way: Way, seconds: number, size: number): Scene {
+    const { m, scanning } = progressOn(way, seconds);
+    const { climb, length } = way;
+    const station = way.upstairs(m) ? 'high' : 'low';
+    const spot = (at: number, up = 0): Spot => { const [x, y, z] = way.at(at); return { at: lonLat([x, y]), up: heightOf(station, z) + up }; };
+    const him = spot(m);
+    const heading = bearing(spot(Math.max(0, m - 0.5)).at, spot(Math.min(length, m + 0.5)).at);
+    const walks = !scanning && m > 0.02 && m < length - 0.02;
+    const aim = { ...him, up: him.up + 1.05 * size };
+    // From behind, wherever he has just been. Coming up onto a platform, he is seen from there, and then followed again.
+    // Any farther away, on a narrow screen too, and the walls at the corners would be in between.
+    let eye = spot(m - 4.6, 2.35);
+    if (climb && m >= climb[0]) {
+      const top = way.at(climb[1] - 0.01);
+      const ahead = way.at(climb[1] - 1);
+      const long = Math.hypot(top[0] - ahead[0], top[1] - ahead[1]) || 1;
+      const [dx, dy] = [(top[0] - ahead[0]) / long, (top[1] - ahead[1]) / long];
+      const follow = ease(m, climb[1] + 0.5, climb[1] + 10);
+      eye = { at: between(lonLat([top[0] + dx * 6, top[1] + dy * 6]), eye.at, follow), up: mix(heightOf('high', top[2]) + 3, eye.up, follow) };
+    }
+    return { view: shot(eye, aim, this.camera.high, INDOORS), footing: { ...him, heading, size, mood: scanning ? 'scan' : walks ? 'walk' : 'stand', station }, pace: 13 };
   }
 
   /** The Vehicle from above, close enough to fill much of the screen. */
@@ -523,13 +601,16 @@ export class Playback {
     const { act } = moment.beat;
     if (running) this.pace.frame(real, moment.index);
     const ride = this.rideAt(moment);
-    this.star = ride?.star ?? null;
+    // At Trindade it is left behind on another floor.
+    this.star = act === 'cross' && this.rides.get(moment.beat.leg)?.change?.way ? null : ride?.star ?? null;
     if (ride) {
       this.drive(ride, moment.clock, act === 'arrive' ? 1 - moment.part : 0);
       this.dress(ride, moment, passed);
     }
-    if (this.jumped(moment)) this.camera.cut();
     const { view, footing, pace } = this.scene(moment);
+    const floor = footing?.station;
+    if (this.jumped(moment) || (floor && this.floor && floor !== this.floor)) this.camera.cut();
+    this.floor = floor;
     this.camera.look(view, moment.index, passed * Math.max(1, this.speed * 0.8));
     this.shown = moment.index;
     this.traveller.footing = footing;
@@ -577,6 +658,7 @@ export class Playback {
     for (let i = index; i >= 0; i--) {
       const ride = this.rides.get(this.script.beats[i].leg);
       const { act } = this.script.beats[i];
+      if (act === 'cross') continue;
       // Until it comes it would only stand in the way.
       if (act === 'greet' || act === 'wait' || act === 'down') return null;
       if (ride && act !== 'cheer') return ride;
@@ -659,6 +741,10 @@ export class Playback {
       case 'greet': return t.plan.atStop(leg.stops[leg.on].name);
       case 'wait': return t.plan.wait(t.plan.minutes(Math.max(1, Math.round((end - start) / 60))));
       case 'down': return t.plan.goDown;
+      case 'cross': {
+        const inside = this.rides.get(i)?.on.inside;
+        return t.plan.change(line, inside ? inside.replace('D', '') : null);
+      }
       case 'arrive':
       case 'board': return t.plan.getOn(line, leg.trip.headsign);
       case 'sit':
@@ -681,6 +767,12 @@ const INDOORS = 56;
 /** Seconds into boarding at which he is in, and has greeted whom there is to greet. */
 const settledAt = ({ driver }: Room) => BOARD.step[1] + (driver === null ? 0 : BOARD.hello);
 const SEATED = new Set<Act>(['sit', 'gaze', 'out']);
+
+/** Line D's platforms at Trindade are narrow: how far from the train the camera can be there. */
+const roomFor = ({ inside: p }: Call, metres: number) => (p && !floorOf(p) ? Math.min(metres, 2.9) : metres);
+
+/** What is seen of Trindade at one end of a ride. */
+const floorAt = ({ inside: p }: Call): Partial<Footing> => (p ? { station: floorOf(p) ? 'high' : 'low' } : {});
 
 const mixed = (a: Inside, b: Inside, f: number): Inside => [mix(a[0], b[0], f), mix(a[1], b[1], f), mix(a[2], b[2], f)];
 

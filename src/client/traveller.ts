@@ -4,8 +4,10 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { LonLat } from '../shared/types.ts';
 import { AVATARS, type AvatarId } from './avatars.ts';
 import { turnTo } from './camera.ts';
+import { lonLat } from '../shared/trindade.ts';
+import { Trindade } from './station.ts';
 
-export type Mood = 'stand' | 'walk' | 'look' | 'thumb' | 'tap' | 'watch' | 'glad' | 'cheer' | 'hello' | 'sit' | 'gaze';
+export type Mood = 'stand' | 'walk' | 'look' | 'thumb' | 'tap' | 'watch' | 'glad' | 'cheer' | 'hello' | 'scan' | 'sit' | 'gaze';
 
 /** Where the Traveller is, and which way he faces, in degrees clockwise from north. */
 export interface Footing {
@@ -28,6 +30,8 @@ export interface Footing {
   stairs?: { at: LonLat; heading: number };
   /** A platform beside a track, reaching away from its edge in a direction. */
   platform?: Platform;
+  /** Inside Trindade: the floor that stands at the level of the street. */
+  station?: 'low' | 'high';
 }
 
 export interface Platform {
@@ -86,6 +90,8 @@ function poseOf(mood: Mood, t: number, step: number): Pose {
   }
   if (mood === 'glad') return { ...grip('left', 0.4), torso: [0, 0, 0.06], head: [0, 0, 0.10], rightArm: [-2.5 + 0.35 * Math.sin(t * 13), 0, 0], rightFore: [-0.25, 0, 0], leftArm: [0.15, 0, 0], hop: 0.05 * Math.abs(Math.sin(t * 7)) };
   if (mood === 'hello') return { ...grip('left', 0.3), torso: [0, 0, 0.04], head: [0.06 * Math.sin(t * 5), 0, 0.10], rightArm: [-0.55, 0, 0.75], rightFore: [-0.42 * Math.sin(t * 11), 0, 1.75], leftArm: [0.10, 0, 0.05], leftFore: [0, 0, 0.25] };
+  // Holds a card to a reader in front of him, on the right.
+  if (mood === 'scan') return { ...EASY, torso: [0, -0.12, -0.06], head: [0, -0.2, -0.12], rightArm: [-0.05, -0.1, 0.95], rightFore: [0, 0, 0.45], leftArm: [0.1, 0, 0.05], leftFore: [0, 0, 0.3] };
   if (mood === 'cheer') {
     const up = Math.abs(Math.sin(t * 5.2));
     const bend = Math.max(0, 0.35 - up);
@@ -139,6 +145,7 @@ export class Traveller {
   private stairs = new THREE.Group();
   private shadow: THREE.Mesh;
   private platform = new THREE.Group();
+  private station = new Trindade();
   private slab = new THREE.MeshLambertMaterial({ color: 0xc9cdd0 });
   /** What is seen of him when something is in the way. */
   private behind = new THREE.MeshBasicMaterial({ color: 0xffb000, transparent: true, opacity: 0.38, depthFunc: THREE.GreaterDepth, depthWrite: false });
@@ -163,7 +170,7 @@ export class Traveller {
     const slab = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1, 1).translate(1.42, 0, 0.5), this.slab);
     const line = new THREE.Mesh(new THREE.PlaneGeometry(0.14, 1).translate(0.55, 0, 1.012), new THREE.MeshBasicMaterial({ color: 0xf5c518 }));
     this.platform.add(slab, line);
-    this.scene.add(sun, fill, sky, this.platform, this.stairs, this.shadow, this.body);
+    this.scene.add(sun, fill, sky, this.platform, this.station.group, this.stairs, this.shadow, this.body);
   }
 
   /** Puts an Avatar on him, once it is there. He carries on with what he is doing. */
@@ -259,7 +266,10 @@ export class Traveller {
     };
     put(this.body, f.at, f.up, f.heading);
     this.body.scale.setScalar(f.size);
-    this.platform.visible = !!f.platform;
+    this.platform.visible = !!f.platform && !f.station;
+    this.station.show(f.station ?? null);
+    const middle = MercatorCoordinate.fromLngLat(lonLat([0, 0]));
+    this.station.group.position.setX((middle.x - centre.x) / unit).setY((centre.y - middle.y) / unit);
     if (f.platform) {
       put(this.platform, f.platform.at, 0, f.platform.heading);
       this.platform.scale.set(1, f.platform.long, f.platform.high);
@@ -269,22 +279,23 @@ export class Traveller {
         this.slab.needsUpdate = true;
       }
     }
-    put(this.shadow, f.at, Math.max(0, f.up) + 0.02, 0);
+    put(this.shadow, f.at, (f.station ? f.up : Math.max(0, f.up)) + 0.02, 0);
     this.shadow.scale.setScalar(f.size * this.build.wide * (1 - clampHop(this.hop)));
-    const shaded = f.up > -0.05 && !f.aboard;
+    const shaded = (f.up > -0.05 || !!f.station) && !f.aboard;
     this.shadow.visible = shaded;
     this.stairs.visible = !!f.stairs;
     if (f.stairs) put(this.stairs, f.stairs.at, 0, f.stairs.heading);
     // The ground hides what is under it.
-    renderer.clippingPlanes = f.stairs || f.up < 0 ? [ground] : [];
+    renderer.clippingPlanes = !f.station && (f.stairs || f.up < 0) ? [ground] : [];
     if (!f.aboard) {
-      this.stairs.visible = this.shadow.visible = this.platform.visible = false;
+      this.stairs.visible = this.shadow.visible = this.platform.visible = this.station.group.visible = false;
       this.scene.overrideMaterial = this.behind;
       renderer.render(this.scene, camera);
       this.scene.overrideMaterial = null;
       this.stairs.visible = !!f.stairs;
       this.shadow.visible = shaded;
-      this.platform.visible = !!f.platform;
+      this.platform.visible = !!f.platform && !f.station;
+      this.station.group.visible = !!f.station;
     }
     renderer.render(this.scene, camera);
     renderer.clippingPlanes = [];

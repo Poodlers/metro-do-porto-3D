@@ -349,6 +349,8 @@ export class VehicleLayer implements CustomLayerInterface {
       mesh.visible = mesh.count > 0;
       mesh.position.set((at.x - centre.x) / unit, (centre.y - at.y) / unit, 0);
     }
+    // Inside Trindade there are signs of its own, and this one would stand on the stairs.
+    if (this.traveller?.footing?.station) for (const { mesh } of this.signs.metro) mesh.visible = false;
   }
 }
 

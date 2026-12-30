@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import { motionAt } from '../src/shared/motion.ts';
 import type { Journey, Leg, RideLeg, Spot } from '../src/planner/journey.ts';
 import { isUnder, scriptOf, type Act, type Script } from '../src/planner/script.ts';
+import { FLOOR, lonLat, platformAt, progressOn, lasting as lastingOn, wayAcross, type PlatformId } from '../src/shared/trindade.ts';
 
 const spot = (name: string): Spot => ({ name, at: [-8.6, 41.15] });
 const walk = (start: number, end: number): Leg => ({ kind: 'walk', start, end, from: spot('a'), to: spot('b'), metres: (end - start) * 1.3, pts: [[-8.6, 41.15], [-8.59, 41.15]] });
@@ -168,4 +169,56 @@ it('takes no more than two minutes with many rides either', () => {
   expect(s.length).toBeLessThanOrEqual(120.01);
   expect(s.at(s.length).clock).toBe(min(200));
   expect(s.at(s.when(min(100))).clock).toBeCloseTo(min(100), 0);
+});
+
+it('walks straight across to the next Vehicle at the same stop, without greeting it again', () => {
+  const s = scriptOf(journey(walk(min(0), min(4)), ride(min(7), min(20)), wait(min(20), min(26)), ride(min(26), min(40))));
+  expect(acts(s)).toEqual(['walk', 'greet', 'arrive', 'board', 'sit', 'gaze', 'out', 'ride', 'alight', 'cross', 'wait', 'arrive', 'board', 'sit', 'gaze', 'out', 'ride', 'alight', 'cheer']);
+  // A bus stops where the last one did.
+  const bus = (l: RideLeg): RideLeg => ({ ...l, pattern: { ...l.pattern, network: 'stcp', model: 'bus' } });
+  expect(acts(scriptOf(journey(bus(ride(min(7), min(20))), wait(min(20), min(26)), bus(ride(min(26), min(40))))))).not.toContain('cross');
+  // With a walk in between it is another stop.
+  expect(acts(scriptOf(journey(ride(min(7), min(20)), walk(min(20), min(22)), ride(min(26), min(40))))).filter((a) => a === 'greet')).toHaveLength(2);
+});
+
+/** A ride along one of Trindade's tracks, getting on or off there. */
+const through = (line: string, from: number[], to: number[], start: number, end: 'on' | 'off'): RideLeg => {
+  const l = calling(start, 1, 10, end === 'on' ? ['Trindade', 'x'] : ['x', 'Trindade'], line);
+  return { ...l, shape: { pts: [lonLat(from), lonLat(to)], tunnels: [] }, pattern: { ...l.pattern, at: end === 'on' ? [30, 60] : [0, 30] } };
+};
+
+it('knows the platforms of Trindade', () => {
+  const at = (...a: [string, number[], number[]]) => platformAt(through(...a, min(0), 'on'), 'on');
+  expect(at('D', [-31.2, -23], [-31.2, 60])).toBe('D1');
+  expect(at('D', [-34.9, 37], [-34.9, -50])).toBe('D2');
+  expect(at('A', [13.5, -21], [2, 60])).toBe('1');
+  expect(at('A', [2.6, 38], [13, -40])).toBe('2');
+  expect(at('E', [-4.4, 7.5], [-14, 70])).toBe('3');
+  expect(platformAt(calling(min(0), 1, 10, ['Bolhão', 'x'], 'A'), 'on')).toBeNull();
+});
+
+it('climbs two flights at Trindade from line D to each other platform, past the validators', () => {
+  const ends: Record<PlatformId, number[]> = { D1: [-28, 5], D2: [-38, 8], 1: [11.3, 18], 2: [4, 7], 3: [-9.5, 25] };
+  for (const from of ['D1', 'D2'] as const) for (const to of ['1', '2', '3'] as const) for (const [a, b] of [[from, to], [to, from]]) {
+    const way = wayAcross(a, lonLat(ends[a]), b, lonLat(ends[b]));
+    expect(way.scan).not.toBeNull();
+    expect(way.at(way.scan!)[2]).toBe(FLOOR);
+    expect(way.length).toBeLessThan(150);
+    let last = 0;
+    for (let t = 0; t <= lastingOn(way); t += 0.05) {
+      const { m } = progressOn(way, t);
+      expect(m).toBeGreaterThanOrEqual(last);
+      last = m;
+    }
+    expect(last).toBeGreaterThan(way.length - 0.5);
+  }
+  // On the same platform there is nothing to climb.
+  expect(wayAcross('2', lonLat([4, 7]), '2', lonLat([5, 2])).scan).toBeNull();
+});
+
+it('takes longer to change at Trindade than elsewhere, and needs no other stairs there', () => {
+  const s = scriptOf(journey(through('D', [-31.2, -23], [-31.2, 60], min(0), 'off'), wait(min(10), min(16)), through('A', [2.6, 38], [13, -40], min(16), 'on')));
+  expect(acts(s).filter((a) => ['up', 'down', 'greet'].includes(a))).toEqual(['greet']);
+  expect(lasting(s, 'cross')).toBeGreaterThan(6);
+  expect(lasting(s, 'cross')).toBeLessThan(14.5);
 });
