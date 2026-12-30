@@ -279,6 +279,8 @@ export function showRoute(map: MapLibre, pts: LonLat[] | null, color = ''): void
 /** Buildings one can look through, or solid ones. */
 export function seeThrough(map: MapLibre, yes: boolean): void {
   for (const id of ['buildings', 'buildings-apart']) map.setPaintProperty(id, 'fill-extrusion-opacity', yes ? 0.32 : 1);
+  // Up close a canopy fills the view and takes longer to draw than everything else together. At 0 it is not drawn at all.
+  map.setPaintProperty('roofs', 'fill-extrusion-opacity', yes ? 0 : 0.3);
 }
 
 export function showNetworks(map: MapLibre, on: Set<Network>): void {
@@ -289,4 +291,6 @@ export function showNetworks(map: MapLibre, on: Set<Network>): void {
   for (const [id, network] of [['bus', 'stcp'], ['unir', 'unir'], ['tram', 'tram']]) for (const kind of ['stops', 'names']) map.setFilter(`${kind}-${id}`, ['all', among, ['==', ['get', 'network'], network]]);
   for (const id of ['stops-rail', 'names-rail']) map.setFilter(id, ['all', among, ['!', STREET]]);
   map.setLayoutProperty('construction', 'visibility', on.has('metrobus') ? 'visible' : 'none');
+  // Dozens of layers with nothing in them still take time in every frame.
+  for (const id of ['beds', 'rails', ...STRIPES.map((s) => s.id), ...['rail', 'bus', 'unir', 'tram'].flatMap((n) => [`stops-${n}`, `names-${n}`])]) map.setLayoutProperty(id, 'visibility', on.size ? 'visible' : 'none');
 }

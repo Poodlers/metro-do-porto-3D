@@ -395,14 +395,14 @@ let placed = 0;
 /** Pixels a Vehicle may be behind before it is worth drawing everything again. */
 const STEP = 0.3;
 
-/** Milliseconds until something in view will have moved enough to be seen. More often than about 60 times a second is wasted. */
+/** Milliseconds until something in view will have moved enough to be seen. More often than about 150 times a second is wasted. */
 function pause(): number {
   const zoom = map.getZoom();
   const slowest = zoom >= MODELS_FROM ? 100 : 250;
   let speed = 0;
   for (const { v } of overlay.spots) speed = Math.max(speed, v.motion.speed);
   // Things in front of the middle of the view look larger.
-  return Math.min(slowest, Math.max(15, (1000 * STEP) / (speed * pixelsPerMetre(zoom) * 1.5)));
+  return Math.min(slowest, Math.max(6.5, (1000 * STEP) / (speed * pixelsPerMetre(zoom) * 1.5)));
 }
 
 /** Draws what lies over the map. Right after the map itself, so that the two move as one. */
