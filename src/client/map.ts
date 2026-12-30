@@ -60,10 +60,36 @@ const inPlace = (s: { sharing: number; both: boolean; slot: number }): Expressio
 const roadWidth = (width: number): ExpressionSpecification =>
   ['interpolate', ['exponential', 2], ['zoom'], 10, width / 7, 13, width / 4, 16, Math.max(width / 1.6, width * pixelsPerMetre(16)), 17.5, width * pixelsPerMetre(17.5), 22, width * pixelsPerMetre(22)] as unknown as ExpressionSpecification;
 
+/** The style comes in greys, and draws no plants but woods. */
+function colour(style: StyleSpecification): void {
+  const polygon: ExpressionSpecification = ['match', ['geometry-type'], ['MultiPolygon', 'Polygon'], true, false];
+  const kind: ExpressionSpecification = ['get', 'class'];
+  for (const l of style.layers) {
+    if (l.id === 'background') l.paint = { 'background-color': '#f4f2ed' };
+    if (l.id === 'water' && l.type === 'fill') l.paint = { ...l.paint, 'fill-color': '#bddbe8' };
+    if (l.id === 'waterway' && l.type === 'line') l.paint = { ...l.paint, 'line-color': '#bddbe8' };
+    if (l.id === 'waterway_line_label' && l.type === 'symbol') l.paint = { ...l.paint, 'text-color': '#4f7f9c' };
+    if (l.id === 'park' && l.type === 'fill') {
+      // Most of these are monuments, and one is the whole old town.
+      l.filter = ['all', polygon, ['in', kind, ['literal', ['nature_reserve', 'national_park', 'wildlife_refuge']]]];
+      l.paint = { 'fill-color': '#dcead0' };
+    }
+    if (l.id === 'landcover_wood' && l.type === 'fill') {
+      l.filter = ['all', polygon, ['in', kind, ['literal', ['wood', 'grass', 'wetland', 'farmland', 'sand']]]];
+      l.paint = {
+        ...l.paint,
+        // Gardens are mostly small and private, and fields are large: both paler, so that parks stand out.
+        'fill-color': ['match', kind, 'wood', '#c5dfb8', 'sand', '#f4e2b6', 'farmland', '#e9eedb', ['match', ['get', 'subclass'], 'garden', '#e1ecd6', '#d2e6c5']],
+      };
+    }
+  }
+}
+
 export async function createMap(): Promise<MapLibre> {
   const style = (await (await fetch(STYLE)).json()) as StyleSpecification;
   // Our own buildings replace the style's flat ones.
   style.layers = style.layers.filter((l) => !/building/.test(l.id));
+  colour(style);
   // The style draws roads as thin lines however close you are. Give them their real width, so buses fit in their lanes.
   for (const l of style.layers) {
     if (l.type === 'symbol' && l['source-layer'] === 'transportation_name') {
