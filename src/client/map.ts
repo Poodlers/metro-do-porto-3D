@@ -324,6 +324,34 @@ export function liftLine(map: MapLibre): void {
   }
 }
 
+/** The parts of MapLibre that paint lines onto the hills. */
+interface Draping {
+  _stacks: string[][];
+  renderLayer(layer: unknown, style: unknown, frame: { getDepthModeFor3D(): unknown; getDepthModeForSublayer(n: number, mask: boolean): unknown }): boolean;
+}
+
+/** Keeps the metro's lines over the buildings while there are hills. MapLibre then paints lines onto the ground, where buildings hide even those that belong on top. */
+function drapeOver(map: MapLibre): void {
+  const draping = map.painter.renderToTexture as unknown as Draping;
+  const terrain = map.terrain as unknown as { getSkirtLength(zoom: number): number };
+  const draw = draping.renderLayer.bind(draping);
+  draping.renderLayer = (layer, style, frame) => {
+    // The first run of layers is the ground itself. All later ones come after the buildings.
+    if (draping._stacks.length < 2) return draw(layer, style, frame);
+    const { getDepthModeFor3D } = frame;
+    const { getSkirtLength } = terrain;
+    frame.getDepthModeFor3D = () => frame.getDepthModeForSublayer(0, false);
+    // Tiles have a rim that hangs down to close gaps, which nothing would hide now.
+    terrain.getSkirtLength = () => 0;
+    try {
+      return draw(layer, style, frame);
+    } finally {
+      frame.getDepthModeFor3D = getDepthModeFor3D;
+      terrain.getSkirtLength = getSkirtLength;
+    }
+  };
+}
+
 /** Raises the hills of Gaia and Porto, together with the bridge between them. Only while they are in view, as the map is drawn in another way then. */
 export function raiseHill(map: MapLibre): void {
   addProtocol('hill', async ({ url }) => {
@@ -348,6 +376,7 @@ export function raiseHill(map: MapLibre): void {
     if (!up || !before) {
       map.setLayoutProperty('hill-shade', 'visibility', up ? 'visible' : 'none');
       map.setTerrain(up ? { source: 'hill', exaggeration: up } : null);
+      if (up) drapeOver(map);
       return;
     }
     // Setting it anew in every frame would have all the tiles drawn again.
