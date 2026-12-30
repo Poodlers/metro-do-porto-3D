@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import BRIDGE from '../src/client/bridge.json';
-import { deckAt, facesHill, ground, hillAt, overDeck, risen, standing } from '../src/client/ground.ts';
+import { deckAt, facesHill, ground, hillAt, onLowerDeck, overDeck, risen, standing } from '../src/client/ground.ts';
 import { stretches } from '../src/client/lines.ts';
 import { Path } from '../src/shared/geo.ts';
 import type { LonLat } from '../src/shared/types.ts';
@@ -63,6 +63,17 @@ test('Only the part of a line on the bridge is taken off the ground, in both dir
     expect(parts.length).toBeGreaterThan(1);
   }
   expect(overDeck(new Path([[-8.63, 41.15], [-8.62, 41.15]]))).toBeNull();
+});
+
+test('A route is painted on the lower deck only if it crosses there', () => {
+  const across = onLowerDeck([rails(-200), rails(20), rails(150)]);
+  expect(across[0][0]).toBeCloseTo(-95);
+  expect(across.at(-1)![0]).toBeCloseTo(95);
+  const back = onLowerDeck([rails(150), rails(-200)]);
+  expect(back[0][0]).toBeCloseTo(95);
+  // Along the quay, past the end of it.
+  expect(onLowerDeck([rails(-93, 80), rails(-93, -80)])).toEqual([]);
+  expect(onLowerDeck([rails(-200, 30), rails(200, 30)])).toEqual([]);
 });
 
 test('The hill is raised only when the camera may see it', () => {

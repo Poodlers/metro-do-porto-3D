@@ -13,13 +13,14 @@ import { overDeck } from './ground.ts';
 import { h, icon } from './dom.ts';
 import { predict, type Vehicle } from './fleet.ts';
 import { t } from './i18n.ts';
+import type { Shown } from './landmarks.ts';
 import { NETWORKS } from './lines.ts';
 import { logo } from './logos.ts';
 import { noticeBox } from './notice.ts';
 import { inkOn } from './overlay.ts';
 import { avatarPicker } from './picker.ts';
 import { momentText, TimePicker } from './timepicker.ts';
-import { pinCursor, PIN_COLORS, PlanMap } from './planmap.ts';
+import { pinCursor, PIN_COLORS, PlanMap, ridden } from './planmap.ts';
 import { lateShort, metresText, mood } from './ui.ts';
 
 type End = 'from' | 'to';
@@ -180,6 +181,11 @@ export class TripPlanner {
       const deck = l.kind === 'ride' && l.pattern.network === 'metro' && overDeck(new Path(l.shape.pts));
       return deck && l.pattern.at[l.on] < deck[1] && l.pattern.at[l.off] > deck[0];
     });
+  }
+
+  /** The rides of the chosen Journey through the streets, as drawn on the map. */
+  onRoads(): Shown[] {
+    return this.journey?.legs.flatMap((l) => (l.kind === 'ride' && l.pattern.network !== 'metro' ? [{ pts: ridden(l), color: l.pattern.color, wide: 9 / 7 }] : [])) ?? [];
   }
 
   // ---------- the question ----------

@@ -73,6 +73,40 @@ export function standing({ network }: { network: Network }, p: LonLat): number {
   return deck === null ? ground(p) : Math.max(deck * risen.bridge, ground(p));
 }
 
+/** How far from the middle of the bridge its lower deck reaches: along it, and to the sides. */
+const LOWER = { along: 95, aside: 5 };
+
+/** The part of a route on the lower deck, in metres towards Gaia and to the left of the middle of the bridge. Empty if it does not cross there. */
+export function onLowerDeck(pts: LonLat[]): [number, number][] {
+  const [cos, sin] = [Math.cos(BRIDGE.turned * RAD), Math.sin(BRIDGE.turned * RAD)];
+  const all = pts.map((p) => {
+    const [x, y] = metres(p);
+    return [x * cos + y * sin, y * cos - x * sin] as [number, number];
+  });
+  const out: [number, number][] = [];
+  for (let i = 1; i < all.length; i++) {
+    const [a, b] = [all[i - 1], all[i]];
+    // From where to where this piece is over the deck, from 0 to 1.
+    let [from, to] = [0, 1];
+    for (const [k, reach] of [[0, LOWER.along], [1, LOWER.aside]] as const) {
+      const d = b[k] - a[k];
+      if (d === 0) {
+        if (Math.abs(a[k]) > reach) to = -1;
+        continue;
+      }
+      const [s, t] = [(-reach - a[k]) / d, (reach - a[k]) / d];
+      from = Math.max(from, Math.min(s, t));
+      to = Math.min(to, Math.max(s, t));
+    }
+    if (from >= to) continue;
+    const at = (f: number): [number, number] => [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+    if (!out.length) out.push(at(from));
+    out.push(at(to));
+  }
+  // Only what crosses the river: roads pass its ends too.
+  return out.length && Math.abs(out[out.length - 1][0] - out[0][0]) > LOWER.along ? out : [];
+}
+
 /** The stretch of a line that runs over the upper deck, in metres along it. */
 export function overDeck(path: Path): [number, number] | null {
   const middle = BRIDGE.at as LonLat;

@@ -8,6 +8,7 @@ import { LineFilter } from './filter.ts';
 import { LiveFeeds, quickFetch, readArrivals } from './live.ts';
 import { BusStream } from './stream.ts';
 import { carrier, Fleet, predict, progress, type Vehicle } from './fleet.ts';
+import type { Shown } from './landmarks.ts';
 import { MODELS_FROM, VehicleLayer } from './layer.ts';
 import { HereControl, type Whereabouts } from './here.ts';
 import { language, rememberedLanguage, setLanguage, t, type Language } from './i18n.ts';
@@ -168,8 +169,19 @@ function drawRoutes(): void {
   showStands();
 }
 
+/** The route highlighted on the live map. */
+let lit: Shown | null = null;
+function highlight(pts: LonLat[] | null, color = ''): void {
+  lit = pts && { pts, color };
+  showRoute(map, pts, color);
+  paintBridge();
+}
+
+const paintBridge = () => layer.landmarks.paint(planning() ? planner!.onRoads() : lit ? [lit] : []);
+
 function showStands(): void {
   layer.stands = shownStands();
+  paintBridge();
   // Does what is shown of line D cross the bridge?
   layer.landmarks.lined = planning() ? planner!.overBridge() : on.has('metro') && !!day?.patterns.some((p) => p.network === 'metro' && p.line === 'D' && filter.route(p));
 }
@@ -191,7 +203,7 @@ function setMode(plan: boolean): void {
   showNetworks(map, plan ? new Set() : on);
   map.getCanvas().style.cursor = '';
   if (plan) {
-    showRoute(map, null);
+    highlight(null);
   } else {
     selected = left?.selected ?? null;
     const v = current();
@@ -234,7 +246,7 @@ function clearSelection(): void {
   opened = null;
   following = false;
   markStop();
-  showRoute(map, null);
+  highlight(null);
 }
 
 function home(): void {
@@ -285,7 +297,7 @@ function carryOn(v: Vehicle): void {
 function showVehicle(v: Vehicle): void {
   shown = v.pattern;
   // The Trip Planner has its own lines on the map.
-  showRoute(map, isBus(v.network) && !planning() ? v.path.slice(...v.pattern.visible) : null, v.pattern.color);
+  highlight(isBus(v.network) && !planning() ? v.path.slice(...v.pattern.visible) : null, v.pattern.color);
   ui.vehicle(current, day!, () => following);
 }
 
