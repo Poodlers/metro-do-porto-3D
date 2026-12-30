@@ -90,20 +90,21 @@ it('changes where two lines first meet, instead of riding on to come back', () =
   expect([a.stops[a.off].id, b.stops[b.on].id]).toEqual(['m', 'm']);
 });
 
-it('does not offer to leave far earlier only to arrive a little sooner', () => {
+it('offers what leaves far earlier only to arrive a little sooner when nothing is quicker, and then what leaves later too', () => {
   const crawl: Line = { ...direct, line: 'early', ride: 34, starts: [noon + 600] };
   const quick: Line = { ...direct, line: 'quick', network: 'unir', stops: [['q1', 0.3], ['q2', 9.8]], ride: 25, starts: [noon + 3300] };
-  expect(lines(ask(dayOf([crawl, quick])))).toEqual(['quick']);
+  expect(lines(ask(dayOf([crawl, quick])))).toEqual(['early', 'quick']);
+  const quicker: Line = { ...quick, line: 'quicker', network: 'cp', stops: [['c1', 0.3], ['c2', 9.8]], ride: 30, starts: [noon + 1900] };
+  expect(lines(ask(dayOf([{ ...crawl, starts: [noon + 400], ride: 34.5 }, quicker])))[0]).toBe('quicker');
 });
 
 it('leaves out the networks it is told to', () => {
-  expect(lines(ask(dayOf([first, second, direct]), { without: ['stcp'] }))).toEqual([]);
+  expect(ask(dayOf([first, second, direct]), { without: ['stcp'] }).map(shape)).toEqual(['walk']);
 });
 
 it('offers walking all the way when that is under half an hour', () => {
   const js = ask(dayOf([direct]), { to: x(1.5) });
   expect(shape(js.find((j) => j.legs.length === 1)!)).toBe('walk');
-  expect(ask(dayOf([]), { to: x(4) })).toEqual([]);
 });
 
 it('counts on a late Trip being late, and catches what it makes possible', () => {
@@ -128,11 +129,68 @@ it('goes on past midnight with the next day\'s Trips', () => {
 });
 
 it('says nothing when there is no way', () => {
-  expect(ask(dayOf([]))).toEqual([]);
+  // Far from any path.
+  expect(ask(dayOf([]), { to: [-8.7, 41.4] })).toEqual([]);
 });
 
 it('ends each walk at the sign of its stop', () => {
   const [j] = ask(dayOf([first, second]));
   const walk = j.legs[0];
   expect(walk.kind === 'walk' && distance(walk.pts.at(-1)!, walk.to.at)).toBeLessThan(1);
+});
+
+it('walks further than a kilometre from a stop when that is much sooner than riding on', () => {
+  const metro: Line = { line: 'A', network: 'metro', stops: [['m1', 0.1], ['m2', 5]], ride: 12, starts: [noon + 600] };
+  const morning: Line = { line: 'mb', network: 'metrobus', stops: [['n1', 5.3], ['n2', 6]], ride: 3, starts: [noon + 5 * H] };
+  const [j, ...others] = ask(dayOf([metro, morning]), { to: x(6.2) });
+  expect(shape(j)).toBe('walk wait A walk');
+  expect(j.end).toBeLessThan(noon + H);
+  expect(others).toEqual([]);
+});
+
+it('does not ride away from a stop and back to it', () => {
+  const out: Line = { line: 'out', network: 'metrobus', stops: [['s', 5.2], ['far', 6.5]], ride: 3, starts: every(10) };
+  const back: Line = { line: 'back', network: 'metrobus', stops: [['far', 6.5], ['s2', 5.21]], ride: 3, starts: every(10) };
+  const metro: Line = { line: 'A', network: 'metro', stops: [['m1', 0.1], ['m2', 5]], ride: 12, starts: every(10) };
+  for (const j of ask(dayOf([metro, out, back]), { to: x(4.1) })) expect(lines([j])[0]).not.toMatch(/out\+back/);
+});
+
+it('offers only the walk when nothing is quicker and it is short', () => {
+  const crawl: Line = { ...direct, stops: [['a', 0.1], ['b', 1.9]], ride: 25 };
+  expect(ask(dayOf([crawl]), { to: x(2) }).map(shape)).toEqual(['walk']);
+  // By the time asked for, the walk also leaves later.
+  expect(ask(dayOf([crawl]), { to: x(2), arriveBy: true }).map(shape)).toEqual(['walk']);
+});
+
+it('puts a long walk first when it is quickest, with the rides after it', () => {
+  const crawl: Line = { ...direct, stops: [['a', 0.1], ['b', 3.9]], ride: 60 };
+  expect(ask(dayOf([crawl]), { to: x(4) }).map(shape)).toEqual(['walk', 'walk wait 200 walk']);
+});
+
+it('does not offer a long walk that is not the quickest', () => {
+  expect(ask(dayOf([direct]), { to: x(10) }).map(shape)).not.toContain('walk');
+});
+
+it('always has the quickest first, however little it saves', () => {
+  const quick: Line = { ...first, stops: [['q1', 0.9], ['q2', 9.1]], ride: 12, line: 'quick', starts: every(5) };
+  const easy: Line = { ...direct, line: 'easy', stops: [['e1', 0], ['e2', 10]], ride: 40, starts: every(5) };
+  const js = ask(dayOf([quick, easy]));
+  const ends = js.map((j) => j.end);
+  expect(lines(js)[0]).toBe('quick');
+  expect(ends).toEqual([...ends].sort((a, b) => a - b));
+});
+
+it('starts and ends right at stops that were picked themselves', () => {
+  const day = dayOf([{ ...direct, stops: [['a', 0.1], ['b', 5], ['c', 9.9]] }]);
+  const [j] = ask(day, { fromStop: 'a', toStop: 'c' });
+  expect(shape(j)).toBe('wait 200');
+  expect(j.metres).toBe(0);
+  // Only a pin beside them has a walk.
+  expect(shape(ask(day)[0])).toBe('walk wait 200 walk');
+});
+
+it('takes either side of the street for the stop that was picked', () => {
+  const day = dayOf([{ ...direct, stops: [['a', 0.1], ['b', 5], ['c', 9.9]] }, { ...direct, line: 'other', stops: [['z', 0.2], ['y', -5]] }]);
+  day.stops.z.name = 'a';
+  expect(shape(ask(day, { from: x(0.2), fromStop: 'z' })[0])).toBe('wait 200 walk');
 });

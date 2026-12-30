@@ -70,7 +70,7 @@ const DAY = 86400;
  * A trip's name without the part that may differ between the live feed and the timetable: the calendar in STCP's
  * "205_0_2|355|D6|T16|N7", and the edition in UNIR's "[FR6KW][1H6XC]4300:8027:0:2:2430".
  */
-const tripKey = (id: string) => {
+export const tripKey = (id: string) => {
   if (id.startsWith('[')) return id.replace(/^\[\w+\]/, '');
   const p = id.split('|');
   return p.length >= 5 ? [p[0], p[p.length - 2], p[p.length - 1]].join('|') : id;
@@ -132,6 +132,8 @@ export class Fleet {
   private byPattern: Trip[][];
   private byKey = new Map<string, Trip[]>();
   private byRoute = new Map<string, Trip[]>();
+  /** STCP's trips by duty, and by their turn in it. */
+  private byDuty = new Map<string, Trip[]>();
   /** CP trips by name; around midnight yesterday's and today's share one. */
   private trains = new Map<string, Trip[]>();
   private stays: Map<Trip, Stay>;
@@ -155,6 +157,8 @@ export class Fleet {
       const { network } = day.patterns[t.pattern];
       if (network === 'cp') this.trains.set(t.id, [...(this.trains.get(t.id) ?? []), t]);
       if (!isBus(network)) continue;
+      const due = network === 'stcp' && duty(t.id);
+      if (due) this.byDuty.set(`${due.name}|${due.turn}`, [...(this.byDuty.get(`${due.name}|${due.turn}`) ?? []), t]);
       for (const [index, key] of [[this.byKey, tripKey(t.id)], [this.byRoute, t.id.split('|')[0]]] as const) {
         const list = index.get(key);
         if (list) list.push(t);
@@ -324,18 +328,31 @@ export class Fleet {
     return { key, network: pattern.network, pattern, model: type?.model ?? pattern.model, path, trip, clock, now: this.last, motion, at: path.at(motion.m), ...rest };
   }
 
-  /** Seconds late of each Trip heard from, by `tripName`. */
+  /** Seconds late of each Trip whose Vehicle is heard from, by `tripName`: the one it is on, and those it makes next. */
   lateness(now: number): Record<string, number> {
     const out: Record<string, number> = {};
+    const after: Record<string, number> = {};
     for (const { bus, exact } of this.buses.values()) {
       const late = exact ? bus.lateness(now) : undefined;
-      if (late !== undefined && Math.abs(late) < ABSURD) out[tripName(bus.trip)] = Math.round(late);
+      if (late === undefined || Math.abs(late) >= ABSURD) continue;
+      out[tripName(bus.trip)] = Math.round(late);
+      const own = bus.pattern.network === 'stcp' && duty(bus.trip.id);
+      if (!own) continue;
+      let free = bus.trip.arr[bus.trip.arr.length - 1] + late;
+      for (let ahead = 1; ahead <= TURNS_AHEAD; ahead++) {
+        const next = this.byDuty.get(`${own.name}|${own.turn + ahead}`)?.filter((t) => t.dep[0] >= bus.trip.arr[bus.trip.arr.length - 1] - 60).sort((a, b) => a.dep[0] - b.dep[0])[0];
+        if (!next) break;
+        // Its break makes up for what it can.
+        const then = Math.max(0, free - next.dep[0]);
+        after[tripName(next)] = Math.round(then);
+        free = next.arr[next.arr.length - 1] + then;
+      }
     }
     for (const [id, { shown }] of this.delays) {
       const trip = nearest(this.trains.get(id), now);
       if (trip) out[tripName(trip)] = Math.round(shown);
     }
-    return out;
+    return { ...after, ...out };
   }
 
   /** Is a place along this shape underground? */

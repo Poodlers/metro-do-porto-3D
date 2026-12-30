@@ -234,6 +234,9 @@ function showVehicle(v: Vehicle): void {
   ui.vehicle(current, day!, () => following);
 }
 
+/** The buses STCP expects at a stop. */
+const expected = async (stop: string) => readArrivals(await getJson(`/api/arrivals?stop=${encodeURIComponent(stop.split(':')[1])}`), Date.now());
+
 function openStop(id: string): void {
   const stop: Stop | undefined = day?.stops[id];
   if (!stop || !fleet) return;
@@ -245,12 +248,11 @@ function openStop(id: string): void {
 function showStop(stop: Stop): void {
   opened = stop;
   const { id } = stop;
-  const code = id.split(':')[1];
   const colors = new Map(day!.patterns.map((p) => [p.name, p.color]));
   const ask =
     stop.network === 'stcp' && clock.present
       ? async () => {
-          const list = readArrivals(await getJson(`/api/arrivals?stop=${encodeURIComponent(code)}`), Date.now());
+          const list = await expected(id);
           return list.map((a) => ({ line: a.line, color: colors.get(a.line) ?? COLORS.stcp, headsign: a.headsign, trip: a.trip, in: (a.time - Date.now()) / 1000, live: true }));
         }
       : null;
@@ -463,6 +465,7 @@ async function start(): Promise<void> {
   planner = new TripPlanner(map, {
     late: () => { const now = clock.present && fleet && day && secondsInto(day); return now ? fleet!.lateness(now) : {}; },
     running: () => (clock.present ? running : []),
+    expected: (stop) => (clock.present ? expected(stop) : Promise.resolve([])),
     room,
     play: (j) => {
       const known = clock.present && planner!.today ? running : [];

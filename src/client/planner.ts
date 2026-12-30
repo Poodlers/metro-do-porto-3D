@@ -5,6 +5,7 @@ import { addDays, DAYS_AHEAD, inPorto } from '../shared/dates.ts';
 import { distance } from '../shared/geo.ts';
 import type { LonLat, Network } from '../shared/types.ts';
 import { ask } from './ask.ts';
+import { awaited, type Prediction } from './awaited.ts';
 import { clockText } from './clock.ts';
 import { h, icon } from './dom.ts';
 import { predict, type Vehicle } from './fleet.ts';
@@ -24,6 +25,8 @@ export interface Around {
   late(): Record<string, number>;
   /** Every Vehicle running now, or none unless the live map shows the present. */
   running(): Vehicle[];
+  /** The buses STCP expects at one of its stops; none unless the live map shows the present. */
+  expected(stop: string): Promise<Prediction[]>;
   /** The space the panels take. */
   room(): { left: number; top: number; right: number; bottom: number };
   play(j: Journey): void;
@@ -35,18 +38,36 @@ const $ = (id: string) => document.getElementById(id)!;
 /** Reasons not to plan: the Coverage Area's walks end here. */
 const inside = ([lon, lat]: LonLat) => lon > -8.8 && lon < -8.15 && lat > 40.9 && lat < 41.5;
 const REFRESH = 30_000;
+/** Seconds ahead for which STCP's predictions are asked, at how many stops at most, and how much later they must say it is to plan anew. */
+const FORESEEN = 60 * 60;
+const STOPS_ASKED = 8;
+const NEWS = 45;
+
+interface EndSpot {
+  name: string;
+  at: LonLat;
+  /** The stop it is, if one was picked. */
+  stop?: string;
+}
 
 export class TripPlanner {
   open = false;
   readonly map: PlanMap;
   private root = $('planner');
   private hint = $('hint');
-  private ends: Record<End, { name: string; at: LonLat } | null> = { from: null, to: null };
+  private ends: Record<End, EndSpot | null> = { from: null, to: null };
   private when: When = 'now';
   private time = '';
   private without = new Set<Network>();
   private journeys: Journey[] = [];
+  /** The one on the map, and whether its steps are folded away. */
   private chosen: string | null = null;
+  private folded = false;
+  /** Was it picked by hand, so that it must stay? */
+  private picked = false;
+  private cards = new Map<string, { root: HTMLElement; head: HTMLElement; fold: HTMLElement }>();
+  /** Seconds late by STCP's own predictions. */
+  private foreseen: Record<string, number> = {};
   private note: { id: string; text: string } | null = null;
   private state: 'loading' | 'failed' | 'ready' | 'searching' | 'done' = 'loading';
   /** Which end the next click on the map sets. */
@@ -137,12 +158,13 @@ export class TripPlanner {
     return this.when === 'now' || !m ? { date: now.date, at: Math.floor(now.sec) } : { date: m[1], at: +m[2] * 3600 + +m[3] * 60 };
   }
 
-  private set(end: End, spot: { name: string; at: LonLat } | null, look = true): void {
+  private set(end: End, spot: EndSpot | null, look = true): void {
     this.ends[end] = spot;
     this.inputs[end].value = spot?.name ?? '';
     this.map.pin(end, spot?.at ?? null);
     this.journeys = [];
     this.chosen = null;
+    this.foreseen = {};
     this.map.show(null);
     this.around.changed();
     if (this.state !== 'loading' && this.state !== 'failed') this.state = 'ready';
@@ -199,23 +221,24 @@ export class TripPlanner {
 
   // ---------- the answer ----------
 
-  /** Asks for Journeys. `again` keeps what is shown until there is something newer. */
-  private async plan(again = false): Promise<void> {
+  /** Asks for Journeys. `again` keeps what is shown until there is something newer; `told` is after hearing from STCP. */
+  private async plan(again = false, told = false): Promise<void> {
     const { from, to } = this.ends;
     if (!from || !to || this.state === 'loading' || this.state === 'failed') return this.draw();
     const turn = ++this.turn;
     this.asked = Date.now();
     if (!again) {
       this.state = 'searching';
+      this.picked = this.folded = false;
       this.draw();
     }
     const { date, at } = this.moment();
     const today = date === inPorto(Date.now()).date;
-    const late = today ? this.around.late() : {};
+    const late = today ? { ...this.around.late(), ...this.foreseen } : {};
     try {
-      const found = await ask('plan', { date, question: { from: from.at, to: to.at, at, arriveBy: this.when === 'arrive', without: [...this.without], late } });
+      const found = await ask('plan', { date, question: { from: from.at, to: to.at, at, arriveBy: this.when === 'arrive', without: [...this.without], late, fromStop: from.stop, toStop: to.stop } });
       if (turn !== this.turn) return;
-      this.take(found, again, late, today);
+      this.take(found, again && !(told && !this.picked), late, today);
       this.state = 'done';
     } catch {
       if (turn !== this.turn || again) return;
@@ -224,10 +247,24 @@ export class TripPlanner {
     this.draw();
     this.map.show(this.open ? this.journey : null);
     this.around.changed();
+    if (today && !told) void this.foresee(turn);
     if (again) return;
     this.frame();
     // On a phone they would be out of sight.
     if (innerWidth <= 720 && this.journeys.length) this.root.scrollTo({ top: this.results.offsetTop - this.root.offsetTop, behavior: 'smooth' });
+  }
+
+  /** Asks STCP when it expects the buses of what is suggested, and plans anew if that changes anything. */
+  private async foresee(turn: number): Promise<void> {
+    const now = Date.now();
+    const { date, sec } = inPorto(now);
+    const rides = this.journeys.flatMap((j) => j.legs).filter((l): l is RideLeg => l.kind === 'ride' && l.pattern.network === 'stcp' && l.start > sec - 300 && l.start < sec + FORESEEN);
+    const stops = [...new Set(rides.map((l) => l.stops[l.on].id))].slice(0, STOPS_ASKED);
+    const lists = await Promise.all(stops.map((s) => this.around.expected(s).catch(() => [])));
+    if (turn !== this.turn || !this.open || this.moment().date !== date) return;
+    const known = { ...this.around.late(), ...this.foreseen };
+    this.foreseen = awaited(rides, new Map(stops.map((s, i) => [s, lists[i]])), now - sec * 1000);
+    if (Object.entries(this.foreseen).some(([trip, late]) => known[trip] === undefined || Math.abs(known[trip] - late) > NEWS)) await this.plan(true, true);
   }
 
   private take(found: Journey[], again: boolean, late: Record<string, number>, today: boolean): void {
@@ -244,15 +281,36 @@ export class TripPlanner {
       found.splice(Math.min(found.length, this.journeys.indexOf(old)), 0, now.journey);
     }
     this.journeys = found;
-    if (!this.journey) this.chosen = found[0]?.id ?? null;
+    if (!this.journey || (!again && !this.picked)) this.chosen = found[0]?.id ?? null;
   }
 
   private choose(id: string): void {
+    this.picked = true;
+    this.folded = false;
     this.chosen = id;
     this.map.show(this.journey);
     this.around.changed();
-    this.draw();
+    this.mark();
     this.frame();
+  }
+
+  /** Opens a Suggestion, or folds the one that is open. It stays on the map. */
+  private toggle(id: string): void {
+    if (id !== this.chosen) return this.choose(id);
+    this.picked = true;
+    this.folded = !this.folded;
+    this.mark();
+  }
+
+  /** Shows which Suggestion is chosen and which is open, without drawing them anew, so that they fold smoothly. */
+  private mark(): void {
+    for (const [id, { root, head, fold }] of this.cards) {
+      const open = id === this.chosen && !this.folded;
+      root.classList.toggle('chosen', id === this.chosen);
+      root.classList.toggle('open', open);
+      head.setAttribute('aria-expanded', String(open));
+      fold.inert = !open;
+    }
   }
 
   /** Shows the whole of the chosen Journey. */
@@ -330,7 +388,7 @@ export class TripPlanner {
     };
     const pick = (p: Place) => {
       input.blur();
-      this.set(end, { name: p.name, at: p.at });
+      this.set(end, { name: p.name, at: p.at, ...(p.stop && { stop: p.stop.id }) });
       if (end === 'from' && !this.ends.to) this.inputs.to.focus();
     };
     const mark = (i: number) => {
@@ -374,6 +432,7 @@ export class TripPlanner {
     if (document.activeElement instanceof HTMLInputElement && document.activeElement.getAttribute('aria-expanded') === 'true') return;
     const note = (text: string) => h('p', { class: 'note' }, text);
     const both = this.ends.from && this.ends.to;
+    this.cards.clear();
     this.results.replaceChildren(
       ...(this.state === 'loading' ? [h('p', { class: 'note busy' }, t.plan.loading)]
         : this.state === 'failed' ? [note(t.plan.failed), h('button', { class: 'clear', onclick: () => void this.prepare() }, t.plan.retry)]
@@ -382,10 +441,10 @@ export class TripPlanner {
         : this.journeys.length ? [h('ul', { class: 'journeys' }, ...this.journeys.map((j) => this.card(j)))]
         : [note(t.plan.none)]),
     );
+    this.mark();
   }
 
   private card(j: Journey): HTMLElement {
-    const open = j.id === this.chosen;
     const rides = j.legs.filter((l) => l.kind === 'ride');
     const strip = j.legs.filter((l) => l.kind !== 'wait').flatMap((l, i) => [
       i > 0 && icon('go'),
@@ -393,18 +452,22 @@ export class TripPlanner {
     ]);
     const first = rides[0];
     const live = rides.some((r) => r.late !== undefined);
-    const head = h('button', { class: 'summary', 'aria-expanded': open, onclick: () => this.choose(j.id) },
+    const head = h('button', { class: 'summary', onclick: () => this.toggle(j.id) },
       h('span', { class: 'line' }, h('b', {}, `${clockText(j.start)} – ${clockText(j.end)}`), h('b', {}, t.plan.minutes(Math.max(1, Math.floor(j.end / 60) - Math.floor(j.start / 60))))),
       h('span', { class: 'strip' }, ...strip),
       h('small', {}, live && h('i', { class: 'dot live', title: t.live }), [
         rides.length ? (j.transfers ? t.plan.transfers(j.transfers) : t.plan.direct) : t.plan.onFoot,
         j.metres >= 20 && t.plan.walking(metresText(j.metres)),
         first && t.plan.leaves(clockText(first.start), first.stops[first.on].name),
-      ].filter(Boolean).join(' · ')));
-    return h('li', { class: open ? 'journey open' : 'journey' },
-      h('div', { class: 'top' }, head, h('button', { class: 'play', 'aria-label': t.plan.play, title: t.plan.play, onclick: () => { if (!open) this.choose(j.id); this.around.play(j); } }, icon('play'))),
+      ].filter(Boolean).join(' · ')),
+      h('span', { class: 'chevron' }, icon('fold')));
+    const fold = h('div', { class: 'unfold' }, h('div', {}, this.steps(j)));
+    const root = h('li', { class: 'journey' },
+      h('div', { class: 'top' }, head, h('button', { class: 'play', 'aria-label': t.plan.play, title: t.plan.play, onclick: () => { if (j.id !== this.chosen) this.choose(j.id); this.around.play(j); } }, icon('play'))),
       this.note?.id === j.id && h('p', { class: 'notice' }, this.note.text),
-      open && this.steps(j));
+      fold);
+    this.cards.set(j.id, { root, head, fold });
+    return root;
   }
 
   private badge(l: RideLeg): HTMLElement {

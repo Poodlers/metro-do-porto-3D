@@ -10,6 +10,9 @@ export interface Question {
   /** Seconds after midnight: when to leave, or by when to arrive. */
   at: number;
   arriveBy?: boolean;
+  /** The stops that were picked themselves as Origin and Destination, by id: the Journey starts and ends right there. */
+  fromStop?: string;
+  toStop?: string;
   without?: Network[];
   /** Seconds late, by `tripName`. */
   late?: Record<string, number>;
@@ -23,16 +26,20 @@ const MARGIN = 60;
 /** Longest wait at the first stop: leave later instead. */
 const FIRST_WAIT = 180;
 /** Walks to and from stops go no further than this, unless there is nothing nearer. */
-const REACHES = [300, 600, 1000];
-const FURTHER = [2000, 4000];
+const REACHES = [300, 600, 1000, 2000];
+const FURTHER = [4000];
 /** Longest walk from one stop to another. */
 const CHANGE = 800;
 const RIDES = 5;
 const MOST = 5;
-/** Seconds of walking all the way worth offering. */
+/** Seconds of walking all the way worth offering when it is not the quickest, and needing nothing beside it when it is. */
 const ON_FOOT = 30 * 60;
 /** How many times to look for ways on other lines, and seconds they may take longer. */
 const WIDER = 2;
+/** Stops of one name this near to each other, in metres, are one to whoever picks it. */
+const SAME_STOP = 400;
+/** Getting off this near to where one got on before, in metres, is going round in a circle. */
+const BACK_AGAIN = 200;
 const NEARLY = 15 * 60;
 /** Seconds that a further transfer has to save. */
 const PER_TRANSFER = 180;
@@ -110,7 +117,7 @@ export class Planner {
   }
 
   plan(q: Question): Journey[] {
-    const search = new Search(this.nodes, this.lines, this.days, q, (at, most) => this.around(at, most), (i) => this.near(i), this.walks);
+    const search = new Search(this.nodes, this.lines, this.days, q, (at, most) => this.around(at, most), (i) => this.near(i), this.walks, this.picked(q.fromStop), this.picked(q.toStop));
     if (!q.arriveBy) return search.widen((s) => s.leaving(q.at));
     // The later one leaves, the later one arrives, so close in on the last moment that still works.
     const inTime = (t: number) => search.leaving(t).filter((j) => j.end <= q.at);
@@ -123,6 +130,13 @@ export class Planner {
       else hi = mid;
     }
     return search.widen((s) => [lo, lo - 8 * 60, lo - 20 * 60].flatMap((t) => s.leaving(t)).filter((j) => j.end <= q.at));
+  }
+
+  /** A stop that was picked, with the others of its name around it, such as the one across the street. */
+  private picked(id?: string): Set<number> {
+    const one = id === undefined ? undefined : this.nodes.find((n) => n.stop.id === id);
+    if (!one) return new Set();
+    return new Set(this.nodes.flatMap((n, i) => (n.stop.network === one.stop.network && n.stop.name === one.stop.name && distance(n.at, one.at) <= SAME_STOP ? [i] : [])));
   }
 
   private snap(i: number): Snap | null {
@@ -177,22 +191,28 @@ class Search {
     around: (at: LonLat, most: number) => [number, number][],
     private near: (i: number) => [number, number][],
     private walks: Walks,
+    private fromStops: Set<number>,
+    private toStops: Set<number>,
   ) {
     this.without = new Set(q.without);
     this.late = q.late ?? {};
     const useful = (list: [number, number][]) => list.filter(([i]) => !this.without.has(nodes[i].stop.network));
-    const wide = (at: LonLat) => {
+    const wide = (at: LonLat, right: Set<number>) => {
+      const { found, most } = reached(at);
+      return { most, found: useful([...right].map((i): [number, number] => [i, 0])).concat(found.filter(([i]) => !right.has(i))) };
+    };
+    const reached = (at: LonLat) => {
       for (const most of [REACHES[REACHES.length - 1], ...FURTHER]) {
         const found = useful(around(at, most));
         if (found.length) return { found, most };
       }
       return { found: [], most: 0 };
     };
-    const [a, b] = [wide(q.from), wide(q.to)];
+    const [a, b] = [wide(q.from, fromStops), wide(q.to, toStops)];
     this.access = a.found;
     this.egress = new Map(b.found);
     this.reaches = [...new Set([...REACHES, a.most, b.most])].sort((x, y) => x - y);
-    this.onFoot = walks.between(q.from, q.to, ON_FOOT * PACE);
+    this.onFoot = walks.between(q.from, q.to, Infinity);
   }
 
   /** How late a Trip is, on the day asked about. */
@@ -298,7 +318,8 @@ class Search {
           rides.unshift(ride);
           i = rounds[r - 1].ready.get(this.lines[ride.line].stops[ride.on])!.from;
         }
-        const j = this.write(leave, this.shorten(this.tighten(rides)));
+        const way = this.shorten(this.tighten(rides));
+        const j = this.circles(way) ? null : this.write(leave, way);
         if (j && !out.has(j.id)) out.set(j.id, j);
       });
     }
@@ -343,6 +364,12 @@ class Search {
     return out;
   }
 
+  /** Does it come back to where it already was? */
+  private circles(rides: Ride[]): boolean {
+    const place = ({ line }: Ride, k: number) => this.nodes[this.lines[line].stops[k]].at;
+    return rides.some((a, i) => rides.slice(i + 1).some((b) => distance(place(a, a.on), place(b, b.off)) < BACK_AGAIN));
+  }
+
   private change(a: number, b: number): number {
     return a === b ? 0 : (this.near(a).find(([i]) => i === b)?.[1] ?? Infinity);
   }
@@ -353,7 +380,8 @@ class Search {
     let here = ORIGIN(this.q);
     let time = leave;
     let [metres, transfers] = [0, rides.length - 1];
-    const walkTo = (to: Spot): boolean => {
+    const walkTo = (to: Spot, right = false): boolean => {
+      if (right) return true;
       if (here.stop && here.stop.id === to.stop?.id) return true;
       const walk = this.walks.between(here.at, to.at, Infinity);
       if (!walk) return false;
@@ -370,7 +398,7 @@ class Search {
       const late = line.day ? undefined : this.late[tripName(trip)];
       const shift = line.shift + (late ?? 0);
       const board = spot(line.stops[on]);
-      if (!walkTo(board)) return null;
+      if (!walkTo(board, !legs.length && this.fromStops.has(line.stops[on]))) return null;
       const start = Math.round(trip.dep[on] + shift);
       if (!legs.some((x) => x.kind === 'ride')) {
         // Nobody sets out only to stand at the stop.
@@ -388,7 +416,8 @@ class Search {
       time = ride.end;
       here = spot(line.stops[off]);
     }
-    if (!walkTo(DESTINATION(this.q))) return null;
+    const last = rides[rides.length - 1];
+    if (!walkTo(DESTINATION(this.q), this.toStops.has(this.lines[last.line].stops[last.off]))) return null;
     const id = rides.map((r) => `${this.lines[r.line].day}:${tripName(r.trip)}:${r.on}:${r.off}`).join('|');
     if (!legs.length) return null;
     return { id, legs, start: legs[0].start, end: time, metres: Math.round(metres), transfers };
@@ -402,7 +431,8 @@ class Search {
     const out = this.best(find(this));
     if (!out.length) return out;
     const took = (j: Journey) => j.end - j.start;
-    const time = (j: Journey) => (this.q.arriveBy ? this.q.at - j.start : j.end);
+    const time = (j: Journey) => this.time(j);
+    if (this.onFootOnly(out[0])) return [out[0]];
     for (let tries = 0, last = out; tries < WIDER && out.length < MOST && last.length; tries++) {
       for (const j of last) for (const l of j.legs) if (l.kind === 'ride') this.shun(l);
       last = this.best(find(this)).filter((j) => j.legs.some((l) => l.kind === 'ride') && !out.some((o) => o.id === j.id));
@@ -410,7 +440,31 @@ class Search {
       out.push(...last.filter((j) => time(j) - first <= NEARLY && took(j) <= Math.max(short * 1.6, short + 600)));
     }
     this.avoid.clear();
-    return thrifty(out).slice(0, MOST).sort((a, b) => time(a) - time(b));
+    const first = this.quickest(out);
+    return [first, ...thrifty(out).filter((j) => j !== first).slice(0, MOST - 1).sort((a, b) => time(a) - time(b))];
+  }
+
+  /** What makes one Journey quicker than another: when it arrives, or how long before the time asked for it has to leave. */
+  private time(j: Journey): number {
+    return this.q.arriveBy ? this.q.at - j.start : j.end;
+  }
+
+  /** The quickest; of those that show the same minute, the easiest. Nothing on foot loses to something slower. */
+  private quickest(all: Journey[]): Journey {
+    const least = Math.min(...all.map((j) => this.time(j)));
+    const foot = all.find((j) => j.id === 'walk');
+    if (foot && this.time(foot) <= least) return foot;
+    const same = all.filter((j) => Math.floor(this.time(j) / 60) === Math.floor(least / 60));
+    return same.reduce((a, b) => (this.cost(b) < this.cost(a) ? b : a));
+  }
+
+  private cost(j: Journey): number {
+    return this.time(j) + PER_TRANSFER * j.transfers + (j.metres / PACE) * 0.5;
+  }
+
+  /** Is walking the quickest, and short enough to need nothing beside it? */
+  private onFootOnly(j: Journey): boolean {
+    return j.id === 'walk' && j.end - j.start < ON_FOOT;
   }
 
   private shun(l: RideLeg): void {
@@ -421,15 +475,17 @@ class Search {
     });
   }
 
-  /** The few that are each better than the rest at something: time, transfers or walking. */
+  /** The quickest, and the few others that are each better than the rest at something: time, transfers or walking. */
   best(all: Journey[]): Journey[] {
-    const time = (j: Journey) => (this.q.arriveBy ? this.q.at - j.start : j.end);
-    const cost = (j: Journey) => time(j) + PER_TRANSFER * j.transfers + (j.metres / PACE) * 0.5;
+    if (!all.length) return [];
+    const time = (j: Journey) => this.time(j);
     const beats = (a: Journey, b: Journey) =>
       a.transfers <= b.transfers && a.metres <= b.metres + 80 && time(a) <= time(b) + PER_TRANSFER * (b.transfers - a.transfers) + Math.max(0, b.metres - a.metres) * 0.2;
-    const out: Journey[] = [];
-    const sorted = thrifty(all).sort((a, b) => cost(a) - cost(b));
-    const quickest = Math.min(...sorted.map(time));
+    const first = this.quickest(all);
+    const out: Journey[] = [first];
+    if (this.onFootOnly(first)) return out;
+    const sorted = thrifty(all).filter((j) => j !== first && (j.id !== 'walk' || j.end - j.start < ON_FOOT)).sort((a, b) => this.cost(a) - this.cost(b));
+    const quickest = time(first);
     for (const j of sorted) {
       // Far later than the quickest is no use, however easy.
       if (time(j) - quickest > Math.max(30 * 60, (j.end - j.start) * 0.6)) continue;

@@ -272,3 +272,30 @@ describe('for the Trip Planner', () => {
     expect(predict({ ...other, id: '300_0_1|1|D1|T9|N1' }, day.patterns[1], running)).toEqual({ model: 'bus' });
   });
 });
+
+describe('how late the next trips of a bus will be', () => {
+  const EXTRA: Day = { ...day, trips: [...day.trips, trip('200_1_1|350|D1|T7|N2', 1, 1900), trip('200_0_1|350|D1|T7|N1', 0, 1000), trip('200_0_1|350|D1|T7|N3', 0, 4000), trip('200_1_1|350|D1|T7|N4', 1, 4700)] };
+  const on = (time: number, lng: number) => {
+    const f = new Fleet(EXTRA);
+    f.report(live([bus({ trip: '200_0_1|355|D6|T7|N1', at: [lng, 41.15] })]), time, EPOCH);
+    f.update(time, EPOCH);
+    return f.lateness(time);
+  };
+
+  it('knows a bus that is still on its trip before, which its break makes up for', () => {
+    // Half way at 1600, where it was due at 1300: five minutes late. It has 300 s of break before the next.
+    const late = on(1600, -8.63);
+    expect(late['200_0_1|350|D1|T7|N1@1000']).toBeGreaterThan(200);
+    expect(late['200_1_1|350|D1|T7|N2@1900']).toBeGreaterThanOrEqual(0);
+    expect(late['200_1_1|350|D1|T7|N2@1900']).toBeLessThan(100);
+    expect(late['200_0_1|350|D1|T7|N3@4000']).toBe(0);
+  });
+
+  it('carries over what the break does not make up for', () => {
+    expect(on(2200, -8.63)['200_1_1|350|D1|T7|N2@1900']).toBeGreaterThan(400);
+  });
+
+  it('says nothing of trips further ahead than the bus can be trusted to make', () => {
+    expect(Object.keys(on(1600, -8.63))).not.toContain('200_1_1|350|D1|T7|N4@4700');
+  });
+});
