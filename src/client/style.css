@@ -285,8 +285,7 @@ body.planning .search, body.planning #view, body.planning #ride, body.planning #
 .when .avatars .cards { flex-basis: 100%; }
 
 /* Playback */
-#veil { position: fixed; inset: 0; pointer-events: none; z-index: 2; }
-#stopname { position: fixed; left: 0; top: 0; z-index: 2; pointer-events: none; padding: 7px 16px 8px; border-radius: 12px; background: var(--c); color: var(--on); font-size: 21px; font-weight: 700; white-space: nowrap; max-width: 92vw; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 0 0 2.5px #fff, 0 5px 18px rgb(0 0 0 / 0.3); transform-origin: 50% 100%; }
+#veil { background: #14171b; position: fixed; inset: 0; pointer-events: none; z-index: 2; }
 #playback .avatars { position: relative; margin: 0; }
 #playback .avatars .cards { position: absolute; top: 46px; right: -40px; width: min(320px, calc(100vw - 40px)); padding: 10px; border-radius: 16px; background: #fff; box-shadow: 0 6px 26px rgb(0 0 0 / 0.25); }
 body.playing .panel, body.playing .maplibregl-ctrl-bottom-right, body.playing .pin, body.playing #bar { display: none !important; }

@@ -15,7 +15,6 @@ import { standOn, type Vehicle } from './fleet.ts';
 import { t } from './i18n.ts';
 import { ASIDE, type Star } from './layer.ts';
 import { pixelRatio } from './map.ts';
-import { inkOn } from './overlay.ts';
 import { avatarPicker, showPicked } from './picker.ts';
 import { Traveller, type Footing, type Platform } from './traveller.ts';
 import { metresText } from './ui.ts';
@@ -28,8 +27,10 @@ const CLEAR = 1.5;
 /** Metres along the stairs of an underground stop, and down them. */
 const STAIRS = { along: 3.4, down: 2.6 };
 /** Seconds into getting on and off at which things happen. He greets the driver, if there is one. */
-const BOARD = { open: [0.1, 0.8], go: [0.4, 1.4], step: [1.4, 2.4], hello: 1.8, close: [0.5, 1.2] } as const;
+const BOARD = { open: [0.1, 0.8], go: [0.4, 1.4], step: [1.4, 2.4], hello: 1.4, close: [0.5, 1.2] } as const;
 const ALIGHT = { open: [0, 0.7], out: [0.5, 1.9], close: [2.1, 2.9] } as const;
+/** Metres from the middle at which he walks along a Vehicle, on the side of his seat. */
+const AISLE = 0.2;
 /** Seconds to walk between a sign and the platform. */
 const TO_PLATFORM = 2.4;
 
@@ -94,16 +95,13 @@ export class Playback {
   private speed = 1;
   private paused = false;
   private last = 0;
-  /** The timeline is being dragged. */
-  private dragged = false;
-  /** The Beat last shown, and how much of it had gone. */
-  private shown = { part: 0, index: -1 };
+  /** The Beat last shown. */
+  private shown = -1;
   /** How far inside a tunnel the Vehicle is, from 0 to 1, changing gradually. */
   private dark = 0;
   private pace = new Pace((share) => this.map.setPixelRatio(pixelRatio() * share));
   private root = document.getElementById('playback')!;
   private veil = document.getElementById('veil')!;
-  private label = document.getElementById('stopname')!;
   private parts: { clock: HTMLElement; caption: HTMLElement; done: HTMLElement[]; range: HTMLInputElement; pause: HTMLButtonElement } | null = null;
 
   constructor(private map: MapLibre, private ended: () => void) {
@@ -141,8 +139,7 @@ export class Playback {
     this.time = 0;
     this.speed = 1;
     this.last = 0;
-    this.shown = { part: 0, index: -1 };
-    this.dragged = false;
+    this.shown = -1;
     this.playing = true;
     this.camera.begin();
     this.pace.begin();
@@ -158,7 +155,7 @@ export class Playback {
     this.pace.end();
     this.star = null;
     this.traveller.footing = null;
-    this.root.hidden = this.veil.hidden = this.label.hidden = true;
+    this.root.hidden = this.veil.hidden = true;
     this.ended();
   }
 
@@ -341,9 +338,7 @@ export class Playback {
         const { view, footing, pace } = this.seated(ride, 'gaze', 1, size);
         return { view: blend(view, this.above(ride), ease(part)), footing, pace };
       }
-      case 'ride':
-      case 'skip':
-      case 'call': return { view: this.above(ride), footing: null, pace: 0 };
+      case 'ride': return { view: this.speeding(ride, beat, part), footing: null, pace: 0 };
       case 'alight': return this.alighting(ride, seconds, beat.length, size);
       default: return { view: into(off), footing: stairs(off, 1 - ease(part, 0.1, 0.95)), pace: 10 };
     }
@@ -363,33 +358,40 @@ export class Playback {
     const step = ease(seconds, ...BOARD.step);
     const aisle = ease(seconds, settled, length);
     const inside: Inside = [door, s * 0.35, floor];
-    const walks = (go > 0 && go < 1 && !on.platform) || (step > 0 && step < 1) || aisle > 0;
-    const spot = aisle > 0 ? place(frame, [mix(door, window, aisle), s * 0.35 * (1 - ease(aisle, 0, 0.3)), floor]).at : step > 0 ? between(on.before, place(frame, inside).at, step) : between(from, on.before, go);
+    const { driver } = room;
+    // Where he says hello: beside the driver, to whom he walks first if the door is farther back.
+    const far = driver !== null && s > 0;
+    const ahead = far ? ease(seconds, BOARD.step[1], BOARD.step[1] + 0.6) : 0;
+    const greets: Inside = far ? [driver + 0.2, -0.35, floor] : inside;
+    const walks = (go > 0 && go < 1 && !on.platform) || (step > 0 && step < 1) || (ahead > 0 && ahead < 1) || aisle > 0;
+    const spot = aisle > 0 ? place(frame, [mix(greets[0], window, aisle), mix(greets[1], s * AISLE, ease(aisle, 0, 0.3)), floor]).at : ahead > 0 ? place(frame, mixed(inside, greets, ahead)).at : step > 0 ? between(on.before, place(frame, inside).at, step) : between(from, on.before, go);
     const up = mix(base, floor, ease(step * (CLEAR + side - 0.35), CLEAR - 0.75, CLEAR - 0.1));
     const inwards = on.out + 180;
-    const greeting = room.driver !== null && step >= 1 && aisle === 0;
-    const heading = aisle > 0 ? frame.along + (window < door ? 180 : 0) : greeting ? bearing(spot, place(frame, [room.driver!, side - 0.5, 0]).at) : go < 1 && distance(from, on.before) > 0.6 ? bearing(from, on.before) : inwards;
-    // From outside, close to the doorway, and in after him before the doors shut.
+    const greeting = driver !== null && step >= 1 && aisle === 0 && (!far || ahead >= 1);
+    const heading = aisle > 0 ? frame.along + (window < greets[0] ? 180 : 0) : greeting ? bearing(spot, place(frame, [driver, side - 0.5, 0]).at) : ahead > 0 ? frame.along : go < 1 && distance(from, on.before) > 0.6 ? bearing(from, on.before) : inwards;
+    // From outside, close to the doorway.
     const { high } = this.camera;
     const near = ease(seconds, 0.6, BOARD.step[1]);
-    // On the driver's own side the driver is up ahead, seen only from behind him: the camera goes in sooner.
-    const ahead = room.driver !== null && s > 0;
-    const enter = ahead ? ease(seconds, 1.9, 2.6) : ease(seconds, settled - 0.5, settled + 0.75);
-    const behind = ahead ? ease(seconds, 2.2, 3) : 0;
-    const rest = ease(seconds, settled + 0.6, length);
-    const wide = mix(USUAL, INDOORS, near);
     const outside = mixed([door + 4.5, s * (side + 7.5 * this.back), floor + 3.4], [door - 0.55, s * (side + 1.7 * this.back), floor + 1.8], near);
-    const within = mixed([door - (ahead ? 0.4 : 0), s * (side - 0.45), floor + 1.6], [door - 1.7, -0.45, floor + 1.75], behind);
-    const eye = rest > 0 ? mixed(within, this.seatEye(room, size), rest) : mixed(outside, within, enter);
     const tallness = this.traveller.build.eyes * size * 0.86;
+    const footing: Footing = { at: spot, up, heading, size, mood: greeting ? 'hello' : walks ? 'walk' : 'stand', aboard: step > 0.35, platform: on.platform ?? undefined };
+    if (driver !== null && step >= 1) {
+      // From the side, with the two of them face to face; then along to his seat.
+      const rest = ease(seconds, settled, length);
+      const eye = mixed([Math.min(greets[0], driver) - 1.5 - 0.7 * this.back, -0.5, floor + 1.6], this.seatEye(room, size), rest);
+      // Over the seats across the aisle, for him to pass.
+      eye[1] = mix(mix(-0.5, -s * 0.85, ease(rest, 0, 0.3)), -s * 0.55, ease(rest, 0.7, 1));
+      const follow = ease(seconds, settled, settled + 0.6);
+      const middle = place(frame, [(greets[0] + driver) / 2, (greets[1] + side - 0.5) / 2, 0]).at;
+      return { view: shot(place(frame, eye), { at: between(middle, spot, follow), up: floor + mix(1.15, tallness, follow) }, high, INDOORS), footing, pace: 10 };
+    }
+    // In after him before the doors shut.
+    const enter = ease(seconds, settled - 0.5, settled + 0.75);
+    const rest = ease(seconds, settled + 0.6, length);
+    const within: Inside = [door, s * (side - 0.45), floor + 1.6];
+    const eye = rest > 0 ? mixed(within, this.seatEye(room, size), rest) : mixed(outside, within, enter);
     const aim: Spot = { at: between(place(frame, [door, s * side, 0]).at, spot, ease(seconds, 0.2, 1.8)), up: up + tallness };
-    const both = behind * (1 - rest) * 0.45;
-    if (both > 0) aim.at = between(aim.at, place(frame, [room.driver!, side - 0.5, 0]).at, both);
-    return {
-      view: shot(place(frame, eye), aim, high, wide),
-      footing: { at: spot, up, heading, size, mood: greeting ? 'hello' : walks ? 'walk' : 'stand', aboard: step > 0.35, platform: on.platform ?? undefined },
-      pace: 10,
-    };
+    return { view: shot(place(frame, eye), aim, high, mix(USUAL, INDOORS, near)), footing, pace: 10 };
   }
 
   /** Into his seat, and then a long look out of the window, which the camera goes through. */
@@ -402,11 +404,11 @@ export class Playback {
     const eyes = this.eyes(room);
     const over = act === 'sit' ? ease(part, 0, 0.35) : 1;
     const sits = act === 'gaze' || part > 0.3;
-    const y = s * mix(0, side - SEAT_IN - 0.03, over);
+    const y = s * mix(AISLE, side - SEAT_IN - 0.03, over);
     const { at } = place(frame, [window, y, 0]);
     // Through the opening beside him, and away from it.
-    const through = act === 'sit' ? 0 : ease(part, 0, 0.48);
-    const drift = act === 'sit' ? 0 : ease(part, 0.4, 1);
+    const through = act === 'sit' ? 0 : ease(part, 0, 0.62);
+    const drift = act === 'sit' ? 0 : ease(part, 0.5, 1);
     const start = this.seatEye(room, size);
     const opening: Inside = [window + 0.66, s * side, eyes + 0.04];
     const outside: Inside = [window + 0.75, s * (side + 2.1 * this.back), eyes + 0.1];
@@ -453,10 +455,21 @@ export class Playback {
     const { vehicle: v, aside } = star;
     const long = lengthOf(v.model);
     const tall = Math.log2(this.camera.high / 1000);
-    const zoom = 20.7 - Math.log2(clamp(long, 12, 70) / 12) * 0.32 + tall;
+    const zoom = 19.7 - Math.log2(clamp(long, 12, 70) / 12) * 0.32 + tall;
     // Of a long train, the part he is in.
     const center = long > 20 ? between(v.at, sectionAt(v, v.motion.m, on.room.section, aside).at, clamp((long - 20) / 40)) : sectionAt(v, v.motion.m, 0, aside).at;
     return { center, up: 1.2, bearing: this.headingOn(path, v.motion.m, 25) + 26, pitch: 57, zoom, haste: 1.6 };
+  }
+
+  /** The ride along the line: from close above, out far enough to follow at such a speed, and close again at the end. */
+  private speeding(ride: Ride, { length }: Beat, part: number): View {
+    const { path, star, leg: { pattern, on, off } } = ride;
+    const speed = Math.abs(pattern.at[off] - pattern.at[on]) / length;
+    const near = this.above(ride);
+    const far = Math.min(near.zoom, Math.log2((METRES * this.camera.high * SWEEP) / Math.max(1, speed)));
+    const much = ease(part, 0, 0.12) * (1 - ease(part, 0.88, 1));
+    // Looking farther ahead the faster it goes, so as not to swing about in every bend.
+    return { ...near, bearing: this.headingOn(path, star.vehicle.motion.m, 25 + speed * 0.3 * much) + 26, zoom: mix(near.zoom, far, much) };
   }
 
   private onStairs(spot: LonLat, down: number, p: number): Pick<Footing, 'at' | 'up'> {
@@ -518,26 +531,22 @@ export class Playback {
     if (this.jumped(moment)) this.camera.cut();
     const { view, footing, pace } = this.scene(moment);
     this.camera.look(view, moment.index, passed * Math.max(1, this.speed * 0.8));
-    this.shown = { part: moment.part, index: moment.index };
+    this.shown = moment.index;
     this.traveller.footing = footing;
     // At the end he goes on cheering.
     this.traveller.move(running || act === 'cheer' ? passed * Math.min(1.5, this.speed) : 0, pace);
     this.show(moment);
     this.cover(moment);
-    this.name(moment);
     this.map.triggerRepaint();
   }
 
   /** Whether everything is somewhere else than a moment ago, behind the veil. */
-  private jumped({ index, part, beat }: Moment): boolean {
-    const { part: last, index: before } = this.shown;
-    const acts = this.script.beats;
-    if (index !== before) return acts[before]?.act === 'down' || beat.act === 'up' || acts[before]?.act === 'skip';
-    return beat.act === 'skip' && part > 0.65 && last <= 0.65;
+  private jumped({ index, beat }: Moment): boolean {
+    return index !== this.shown && (this.script.beats[this.shown]?.act === 'down' || beat.act === 'up');
   }
 
   /** Doors, driver and all that is seen of the inside. */
-  private dress({ leg, path, star, on, off }: Ride, { beat, part }: Moment, passed: number): void {
+  private dress({ leg, star, on, off }: Ride, { beat, part }: Moment, passed: number): void {
     const { act } = beat;
     const { m } = star.vehicle.motion;
     const seconds = part * beat.length;
@@ -545,9 +554,8 @@ export class Playback {
     const settled = settledAt(room);
     if (act === 'board') star.open = ease(seconds, ...BOARD.open) * (1 - ease(seconds, settled + BOARD.close[0], settled + BOARD.close[1]));
     else if (act === 'alight') star.open = ease(seconds, ...ALIGHT.open) * (1 - ease(seconds, ...ALIGHT.close));
-    else star.open = act === 'call' ? ease(part, 0, 0.25) * (1 - ease(part, 0.7, 0.95)) : 0;
-    if (act === 'call' && !isBus(star.vehicle.network)) star.side = turnTo(this.headingOn(path, m, 6), bearing(path.at(m), leg.stops[beat.stop!].at)) >= 0 ? 'r' : 'l';
-    else star.side = room.side < 0 ? 'r' : 'l';
+    else star.open = 0;
+    star.side = room.side < 0 ? 'r' : 'l';
 
     const inside = act === 'board' || act === 'alight' || SEATED.has(act);
     const under = inTunnel(leg.shape.tunnels, m) ? 1 : 0;
@@ -576,50 +584,17 @@ export class Playback {
     return this.rides.get(beat.leg) ?? null;
   }
 
-  /** Hides the way between two places: what is skipped of a ride, and the stairs to a platform. */
+  /** Hides the way between the stairs and the platform. */
   private cover({ beat, index, part }: Moment): void {
     const seconds = part * beat.length;
     const before = this.script.beats[index - 1]?.act;
     const after = this.script.beats[index + 1]?.act;
     let much = 0;
-    // Most of the timeline is skipped, and whoever stops there wants to see where the Vehicle is.
-    if (beat.act === 'skip') much = this.paused || this.dragged ? 0 : ease(part, 0, 0.35) * (1 - ease(part, 0.65, 1));
-    else if (beat.act === 'down') much = ease(part, 0.72, 1);
+    if (beat.act === 'down') much = ease(part, 0.72, 1);
     else if (after === 'up') much = ease(part, 0.85, 1);
     else if (before === 'down' || beat.act === 'up') much = 1 - ease(seconds, 0, 0.6);
     this.veil.hidden = much < 0.01;
-    this.veil.style.background = beat.act === 'skip' ? '#eef3f7' : '#14171b';
     this.veil.style.opacity = String(much);
-  }
-
-  /** The name of the stop it is at, over the Vehicle. */
-  private name({ beat, index, part }: Moment): void {
-    const { label } = this;
-    const { beats } = this.script;
-    const ride = this.rides.get(beat.leg);
-    const seconds = part * beat.length;
-    const next = beats[index + 1];
-    const stopOf = (b: Beat | undefined) => (b?.act === 'call' ? b.stop! : b?.act === 'alight' ? ride?.leg.off : undefined);
-    let stop = stopOf(beat);
-    let much = 1;
-    if (beat.act === 'ride' && stopOf(next) !== undefined) [stop, much] = [stopOf(next), ease(beat.length - seconds, 0.9, 0.5)];
-    else if (beat.act === 'ride' && beats[index - 1]?.act === 'call') [stop, much] = [beats[index - 1].stop, 1 - ease(seconds, 0, 0.4)];
-    else if (beat.act === 'alight') much = 1 - ease(seconds, 0.5, 0.9);
-    label.hidden = stop === undefined || !ride || much < 0.01;
-    if (label.hidden) return;
-    const { color } = ride!.leg.pattern;
-    const text = ride!.leg.stops[stop!].name;
-    if (label.textContent !== text) label.textContent = text;
-    label.style.setProperty('--c', color);
-    label.style.setProperty('--on', inkOn(color));
-    // Above its roof, wherever the camera is.
-    const { x, y } = this.map.project(this.above(ride!).center);
-    const pixels = 2 ** this.map.getZoom() / METRES;
-    const top = Math.max(150, y - 5.5 * pixels * Math.sin((this.map.getPitch() * Math.PI) / 180));
-    // Pops up a little beyond its size and settles.
-    const grown = much * (1 + 0.12 * Math.sin(much * Math.PI));
-    label.style.opacity = String(Math.min(1, much * 1.6));
-    label.style.transform = `translate(${x.toFixed(1)}px, ${top.toFixed(1)}px) translate(-50%, -100%) scale(${grown.toFixed(3)})`;
   }
 
   // ---------- the timeline ----------
@@ -648,11 +623,9 @@ export class Playback {
     const caption = h('span', { class: 'caption', 'aria-live': 'polite' });
     const range = h('input', { type: 'range', min: String(j.start), max: String(j.end), step: '1', 'aria-label': t.plan.timeline });
     range.addEventListener('input', () => {
-      this.dragged = true;
       this.time = this.script.when(Number(range.value));
       this.camera.cut();
     });
-    range.addEventListener('change', () => (this.dragged = false));
     const pause = h('button', { onclick: () => this.pause(!this.paused) });
     const fast = h('button', { class: 'fast', 'aria-pressed': false, 'aria-label': `${t.plan.faster} 2×`, onclick: () => {
       this.speed = this.speed === 1 ? 2 : 1;
@@ -676,7 +649,7 @@ export class Playback {
     p.range.setAttribute('aria-valuetext', clockText(clock));
   }
 
-  private caption({ act, leg: i, start, end, stop }: Beat, clock: number): string {
+  private caption({ act, leg: i, start, end }: Beat, clock: number): string {
     const leg = this.journey.legs[i];
     if (act === 'cheer') return t.plan.arrived;
     if (leg.kind === 'walk') return leg.to.stop ? t.plan.walk(metresText(leg.metres), leg.to.name) : t.plan.walkEnd(metresText(leg.metres));
@@ -688,12 +661,10 @@ export class Playback {
       case 'down': return t.plan.goDown;
       case 'arrive':
       case 'board': return t.plan.getOn(line, leg.trip.headsign);
-      case 'call': return `${line} · ${leg.stops[stop!].name}`;
       case 'sit':
       case 'gaze':
       case 'out':
-      case 'ride':
-      case 'skip': {
+      case 'ride': {
         const { stop: next } = motionAt(leg.trip, leg.pattern, clock - leg.shift);
         return `${line} · ${t.plan.next(leg.stops[clamp(next, leg.on + 1, leg.off)].name)}`;
       }
@@ -703,6 +674,8 @@ export class Playback {
   }
 }
 
+/** How many times its own height the view may move along in a second. */
+const SWEEP = 2;
 /** Degrees the camera takes in inside a Vehicle, where there is little room to step back. */
 const INDOORS = 56;
 /** Seconds into boarding at which he is in, and has greeted whom there is to greet. */

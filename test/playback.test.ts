@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { motionAt } from '../src/shared/motion.ts';
 import type { Journey, Leg, RideLeg, Spot } from '../src/planner/journey.ts';
 import { isUnder, scriptOf, type Act, type Script } from '../src/planner/script.ts';
 
@@ -15,10 +16,8 @@ const NINE = 9 * 3600;
 const min = (m: number) => NINE + m * 60;
 const simple = journey(walk(min(0), min(4)), wait(min(4), min(7)), ride(min(7), min(20)), walk(min(20), min(23)));
 
-/** Between getting on and off: moving, skipping ahead and standing at stops. */
-const UNDER_WAY: Act[] = ['ride', 'skip', 'call'];
-/** What happens, in order; all that happens under way counts as one. */
-const acts = (s: Script): Act[] => s.beats.map((b) => (UNDER_WAY.includes(b.act) ? 'ride' : b.act)).filter((a, i, all) => a !== 'ride' || all[i - 1] !== 'ride');
+/** What happens, in order. */
+const acts = (s: Script): Act[] => s.beats.map((b) => b.act);
 /** A ride of some stops, some minutes apart. */
 const calling = (start: number, stops: number, apart: number, names: string[] = [], line = 'x'): RideLeg => {
   const times = Array.from({ length: stops + 1 }, (_, i) => start + i * apart * 60);
@@ -29,7 +28,6 @@ const calling = (start: number, stops: number, apart: number, names: string[] = 
     pattern: { line, name: line, color: '', network: 'metro', model: 'eurotram', shape: 0, stops: times.map((_, i) => `${i}`), at, visible: [0, at.at(-1)!] },
   };
 };
-const calls = (s: Script) => s.beats.filter((b) => b.act === 'call').map((b) => b.stop);
 const lasting = (s: Script, act: Act, n = 0) => s.beats.filter((b) => b.act === act)[n].length;
 
 it('tells the whole Journey in order', () => {
@@ -59,7 +57,7 @@ it('has him aboard exactly while the Vehicle runs', () => {
   const s = scriptOf(simple);
   for (let t = 0; t < s.length; t += 0.1) {
     const { clock, beat } = s.at(t);
-    if (clock > min(7) + 1 && clock < min(20) - 1) expect(['sit', 'gaze', 'out', ...UNDER_WAY, 'alight']).toContain(beat.act);
+    if (clock > min(7) + 1 && clock < min(20) - 1) expect(['sit', 'gaze', 'out', 'ride', 'alight']).toContain(beat.act);
     if (beat.act === 'board') expect(clock).toBe(min(7));
     // He gets off once it stands, which may be a little before the time it is due.
     if (beat.act === 'alight') expect(clock).toBeGreaterThan(min(12));
@@ -92,42 +90,49 @@ it('tells a Journey on foot', () => {
   expect(acts(scriptOf(journey(walk(min(0), min(15)))))).toEqual(['walk', 'cheer']);
 });
 
-it('shows every stop of a short ride, and at which one it stands', () => {
-  const s = scriptOf(journey(calling(min(0), 5, 2)));
-  expect(calls(s)).toEqual([1, 2, 3, 4]);
-  const third = s.beats.find((b) => b.stop === 3)!;
-  expect(third.end).toBe(min(6));
-  expect(third.length).toBeGreaterThan(1);
-});
-
-it('shows the first stop of a long ride and some of the rest, in no more than two minutes', () => {
-  const long = scriptOf(journey(walk(min(0), min(5)), calling(min(5), 40, 2), walk(min(85), min(90)), wait(min(90), min(95)), calling(min(95), 25, 3), walk(min(170), min(175))));
-  expect(long.length).toBeLessThanOrEqual(121);
-  const first = calls(long).slice(0, calls(long).indexOf(1, 1));
-  expect(first[0]).toBe(1);
-  expect(first.length).toBeGreaterThan(2);
-  expect(first.at(-1)).toBeGreaterThan(25);
-});
-
-it('comes into every stop at a believable speed, however far apart they are', () => {
-  for (const apart of [1, 2, 8]) {
-    const s = scriptOf(journey(calling(min(0), 4, apart)));
-    s.beats.forEach((b, i) => {
-      if (b.act !== 'call' && b.act !== 'alight') return;
-      const before = s.beats[i - 1];
-      expect(before.act).toBe('ride');
-      expect((before.end - before.start) / before.length).toBeLessThanOrEqual(3);
-    });
+it('rides on in one go, standing a moment at every stop', () => {
+  for (const [stops, apart] of [[2, 1], [5, 2], [40, 2]]) {
+    const leg = calling(min(0), stops, apart);
+    const s = scriptOf(journey(leg));
+    expect(acts(s).filter((a) => a === 'ride')).toHaveLength(1);
+    const { still } = watch(s, leg);
+    expect([...still.keys()]).toEqual(Array.from({ length: stops - 1 }, (_, k) => k + 1));
+    expect(Math.min(...still.values())).toBeGreaterThan(0.2);
+    expect(Math.max(...still.values())).toBeLessThan(1);
   }
 });
+
+it('never leaps ahead, also where the timetable gives a short stretch hardly any time', () => {
+  const leg = calling(min(0), 6, 2);
+  leg.pattern.at = [0, 6700, 7400, 8100, 9100, 9600, 10000];
+  const { fastest, mean } = watch(scriptOf(journey(leg)), leg);
+  expect(fastest).toBeLessThan(mean * 3);
+});
+
+/** Follows the Vehicle through a ride: seconds it stands at each stop, and metres a second. */
+function watch(s: Script, leg: RideLeg) {
+  const b = s.beats.find((x) => x.act === 'ride')!;
+  const at = (t: number) => motionAt(leg.trip, leg.pattern, s.at(t).clock).m;
+  const STEP = 0.02;
+  const still = new Map<number, number>();
+  let fastest = 0;
+  for (let t = b.from; t + STEP < b.from + b.length; t += STEP) {
+    const [now, then] = [at(t), at(t + STEP)];
+    expect(then).toBeGreaterThanOrEqual(now - 0.01);
+    fastest = Math.max(fastest, (then - now) / STEP);
+    const k = leg.pattern.at.findIndex((x) => Math.abs(x - now) < 1);
+    if (k > 0 && k < leg.off) still.set(k, (still.get(k) ?? 0) + STEP);
+  }
+  return { still, fastest, mean: (at(b.from + b.length) - at(b.from)) / b.length };
+}
 
 it('sets off while he sits down, and shows the window longest on the first ride', () => {
   const s = scriptOf(journey(calling(min(0), 3, 2), wait(min(6), min(8)), calling(min(8), 3, 2)));
   const sit = s.beats.find((b) => b.act === 'sit')!;
   expect([sit.start, sit.end > sit.start]).toEqual([min(0), true]);
   const look = (n: number) => (['sit', 'gaze', 'out'] as const).reduce((sum, a) => sum + lasting(s, a, n), 0);
-  expect(look(0)).toBeCloseTo(7, 0);
-  expect(look(1)).toBeCloseTo(3.5, 0);
+  expect(look(0)).toBeCloseTo(4, 0);
+  expect(look(1)).toBeLessThan(look(0) * 0.8);
 });
 
 it('leaves him time to greet the driver of a bus', () => {
@@ -147,17 +152,10 @@ it('knows which stations are underground where the map is unsure', () => {
   expect([at('Bolhão', 'A', inside), at('Sete Bicas', 'A', [])]).toEqual([true, false]);
 });
 
-it('takes no more than two minutes with many rides either, and names the first stop of each', () => {
+it('takes no more than two minutes with many rides either', () => {
   const legs = [0, 1, 2, 3, 4].flatMap((i) => [walk(min(i * 40), min(i * 40 + 5)), wait(min(i * 40 + 5), min(i * 40 + 10)), calling(min(i * 40 + 10), 10, 3)]);
   const s = scriptOf(journey(...legs));
   expect(s.length).toBeLessThanOrEqual(120.01);
   expect(s.at(s.length).clock).toBe(min(200));
-  legs.forEach((l, i) => l.kind === 'ride' && expect(s.beats.find((b) => b.act === 'call' && b.leg === i)?.stop).toBe(1));
   expect(s.at(s.when(min(100))).clock).toBeCloseTo(min(100), 0);
-});
-
-it('shows every stop of a short ride beside a long one', () => {
-  const s = scriptOf(journey(calling(min(0), 4, 2), wait(min(8), min(10)), calling(min(10), 26, 2)));
-  expect(s.beats.filter((b) => b.act === 'call' && b.leg === 0).map((b) => b.stop)).toEqual([1, 2, 3]);
-  expect(s.beats.filter((b) => b.act === 'call' && b.leg === 2).length).toBeGreaterThan(2);
 });

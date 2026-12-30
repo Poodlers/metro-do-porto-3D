@@ -63,6 +63,11 @@ export class PlanMap {
     }))));
   }
 
+  /** Writes the names of all stops along the rides, or only of those where one gets on or off. */
+  names(all: boolean): void {
+    this.map.setFilter('plan-names', all ? null : ['get', 'main']);
+  }
+
   /** The box a Journey fits in. */
   static bounds(j: Journey): LngLatBounds {
     const pts = j.legs.flatMap((l) => (l.kind === 'walk' ? l.pts : l.kind === 'ride' ? ridden(l) : [l.at.at]));

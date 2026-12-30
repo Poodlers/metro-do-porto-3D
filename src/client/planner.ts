@@ -100,6 +100,11 @@ export class TripPlanner {
     return this.journeys.find((j) => j.id === this.chosen) ?? null;
   }
 
+  /** Writes the names of all stops along the way, for a Playback. */
+  names(all: boolean): void {
+    this.map.names(all);
+  }
+
   show(on: boolean): void {
     this.open = on;
     this.root.hidden = !on;

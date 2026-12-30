@@ -470,13 +470,14 @@ async function start(): Promise<void> {
     room,
     play: (j) => {
       const known = clock.present && planner!.today ? running : [];
-      void playback!.start(j, (l) => predict(l.trip, l.pattern, known).model).then(() => document.body.classList.add('playing'), (e: Error) => console.warn('No Playback', e));
+      void playback!.start(j, (l) => predict(l.trip, l.pattern, known).model).then(() => { document.body.classList.add('playing'); planner!.names(true); }, (e: Error) => console.warn('No Playback', e));
     },
     wear: (id) => playback!.wear(id),
     changed: () => { layer.stands = shownStands(); placed = 0; },
   });
   playback = new Playback(map, () => {
     document.body.classList.remove('playing');
+    planner!.names(false);
     layer.star = null;
     seeThrough(map, (layer.clear = false));
     placed = 0;

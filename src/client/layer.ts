@@ -255,12 +255,13 @@ export class VehicleLayer implements CustomLayerInterface {
   }
 
   private place(v: Vehicle, zoom: number, local: (p: LonLat) => [number, number], reach: number): void {
-    const k = enlarge(zoom, v);
+    const star = this.star?.vehicle === v ? this.star : null;
+    // The one in a Playback is easy to lose sight of while it speeds along its line.
+    const k = star ? Math.max(enlarge(zoom, v), 2 ** ((18.8 - zoom) * 0.65)) : enlarge(zoom, v);
     const [cx, cy] = local(v.at);
     const away = Math.hypot(cx, cy);
     if (away > reach + 200 || (away > sight(zoom) && v.key !== this.selected)) return;
     // Buses share a road line in both directions: keep to the right.
-    const star = this.star?.vehicle === v ? this.star : null;
     const aside = (star ? star.aside : isBus(v.network) ? ASIDE : 0) * k;
     const text = zoom >= SIGNS_FROM && SIGNS[v.model] ? signText(v) : null;
     for (const [i, s] of CONSISTS[v.model].entries()) {
