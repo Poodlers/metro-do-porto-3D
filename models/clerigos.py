@@ -4,7 +4,8 @@
 
 Our own model. Outlines come from OpenStreetMap, heights from photographs taken from afar, measured against the width of
 the tower and of the church front. The ground really falls about 5 m from the tower to the church; here all stands level
-with the church door, and the shaft of the tower is that much longer. Metres; +X runs from the tower to the church front,
+with the church door, and the shaft of the tower is that much longer. That makes it 61.6 m, which is then enlarged to
+the 75 m it is known for. Metres; +X runs from the tower to the church front,
 19.6 degrees north of east, and +Y to its left. The middle of the axis is 41.14575, -8.61440, moved 3.3 m to its right.
 """
 import math
@@ -22,6 +23,8 @@ GRANITE, PALE, LIME, TILE, DARK, PANE, BRONZE, DIAL = "#aca08a", "#c2b7a2", "#f3
 UP = Vector((0, 0, 1))
 
 TOWER = (-21.6, -0.15)
+# As tall as people say it is. All of it grows, so that its proportions stay right.
+LARGER = 75 / 61.6
 HOUSE = [(13.6, -7.7), (13.6, 7.4), (-2.6, 7.5), (-7.4, 7.5), (-17.8, 5.0), (-17.8, -5.5), (-7.2, -7.8)]
 NAVE = [(13.6, -7.6), (20.9, -7.6), (23.2, -7.7), (24.4, -8.7), (27.1, -9.6), (28.2, -10.0), (35.0, -10.0), (36.5, -9.6), (38.9, -8.7), (41.0, -7.2),
         (42.0, -7.2), (42.0, 7.3), (40.7, 7.5), (38.9, 8.7), (36.4, 9.6), (35.0, 10.0), (28.2, 10.0), (26.7, 9.6), (24.4, 8.8), (22.8, 7.6), (20.9, 7.5), (13.6, 7.4)]
@@ -211,7 +214,7 @@ def tower(s):
             side.crest(0, 8.1, 1.0, 3.45)
             side.opening(0, 1.7, 1.5, 3.7, False, edge=0.35, proud=0.35, base=3.65)
             for k in range(4):
-                side.box(0, 0, 4.6 + 1.1 * k, 1.7 - 0.42 * k, 3.6, 4.9 + 0.45 * k, PALE, 1 - 0.03 * k)
+                side.box(0, 0, 3.0 + 0.7 * k, 1.7 - 0.42 * k, 3.6, 4.7 + 0.35 * k, PALE, 1 - 0.03 * k)
         else:
             side.opening(0, 35.6, 1.05, 2.0, edge=0.22, proud=0.25, base=3.0)
             side.slab([(-0.95, 38.0), (0.95, 38.0), (0, 38.5)], 3.0, 3.35, PALE)
@@ -244,6 +247,8 @@ def tower(s):
         urn(s, at(2.35), 47.8, 2.0)
         urn(s, at(1.95), 52.2, 2.7, 0.85)
     Side(s, TOWER, (1, 0)).box(0, 60.4, 1.9, 0.12, -0.06, 0.06, BRONZE)
+    foot = Vector((*TOWER, 0))
+    s.verts = [foot + (v - foot) * LARGER for v in s.verts]
 
 
 # ---------------------------------------------------------------- church and house
@@ -434,7 +439,7 @@ def facade(s):
 
 
 VIEWS = {
-    "tower": ((-150, 25, 1.7), (-21, 0, 31), 27, (500, 1100)), "west": ((-75, -6, 1.7), (-21, 0, 31), 58, (600, 1100)),
+    "tower": ((-150, 25, 1.7), (-21, 0, 37), 32, (500, 1100)), "west": ((-75, -6, 1.7), (-21, 0, 31), 58, (600, 1100)),
     "front": ((190, -8, -4), (30, 0, 27), 24, (700, 1100)), "corner": ((72, 26, 1.7), (36, 0, 15), 62, (700, 1100)),
     "north": ((8, 62, 6), (10, 0, 11), 72, (1200, 700)), "air": ((100, 110, 80), (12, 0, 18), 34, (1200, 900)),
     "top": ((-70, 30, 25), (-21.6, 0, 46), 26, (700, 1000)),
