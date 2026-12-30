@@ -74,7 +74,7 @@ export const DOORS: Record<Model, Doors> = {
 };
 
 /** What can be seen through: how high and wide a doorway is, and from where to where the windows go. Metres above the ground. */
-export interface Openings {
+interface Openings {
   doorTop: number;
   doorWide: number;
   window: [low: number, high: number];

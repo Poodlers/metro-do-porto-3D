@@ -13,7 +13,7 @@ export interface Beat {
   act: Act;
   /** Which Leg it belongs to; for all that happens around a ride, the ride. */
   leg: number;
-  /** When it starts in the Playback, and how long it takes, in seconds. */
+  /** When it starts in the Playback, and how long it takes, in seconds. With very many rides all of it is shown a little faster. */
   from: number;
   length: number;
   /** What the clock says meanwhile, in seconds after midnight. */
@@ -68,14 +68,12 @@ const AT_THE_MOUTH: Record<string, (line: string) => boolean> = {
   'Estádio do Dragão': () => true,
 };
 
-/** Is a stop of a Trip underground? */
-export function isUnderAt({ pattern, stops, shape }: Pick<RideLeg, 'pattern' | 'stops' | 'shape'>, k: number): boolean {
+/** Is the stop at one end of a ride underground? */
+export function isUnder({ pattern, stops, shape, ...ends }: RideLeg, end: 'on' | 'off'): boolean {
+  const k = ends[end];
   const known = pattern.network === 'metro' ? AT_THE_MOUTH[stops[k]?.name] : undefined;
   return known ? known(pattern.line) : inTunnel(shape.tunnels, pattern.at[k]);
 }
-
-/** Is the stop at one end of a ride underground? */
-export const isUnder = (r: RideLeg, end: 'on' | 'off') => isUnderAt(r, r[end]);
 
 /** Starts and stops gently. Gives how far along, from 0 to 1. */
 function gently(p: number, ramp: number): number {
@@ -94,12 +92,13 @@ function shown({ on, off }: RideLeg, count: number): number[] {
 /** Turns a Journey into a Playback of up to two minutes: what happens when, and what the clock says. */
 export function scriptOf(j: Journey): Script {
   const rides = j.legs.filter((l) => l.kind === 'ride');
-  const calls = new Map(rides.map((r) => [r, 0]));
+  // The first stop of each ride, whatever happens.
+  const calls = new Map(rides.map((r) => [r, Math.min(1, r.off - r.on - 1)]));
   const some = write(j, calls);
-  // As many stops as there is time for, the most on the rides with the most.
-  let spare = LONGEST - lengthOf(some);
+  // As many more as there is time for, shared out evenly, so that short rides show them all.
+  let spare = LONGEST - secondsOf(some);
   for (;;) {
-    const next = rides.filter((r) => calls.get(r)! < r.off - r.on - 1).sort((a, b) => (b.off - b.on) / (calls.get(b)! + 1) - (a.off - a.on) / (calls.get(a)! + 1))[0];
+    const next = rides.filter((r) => calls.get(r)! < r.off - r.on - 1).sort((a, b) => calls.get(a)! - calls.get(b)!)[0];
     spare -= SET_OFF + SKIP + COME_IN + CALL;
     if (!next || spare < 0) break;
     calls.set(next, calls.get(next)! + 1);
@@ -107,15 +106,19 @@ export function scriptOf(j: Journey): Script {
   const beats = write(j, calls);
   // With many Legs even that is too long, so he walks faster.
   const walks = beats.filter((b) => b.act === 'walk');
-  const over = lengthOf(beats) - LONGEST;
-  if (over > 0 && walks.length) for (const b of walks) b.length *= Math.max(0.5, 1 - over / lengthOf(walks));
-  let length = 0;
+  const over = secondsOf(beats) - LONGEST;
+  if (over > 0 && walks.length) for (const b of walks) b.length *= Math.max(0.5, 1 - over / secondsOf(walks));
+  let total = 0;
   for (const b of beats) {
-    b.from = length;
-    length += b.length;
+    b.from = total;
+    total += b.length;
   }
+  // And if that is not enough, everything goes faster.
+  const haste = Math.max(1, total / LONGEST);
+  const length = total / haste;
 
-  const at = (t: number): Moment => {
+  const at = (time: number): Moment => {
+    const t = time * haste;
     let index = beats.length - 1;
     while (index > 0 && beats[index].from > t) index--;
     const beat = beats[index];
@@ -136,7 +139,7 @@ export function scriptOf(j: Journey): Script {
   return { beats, length, at, when };
 }
 
-const lengthOf = (beats: Beat[]) => beats.reduce((sum, b) => sum + b.length, 0);
+const secondsOf = (beats: Beat[]) => beats.reduce((sum, b) => sum + b.length, 0);
 
 /** Everything that happens, with some number of stops called at on each ride. */
 function write(j: Journey, calls: Map<RideLeg, number>): Beat[] {

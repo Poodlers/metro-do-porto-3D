@@ -36,11 +36,11 @@ const MOST = 5;
 const ON_FOOT = 30 * 60;
 /** How many times to look for ways on other lines, and seconds they may take longer. */
 const WIDER = 2;
+const NEARLY = 15 * 60;
 /** Stops of one name this near to each other, in metres, are one to whoever picks it. */
 const SAME_STOP = 400;
 /** Getting off this near to where one got on before, in metres, is going round in a circle. */
 const BACK_AGAIN = 200;
-const NEARLY = 15 * 60;
 /** Seconds that a further transfer has to save. */
 const PER_TRANSFER = 180;
 
@@ -410,7 +410,7 @@ class Search {
       const d = this.days[line.day];
       const ride: RideLeg = {
         kind: 'ride', start, end: Math.round(trip.arr[off] + shift), trip, pattern: line.pattern, shape: d.shapes[line.pattern.shape], on, off, shift,
-        stops: line.pattern.stops.map((s) => ({ id: s, name: d.stops[s].name, at: d.stops[s].at })), ...(late !== undefined && { late }),
+        stops: line.pattern.stops.map((s, k) => ({ id: s, name: d.stops[s].name, at: this.nodes[line.stops[k]].at })), ...(late !== undefined && { late }),
       };
       legs.push(ride);
       time = ride.end;

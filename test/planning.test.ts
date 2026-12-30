@@ -194,3 +194,13 @@ it('takes either side of the street for the stop that was picked', () => {
   day.stops.z.name = 'a';
   expect(shape(ask(day, { from: x(0.2), fromStop: 'z' })[0])).toBe('wait 200 walk');
 });
+
+it('has the stops of a ride where their signs are, as the walks to them do', () => {
+  const day = dayOf([{ line: 'A', network: 'metro', stops: [['a1', 0.3], ['a2', 5], ['a3', 9.8]], ride: 6, starts: every(10) }]);
+  const { legs } = ask(day)[0];
+  const [to, from] = legs.flatMap((l) => (l.kind === 'walk' ? [l] : []));
+  const ride = legs.find((l) => l.kind === 'ride')!;
+  expect([ride.stops[0].at, ride.stops[2].at]).toEqual([to.to.at, from.from.at]);
+  // Beside the track, not on it.
+  expect(distance(ride.stops[0].at, day.stops.a1.at)).toBeGreaterThan(2);
+});

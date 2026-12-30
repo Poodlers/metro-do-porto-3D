@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { LonLat } from '../shared/types.ts';
 import { AVATARS, type AvatarId } from './avatars.ts';
+import { turnTo } from './camera.ts';
 
 export type Mood = 'stand' | 'walk' | 'look' | 'thumb' | 'tap' | 'watch' | 'glad' | 'cheer' | 'hello' | 'sit' | 'gaze';
 
@@ -132,7 +133,7 @@ export class Traveller {
   /** Metres from the ground to his hips, when he stands. */
   private rest = 0;
   private heading = 0;
-  private avatar: AvatarId | null = null;
+  avatar: AvatarId | null = null;
   private time = 0;
   private step = 0;
   private stairs = new THREE.Group();
@@ -230,14 +231,14 @@ export class Traveller {
     }
     // Short legs hop less high. Sitting, his eyes are where the window is, however tall he is.
     const seat = f.eyes === undefined ? 0 : f.eyes / f.size - (this.build.eyes - this.rest) - this.rest;
-    this.hop += ((pose.hop ?? 0) * (this.rest / 0.78) + seat - this.hop) * soft;
+    this.hop += ((pose.hop ?? 0) * (this.rest / AVATARS.traveller.hips) + seat - this.hop) * soft;
     this.joints.get('hips')!.position.y = this.rest + this.hop;
     this.swing(Math.min(seconds, 0.05), f.heading);
   }
 
   /** Lets loose parts lag behind his turns and hops, and spring back. */
   private swing(seconds: number, heading: number): void {
-    const turned = ((((heading - this.heading) % 360) + 540) % 360) - 180;
+    const turned = turnTo(this.heading, heading);
     this.heading = heading;
     this.loose.forEach((part, i) => {
       const push = Math.sin(this.time * 3.1 + i * 1.9) * 1.6 + Math.sin(this.step + i) * 5 * (this.footing?.mood === 'walk' ? 1 : 0) + Math.max(-40, Math.min(40, turned * 6));

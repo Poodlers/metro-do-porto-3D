@@ -267,7 +267,8 @@ export class TripPlanner {
     const lists = await Promise.all(stops.map((s) => this.around.expected(s).catch(() => [])));
     if (turn !== this.turn || !this.open || this.moment().date !== date) return;
     const known = { ...this.around.late(), ...this.foreseen };
-    this.foreseen = awaited(rides, new Map(stops.map((s, i) => [s, lists[i]])), now - sec * 1000);
+    // What was heard of buses no longer suggested still counts, or they would be suggested again as on time.
+    this.foreseen = { ...this.foreseen, ...awaited(rides, new Map(stops.map((s, i) => [s, lists[i]])), now - sec * 1000) };
     if (Object.entries(this.foreseen).some(([trip, late]) => known[trip] === undefined || Math.abs(known[trip] - late) > NEWS)) await this.plan(true, true);
   }
 
@@ -275,14 +276,14 @@ export class TripPlanner {
     this.note = null;
     const old = again ? this.journey : null;
     if (old && !found.some((j) => j.id === old.id)) {
-      // What is chosen stays, with a word on what became of it.
+      // What is chosen stays, with a word on what became of it, but never above the quickest.
       const now = refreshed(old, today ? late : {});
       const first = now.journey.legs.find((l) => l.kind === 'ride');
       const gone = today && !!first && first.start < inPorto(Date.now()).sec;
       const text = now.broken ? t.plan.broken : gone ? t.plan.gone : '';
       if (text) this.note = { id: old.id, text };
       found = [...found];
-      found.splice(Math.min(found.length, this.journeys.indexOf(old)), 0, now.journey);
+      found.splice(Math.min(found.length, Math.max(1, this.journeys.indexOf(old))), 0, now.journey);
     }
     this.journeys = found;
     if (!this.journey || (!again && !this.picked)) this.chosen = found[0]?.id ?? null;

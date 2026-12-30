@@ -46,9 +46,9 @@ Search for a stop or click one. Click an arrival to follow the vehicle that will
 
 ### Plan a trip
 
-The Trip Planner tab finds the way from one place to another. Type a place, an address or a stop, or drop pins on the map, and compare up to five ways to get there, with every walk, wait and ride. Delays known now are counted in. Everything is worked out in the browser, so nobody else learns where you are going.
+The Trip Planner tab finds the way from one place to another. Type a place, an address or a stop, or drop pins on the map, and compare up to five ways to get there, with every walk, wait and ride. Delays known now are counted in. Everything is worked out in the browser, so nobody else learns where you are going. Only for STCP buses due within the hour does it ask STCP when they are expected, by the number of the stop.
 
-Press play on a suggestion to watch it in 3D: a little traveller walks to the stop, waits impatiently, gets on when the doors open, rides along and walks on to the destination, all in about a minute.
+Press play on a suggestion to watch it in 3D: a blue alien, a dragon or a young traveller, whichever you pick, walks to the stop, waits impatiently, says hello to the bus driver, gazes out of the window and walks on to the destination, all in two minutes at most.
 
 ### On a phone
 

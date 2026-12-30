@@ -19,7 +19,7 @@ export interface Room {
   /** Every door on that side, and whether the other side has them too. */
   doors: number[];
   both: boolean;
-  /** Where the driver sits, when one gets on beside the driver. */
+  /** Where the driver sits, when one gets on in front. */
   driver: number | null;
 }
 
@@ -46,8 +46,7 @@ export const SEAT_IN = 0.50;
 const WINDOW_WIDE = 1.5;
 
 /** What a doorway or window cuts out of the side of the Vehicle: whatever is on the inner side of all of these. */
-const cuts = Array.from({ length: 5 }, () => new THREE.Plane(new THREE.Vector3(0, 0, 1), 1e9));
-export const cutPlanes = cuts;
+export const cutPlanes = Array.from({ length: 5 }, () => new THREE.Plane(new THREE.Vector3(0, 0, 1), 1e9));
 
 const paint = (color: number, glow = 0.12) => new THREE.MeshLambertMaterial({ color, emissive: color, emissiveIntensity: glow });
 const WALL = paint(0xe9ecee);
@@ -185,7 +184,7 @@ export class Cabin {
   /** Moves what is cut out of the side along with the group. */
   static cut(state: RoomState | null, matrix: THREE.Matrix4): void {
     if (!state) {
-      for (const p of cuts) p.set(up, 1e9);
+      for (const p of cutPlanes) p.set(up, 1e9);
       return;
     }
     const { room, open } = state;
@@ -194,7 +193,7 @@ export class Cabin {
     const [x, half, low, high] = open === 'door' ? [room.door, doorWide / 2 - 0.05, floor, doorTop - 0.04] : [room.window, WINDOW_WIDE / 2, window[0] + 0.05, window[1] - 0.05];
     // Each points out of the box: ahead, behind, above, below, and in towards the middle.
     const faces: [number, number, number, number][] = [[1, 0, 0, x + half], [-1, 0, 0, half - x], [0, 0, 1, high], [0, 0, -1, -low], [0, -room.side, 0, -(side - 0.25)]];
-    faces.forEach(([a, b, c, d], i) => cuts[i].set(normal.set(a, b, c), -d).applyMatrix4(matrix));
+    faces.forEach(([a, b, c, d], i) => cutPlanes[i].set(normal.set(a, b, c), -d).applyMatrix4(matrix));
   }
 
   private make(room: Room, seat: number): void {

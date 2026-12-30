@@ -146,3 +146,18 @@ it('knows which stations are underground where the map is unsure', () => {
   expect(at('Estádio do Dragão', 'A', [])).toBe(true);
   expect([at('Bolhão', 'A', inside), at('Sete Bicas', 'A', [])]).toEqual([true, false]);
 });
+
+it('takes no more than two minutes with many rides either, and names the first stop of each', () => {
+  const legs = [0, 1, 2, 3, 4].flatMap((i) => [walk(min(i * 40), min(i * 40 + 5)), wait(min(i * 40 + 5), min(i * 40 + 10)), calling(min(i * 40 + 10), 10, 3)]);
+  const s = scriptOf(journey(...legs));
+  expect(s.length).toBeLessThanOrEqual(120.01);
+  expect(s.at(s.length).clock).toBe(min(200));
+  legs.forEach((l, i) => l.kind === 'ride' && expect(s.beats.find((b) => b.act === 'call' && b.leg === i)?.stop).toBe(1));
+  expect(s.at(s.when(min(100))).clock).toBeCloseTo(min(100), 0);
+});
+
+it('shows every stop of a short ride beside a long one', () => {
+  const s = scriptOf(journey(calling(min(0), 4, 2), wait(min(8), min(10)), calling(min(10), 26, 2)));
+  expect(s.beats.filter((b) => b.act === 'call' && b.leg === 0).map((b) => b.stop)).toEqual([1, 2, 3]);
+  expect(s.beats.filter((b) => b.act === 'call' && b.leg === 2).length).toBeGreaterThan(2);
+});

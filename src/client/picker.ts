@@ -4,14 +4,18 @@ import { t } from './i18n.ts';
 
 const picture = (id: AvatarId) => `/avatars/${id}.webp`;
 
+/** Shows which Avatar is worn, on every picker: the Trip Planner and the Playback each have one. */
+export function showPicked(id: AvatarId): void {
+  for (const img of document.querySelectorAll<HTMLImageElement>('.avatars .worn')) img.src = picture(id);
+  for (const b of document.querySelectorAll<HTMLButtonElement>('.avatars .cards button')) b.setAttribute('aria-pressed', String(b.value === id));
+}
+
 /** A round button with the Avatar worn now, which opens a card for each there is. */
 export function avatarPicker(picked: (id: AvatarId) => void): HTMLElement {
   const now = h('img', { src: picture(pickedAvatar()), alt: '', class: 'worn' });
   const cards = AVATAR_IDS.map((id) => h('button', { 'value': id, 'aria-pressed': id === pickedAvatar(), 'onclick': () => {
     pickAvatar(id);
-    // The Trip Planner and the Playback each have a picker.
-    for (const img of document.querySelectorAll<HTMLImageElement>('.avatars .worn')) img.src = picture(id);
-    for (const b of document.querySelectorAll<HTMLButtonElement>('.avatars .cards button')) b.setAttribute('aria-pressed', String(b.value === id));
+    showPicked(id);
     picker.open = false;
     picked(id);
   } }, h('img', { src: picture(id), alt: '' }), t.plan.avatars[id]));
