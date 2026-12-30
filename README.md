@@ -71,7 +71,7 @@ Then open http://localhost:5180. The first start downloads the timetables; after
 
 The site runs on Vercel, with no server of its own:
 
-- `npm run build` downloads the timetables and writes a file for each day, from yesterday to 16 days ahead. It fails if a timetable cannot be had, which leaves the site online as it was.
+- `npm run build` downloads the timetables and writes a file for each day, from yesterday to 32 days ahead. It fails if a timetable cannot be had, which leaves the site online as it was.
 - The same build looks for strikes, and the menu and the Trip Planner warn of them on the days they are for. It reads the notices of Metro do Porto and CP, the calendar of [Greves Hoje](https://greveshoje.pt), and the news of VIVA! Porto and O Minho. Metro do Porto's strike timetables are read from its PDFs, and the trains CP must run from the rulings on minimum service at [ces.pt](https://ces.pt), when they list them in a way that can be read. One that is only described in words can be written into `data/metro-strikes.json` by hand, which also wins over what was found.
 - Live buses are read by the visitor's browser. `api/` holds two small functions for what browsers may not read themselves: CP delays and STCP arrivals.
 - `.github/workflows/daily.yml` asks Vercel for a new build every night. It needs a deploy hook's address in the repository secret `VERCEL_DEPLOY_HOOK`.

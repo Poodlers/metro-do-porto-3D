@@ -184,14 +184,21 @@ img.logo { flex: none; display: block; }
 .pick-time:hover, .pick-time[aria-expanded='true'] { background: rgb(22 25 29 / 0.13); }
 .pick-time svg { width: 17px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .time-card { position: fixed; inset: auto; margin: 0; width: min(316px, calc(100vw - 16px)); max-height: calc(100vh - 16px); overflow: auto; padding: 14px; border: 1px solid rgb(0 0 0 / 0.06); border-radius: 18px; background: #fff; color: var(--ink); box-shadow: 0 14px 44px rgb(0 0 0 / 0.24); }
+.month { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.month strong { font-size: 15.5px; font-weight: 700; }
+.turn { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; }
+.turn:hover { background: var(--fill); }
+.turn[aria-disabled='true'] { background: none; opacity: 0.25; cursor: default; }
+.turn svg { width: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.turn.next svg { transform: scaleX(-1); }
 .days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px 0; justify-items: center; }
 .days span { padding: 2px 0 5px; font-size: 12px; font-weight: 600; color: var(--mute); }
-.days button { position: relative; width: 38px; height: 38px; border-radius: 50%; font-size: 14.5px; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; }
+.days button { width: 36px; height: 36px; border-radius: 50%; font-size: 14.5px; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; }
 .days button:hover { background: var(--fill); }
 .days button.today { box-shadow: inset 0 0 0 1.5px rgb(22 25 29 / 0.35); }
 .days button:disabled { background: none; color: rgb(22 25 29 / 0.28); font-weight: 500; cursor: default; }
 .days button[aria-pressed='true'] { background: var(--ink); color: #fff; box-shadow: none; }
-.days small { position: absolute; left: 0; right: 0; top: 2px; font-size: 9px; line-height: 1.1; }
+.days button.other:not([aria-pressed='true']):enabled { color: var(--mute); font-weight: 500; }
 .time-card .time { margin-top: 12px; padding-top: 14px; border-top: 1px solid var(--line); }
 .digits { display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 26px; font-weight: 700; }
 .digits input { width: 62px; height: 46px; border: 0; border-radius: 12px; background: var(--fill); text-align: center; font-variant-numeric: tabular-nums; }

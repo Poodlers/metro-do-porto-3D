@@ -1,17 +1,24 @@
 import { afterEach, expect, it } from 'vitest';
 import { setLanguage } from '../src/client/i18n.ts';
-import { dayText, momentText, typedNumber, weeks } from '../src/client/timepicker.ts';
+import { dayText, momentText, monthDays, monthText, typedNumber } from '../src/client/timepicker.ts';
 
 afterEach(() => setLanguage('en'));
 
-it('lays out the days to pick from in whole weeks from Monday, across the new year', () => {
-  const grid = weeks('2026-12-29', '2027-01-13');
-  expect(grid.map((w) => [w[0], w[6]])).toEqual([['2026-12-28', '2027-01-03'], ['2027-01-04', '2027-01-10'], ['2027-01-11', '2027-01-17']]);
-  expect(grid.every((w) => w.length === 7)).toBe(true);
+it('lays out a month in six whole weeks from Monday, with the days around it', () => {
+  const december = monthDays('2026-12-30');
+  expect([december[0], december[1], december[30], december[41]]).toEqual(['2026-11-30', '2026-12-01', '2026-12-30', '2027-01-10']);
+  expect(december).toHaveLength(42);
 });
 
-it('needs no week before when the first day is a Monday, nor one after when the last is a Sunday', () => {
-  expect(weeks('2026-12-28', '2027-01-03')).toHaveLength(1);
+it('gives a short month that starts on a Monday as many weeks', () => {
+  const february = monthDays('2027-02-01');
+  expect([february[0], february[27], february.length]).toEqual(['2027-02-01', '2027-02-28', 42]);
+});
+
+it('names a month in either language', () => {
+  expect(monthText('2027-01-13')).toBe('January 2027');
+  setLanguage('pt');
+  expect(monthText('2027-03-01')).toBe('Março de 2027');
 });
 
 it('names a day in either language', () => {

@@ -7,7 +7,7 @@ export function addDays(date: string, n: number): string {
 
 /** How far from today a day may be to be shown. Each day is a file of up to 4 MB, made with the site. */
 export const DAYS_BACK = 1;
-export const DAYS_AHEAD = 14;
+export const DAYS_AHEAD = 30;
 
 const parts = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Europe/Lisbon', hourCycle: 'h23',

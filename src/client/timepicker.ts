@@ -13,11 +13,21 @@ const noon = (date: string) => new Date(`${date}T12:00:00Z`);
 const weekday = (date: string) => (noon(date).getUTCDay() + 6) % 7;
 const month = (date: string) => t.months[+date.slice(5, 7) - 1];
 
-/** The whole weeks, from Monday, that hold the days from `first` to `last`. */
-export function weeks(first: string, last: string): string[][] {
-  const out: string[][] = [];
-  for (let day = addDays(first, -weekday(first)); day <= last; day = addDays(day, 7)) out.push(Array.from({ length: 7 }, (_, i) => addDays(day, i)));
-  return out;
+/** The first of the month `by` months from that of a date. */
+const firstOf = (date: string, by = 0) => new Date(Date.UTC(+date.slice(0, 4), +date.slice(5, 7) - 1 + by, 1)).toISOString().slice(0, 10);
+
+/** The six weeks, from Monday, that show the month of a date. Always as many, so that the card keeps its height. */
+export function monthDays(date: string): string[] {
+  const first = firstOf(date);
+  return Array.from({ length: 42 }, (_, i) => addDays(first, i - weekday(first)));
+}
+
+const inWords = (date: string, how: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(language === 'pt' ? 'pt-PT' : 'en-GB', { ...how, timeZone: 'UTC' }).format(noon(date));
+
+/** "December 2026". */
+export function monthText(date: string): string {
+  const text = inWords(date, { month: 'long', year: 'numeric' });
+  return text[0].toUpperCase() + text.slice(1);
 }
 
 /** "Wed, 30 Dec". */
@@ -101,34 +111,61 @@ export class TimePicker {
   }
 
   private days(first: string, today: string, last: string): HTMLElement {
-    const full = new Intl.DateTimeFormat(language === 'pt' ? 'pt-PT' : 'en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+    const title = h('strong', { 'aria-live': 'polite' });
+    const grid = h('div', { class: 'days', role: 'group' });
     const buttons = new Map<string, HTMLButtonElement>();
-    const pick = (date: string) => {
-      this.date = date;
+    let shown = firstOf(this.date);
+    const reach = (by: number) => {
+      const to = firstOf(shown, by);
+      return to >= firstOf(first) && to <= firstOf(last);
+    };
+    const turn = (by: number) => {
+      if (!reach(by)) return;
+      shown = firstOf(shown, by);
+      draw();
+    };
+    // Not disabled at either end, as that would take the focus away.
+    const arrow = (by: number, label: string) => h('button', { type: 'button', class: by < 0 ? 'turn' : 'turn next', 'aria-label': label, title: label, onclick: () => turn(by) }, icon('back'));
+    const [before, after] = [arrow(-1, t.monthBefore), arrow(1, t.monthAfter)];
+    const mark = () => {
+      // One day can be reached with Tab, whichever month is shown.
+      const reachable = buttons.has(this.date) ? this.date : buttons.keys().next().value;
       for (const [d, b] of buttons) {
-        b.setAttribute('aria-pressed', String(d === date));
-        b.tabIndex = d === date ? 0 : -1;
+        b.setAttribute('aria-pressed', String(d === this.date));
+        b.tabIndex = d === reachable ? 0 : -1;
       }
     };
-    const cells = weeks(first, last).flat().map((date) => {
-      const out = date < first || date > last;
-      const button = h('button', { type: 'button', class: date === today && 'today', disabled: out, 'aria-label': full.format(noon(date)), 'aria-current': date === today ? 'date' : null, onclick: () => pick(date) },
-        // Says where a month begins, as two may be in sight.
-        date.endsWith('-01') && h('small', {}, month(date)), String(+date.slice(8)));
-      if (!out) buttons.set(date, button);
-      return button;
-    });
-    const grid = h('div', { class: 'days', role: 'group', onkeydown: (e: KeyboardEvent) => {
+    const draw = () => {
+      title.textContent = monthText(shown);
+      before.setAttribute('aria-disabled', String(!reach(-1)));
+      after.setAttribute('aria-disabled', String(!reach(1)));
+      buttons.clear();
+      grid.replaceChildren(...t.weekdays.map((d) => h('span', { 'aria-hidden': true }, d)), ...monthDays(shown).map((date) => {
+        const out = date < first || date > last;
+        const button = h('button', { type: 'button', class: [date === today && 'today', firstOf(date) !== shown && 'other'].filter(Boolean).join(' '), disabled: out, 'aria-label': inWords(date, { weekday: 'long', day: 'numeric', month: 'long' }), 'aria-current': date === today ? 'date' : null, onclick: () => {
+          this.date = date;
+          mark();
+        } }, String(+date.slice(8)));
+        if (!out) buttons.set(date, button);
+        return button;
+      }));
+      mark();
+    };
+    grid.addEventListener('keydown', (e) => {
       const by = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key];
       if (!by) return;
       e.preventDefault();
       const to = addDays(this.date, by);
-      if (!buttons.has(to)) return;
-      pick(to);
+      if (to < first || to > last) return;
+      this.date = to;
+      if (firstOf(to) !== shown) {
+        shown = firstOf(to);
+        draw();
+      } else mark();
       buttons.get(to)!.focus();
-    } }, ...t.weekdays.map((d) => h('span', { 'aria-hidden': true }, d)), ...cells);
-    pick(this.date);
-    return grid;
+    });
+    draw();
+    return h('div', {}, h('div', { class: 'month' }, before, title, after), grid);
   }
 
   private time(): HTMLElement {
