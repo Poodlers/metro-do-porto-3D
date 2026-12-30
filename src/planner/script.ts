@@ -1,5 +1,6 @@
 import { inTunnel } from '../shared/geo.ts';
 import { motionAt, timeAt } from '../shared/motion.ts';
+import { platformsApart } from '../shared/platforms.ts';
 import { doorBy, lasting, platformAt, wayAcross } from '../shared/trindade.ts';
 import { besideDriver, inStreet } from '../shared/types.ts';
 import type { Journey, RideLeg } from './journey.ts';
@@ -58,7 +59,7 @@ export interface Script {
 }
 
 /** Seconds each thing takes. While he greets, boards and the like, the clock stands still. */
-const TAKES = { greet: 3, down: 2.2, arrive: 3, board: 4.2, hello: 1.4, alight: 3.6, off: 2.8, out: 1.9, cross: 2.2, up: 2, cheer: 4 };
+const TAKES = { greet: 3, down: 2.2, arrive: 3, board: 4.2, hello: 1.4, alight: 3.6, off: 2.8, out: 1.9, cross: 2.2, over: 4.4, up: 2, cheer: 4 };
 /** Seconds inside, at the window and going out of it, on the first ride; and how much of that on the others. */
 const WINDOW = { sit: 1.5, gaze: 1.3, out: 1.4 };
 const AGAIN = 0.65;
@@ -104,7 +105,7 @@ export function changedFrom(j: Journey, leg: number): RideLeg | null {
 function crossing(from: RideLeg, to: RideLeg): number {
   if (inStreet(to.pattern.network)) return 0;
   const [a, b] = [platformAt(from, 'off'), platformAt(to, 'on')];
-  return a && b ? lasting(wayAcross(a, doorBy(a), b, doorBy(b))) : TAKES.cross;
+  return a && b ? lasting(wayAcross(a, doorBy(a), b, doorBy(b))) : platformsApart(from, to) > 7 ? TAKES.over : TAKES.cross;
 }
 
 /** Seconds it takes to get off: until he is out, if he walks on at once, and otherwise until he is beside the sign. */
