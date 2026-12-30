@@ -56,6 +56,7 @@ const en = {
   lateUnknown: 'Delay unknown',
   late: (s: number) => `${lateness(s)} ${s > 0 ? 'late' : 'early'}`,
   scheduled: 'Scheduled, not live',
+  scheduledShort: 'Scheduled',
 
   asking: 'Asking STCP for live arrivals…',
   nothing: 'Nothing in the next three hours.',
@@ -180,6 +181,7 @@ const pt: typeof en = {
   lateUnknown: 'Atraso desconhecido',
   late: (s) => (s > 0 ? `${lateness(s)} de atraso` : `${lateness(s)} adiantado`),
   scheduled: 'Pelo horário, não em direto',
+  scheduledShort: 'Agendado',
 
   asking: 'A pedir à STCP as chegadas em direto…',
   nothing: 'Nada nas próximas três horas.',

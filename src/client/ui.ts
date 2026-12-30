@@ -573,10 +573,11 @@ export class Ui {
       for (const el of [delay1, delay2]) {
         el.hidden = !v;
         if (!v) continue;
-        // A clock alone when Scheduled, as nothing is known of how late it is.
+        // Nothing is known of how late a Scheduled one is. The panel has room to say so, the card only for a clock.
+        const told = !v.live && el === delay1;
         const late = v.live ? v.late : undefined;
-        const text = late === undefined ? '' : lateShort(late);
-        const look = `delay ${late === undefined ? '' : mood(late)}`;
+        const text = told ? t.scheduledShort : late === undefined ? '' : lateShort(late);
+        const look = `delay ${told ? 'scheduled' : late === undefined ? '' : mood(late)}`;
         const key = [language, v.live, text].join('|');
         if (el.dataset.key !== key) {
           el.dataset.key = key;
