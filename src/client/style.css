@@ -59,8 +59,7 @@ img.logo { flex: none; display: block; }
 .dot.live { background: #1f9d5b; box-shadow: 0 0 0 3px rgb(31 157 91 / 0.2); }
 
 .head { display: flex; align-items: center; gap: 9px; padding: 12px 0 8px; }
-.head .named { flex: 1; min-width: 0; }
-.head small { display: block; color: var(--mute); font-size: 13px; }
+.code { padding: 1px 8px; border: 1.5px solid var(--ink); border-radius: 999px; background: #fff; color: var(--ink); font-size: 12.5px; font-weight: 700; line-height: 1.35; letter-spacing: 0; white-space: nowrap; vertical-align: 1.5px; }
 .icon { width: 36px; height: 36px; border-radius: 9px; display: grid; place-items: center; flex: none; }
 .icon:hover { background: var(--fill); }
 .icon svg { width: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -125,7 +124,8 @@ img.logo { flex: none; display: block; }
 .rows li.near > button:first-child { padding: 9px 0; }
 .near .name, .near .lines { display: flex; align-items: center; gap: 5px; }
 .near .name { justify-content: space-between; align-items: baseline; gap: 10px; }
-.near .name span, .near .lines { color: var(--mute); font-size: 13px; white-space: nowrap; }
+.near .code { padding: 0 6px; font-size: 11px; vertical-align: 1px; }
+.near .far, .near .lines { color: var(--mute); font-size: 13px; white-space: nowrap; }
 .near .lines { flex-wrap: wrap; margin: 3px 0; }
 .near .badge { min-width: 22px; height: 20px; padding: 0 5px; font-size: 11px; color: var(--on); }
 .near .when-due { white-space: nowrap; }

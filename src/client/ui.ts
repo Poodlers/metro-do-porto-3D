@@ -74,6 +74,11 @@ function codeText(s: Pick<Stop, 'id' | 'network'>): string | null {
   const code = stopCode(s);
   return code && (s.network === 'unir' ? t.unirStop : t.stcpStop)(code);
 }
+/** The code of a stop, to go after its name and a space that keeps it with the last word. */
+function codePill(s: Pick<Stop, 'id' | 'network'>): HTMLElement | null {
+  const code = stopCode(s);
+  return code ? h('span', { class: 'code', title: codeText(s) }, code) : null;
+}
 /** Waves for what is Live, a clock for what is only Scheduled. */
 function signal(live: boolean): HTMLElement {
   const label = live ? t.live : t.scheduled;
@@ -231,16 +236,15 @@ export class Ui {
   }
 
   private nearRow({ stop, metres }: NearStop, lines: Badge[]): NearRow {
-    const far = h('span', {}, metresText(metres));
+    const far = h('span', { class: 'far' }, metresText(metres));
     const due = h('small');
-    const code = stopCode(stop);
     const rest = lines.length - BADGES;
     const li = h('li', { class: 'with-star near' },
       h('button', { onclick: () => this.act.openStop(stop.id) },
         h('span', { class: 'mark' }, logo(stop.network)),
         h('span', { class: 'grow' },
-          h('span', { class: 'name' }, h('b', {}, stop.name), far),
-          h('span', { class: 'lines' }, code && h('span', {}, code), ...lines.slice(0, BADGES).map((l) => badge(l.line, l.color)), rest > 0 && h('span', {}, `+${rest}`)),
+          h('span', { class: 'name' }, h('span', {}, h('b', {}, stop.name), '\u00a0', codePill(stop)), far),
+          h('span', { class: 'lines' }, ...lines.slice(0, BADGES).map((l) => badge(l.line, l.color)), rest > 0 && h('span', {}, `+${rest}`)),
           due)),
       this.star(stop));
     return { li, far, due, said: '' };
@@ -430,7 +434,6 @@ export class Ui {
     this.peek(true);
     this.ride.hidden = true;
     this.search.value = '';
-    const code = codeText(stop);
     const list = h('ul', { class: 'rows' });
     const note = h('p', { class: 'note' }, ask ? t.asking : '');
     let drawn = '';
@@ -487,7 +490,7 @@ export class Ui {
         } else if (!ask || failed || fromStcp) scheduled();
       },
       null,
-      h('div', { class: 'head' }, this.back(), logo(stop.network, 24), h('div', { class: 'named' }, h('h2', {}, stop.name), code && h('small', {}, code)), this.star(stop)),
+      h('div', { class: 'head' }, this.back(), logo(stop.network, 24), h('h2', {}, `${stop.name}\u00a0`, codePill(stop)), this.star(stop)),
       list,
       note,
     );
