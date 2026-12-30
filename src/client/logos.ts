@@ -7,14 +7,19 @@ type Logo = 'metro' | 'stcp' | 'unir' | 'cp';
 /** Whose stops these are. STCP runs the historic trams, and metroBus is a service of the Metro's. */
 const OPERATOR: Record<Network, Logo> = { metro: 'metro', metrobus: 'metro', stcp: 'stcp', tram: 'stcp', unir: 'unir', cp: 'cp' };
 /** How many times wider than tall each logo is. */
-const RATIO: Record<Logo, number> = { metro: 1, stcp: 53 / 44, unir: 1.8, cp: 1 };
+const RATIO: Record<Logo, number> = { metro: 1, stcp: 53 / 44, unir: 2000 / 836, cp: 1 };
 
 export const logoFile = (n: Network) => `/logos/${OPERATOR[n]}.svg`;
 export const logoRatio = (n: Network) => RATIO[OPERATOR[n]];
 
+/** Wider logos are made smaller, to fit beside the others in a list. */
+const WIDEST = 1.8;
+
 /** The logo of a stop's operator, for next to its name. */
-export const logo = (n: Network, size = 20) =>
-  h('img', { class: 'logo', src: logoFile(n), alt: OPERATOR[n] === 'metro' ? 'Metro' : OPERATOR[n].toUpperCase(), width: Math.round(size * logoRatio(n)), height: size });
+export const logo = (n: Network, size = 20) => {
+  const width = Math.round(size * Math.min(WIDEST, logoRatio(n)));
+  return h('img', { class: 'logo', src: logoFile(n), alt: OPERATOR[n] === 'metro' ? 'Metro' : OPERATOR[n].toUpperCase(), width, height: Math.round(width / logoRatio(n)) });
+};
 
 /** Height of a logo before a name on the map, in pixels. */
 export const LOGO_HIGH = 15;
