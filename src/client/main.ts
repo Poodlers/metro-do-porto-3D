@@ -593,9 +593,10 @@ async function start(): Promise<void> {
     if (stop) openStop(String(stop.properties.id));
   });
   addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || !selected) return;
-    if (planning()) letGo();
-    else home();
+    if (e.key !== 'Escape') return;
+    if (planning()) {
+      if (selected) letGo();
+    } else if (selected || opened) home();
   });
   map.on('mousemove', (e) => (map.getCanvas().style.cursor = (planning() && planner!.cursor) || (overlay.pick(e.point.x, e.point.y) || (!planning() && layer.signAt(e.point.x, e.point.y)) ? 'pointer' : '')));
   for (const id of ['stops-rail', 'stops-bus', 'stops-unir', 'stops-tram']) map.on('mouseenter', id, () => (map.getCanvas().style.cursor = 'pointer'));
