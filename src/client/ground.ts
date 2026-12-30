@@ -116,3 +116,21 @@ export function overDeck(path: Path): [number, number] | null {
   const [a, b] = south ? [m + from, m + to] : [m - to, m - from];
   return [Math.max(0, a), Math.min(path.length, b)];
 }
+
+/** Pixels along a side of a tile of heights. */
+export const DEM = 256;
+/** What its colours stand for, in metres. In small steps, so that no spikes appear if a browser changes them a little. */
+export const HEIGHTS = { encoding: 'custom', redFactor: 1 / 4, greenFactor: 1 / 1024, blueFactor: 0, baseShift: 0 } as const;
+/** The colours of a tile of heights. */
+export function heights(z: number, x: number, y: number): Uint8ClampedArray<ArrayBuffer> {
+  const out = new Uint8ClampedArray(DEM * DEM * 4);
+  const all = 2 ** z;
+  for (let j = 0; j < DEM; j++) {
+    const lat = (Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + (j + 0.5) / DEM)) / all))) * 180) / Math.PI;
+    for (let i = 0; i < DEM; i++) {
+      const up = Math.round(hillAt([((x + (i + 0.5) / DEM) / all) * 360 - 180, lat]) * 1024);
+      out.set([up >> 8, up & 255, 0, 255], (j * DEM + i) * 4);
+    }
+  }
+  return out;
+}

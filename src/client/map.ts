@@ -7,7 +7,7 @@ import type { Path } from '../shared/geo.ts';
 import type { Stand } from '../shared/stands.ts';
 import { stopPoints, stripes, trackBeds, type Shown } from './lines.ts';
 import { addLogos, LOGO_HIGH, logoImage, logoRatio } from './logos.ts';
-import { facesHill, HILL_BOX, hillAt, risen } from './ground.ts';
+import { DEM, facesHill, HEIGHTS, heights, HILL_BOX, risen } from './ground.ts';
 import type { Roofs } from './roofs.ts';
 import type { VehicleLayer } from './layer.ts';
 
@@ -322,36 +322,19 @@ export function liftLine(map: MapLibre): void {
   }
 }
 
-const DEM = 256;
-/** A tile of heights, in the usual colours: red for 256 m, green for 1 m and blue for 1/256 m, from 32768 m down. */
-async function heights(z: number, x: number, y: number): Promise<ArrayBuffer> {
-  const canvas = new OffscreenCanvas(DEM, DEM);
-  const ctx = canvas.getContext('2d')!;
-  const image = ctx.createImageData(DEM, DEM);
-  const all = 2 ** z;
-  for (let j = 0; j < DEM; j++) {
-    const lat = (Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + (j + 0.5) / DEM)) / all))) * 180) / Math.PI;
-    for (let i = 0; i < DEM; i++) {
-      const up = 32768 + hillAt([((x + (i + 0.5) / DEM) / all) * 360 - 180, lat]);
-      image.data.set([up >> 8, up & 255, (up % 1) * 256, 255], (j * DEM + i) * 4);
-    }
-  }
-  ctx.putImageData(image, 0, 0);
-  return (await canvas.convertToBlob()).arrayBuffer();
-}
-
 /** The hill is there from this zoom up. */
 const HILL_FROM = 13;
 /** Raises the hills of Gaia and Porto. Only while they are in view, as the map is drawn in another way then. */
 export function raiseHill(map: MapLibre): void {
   addProtocol('hill', async ({ url }) => {
     const [z, x, y] = url.split('/').slice(-3).map(Number);
-    return { data: await heights(z, x, y) };
+    // Not by way of a canvas: browsers that guard against fingerprinting change its colours a little.
+    return { data: await createImageBitmap(new ImageData(heights(z, x, y), DEM, DEM)) };
   });
   const bounds = [...HILL_BOX] as [number, number, number, number];
-  map.addSource('hill', { type: 'raster-dem', tiles: ['hill://{z}/{x}/{y}'], tileSize: DEM, minzoom: 12, maxzoom: 14, encoding: 'terrarium' });
+  map.addSource('hill', { type: 'raster-dem', tiles: ['hill://{z}/{x}/{y}'], tileSize: DEM, minzoom: 12, maxzoom: 14, ...HEIGHTS });
   const first = map.getStyle().layers.find((l) => l.type === 'line')?.id;
-  map.addSource('hill-shade', { type: 'raster-dem', tiles: ['hill://{z}/{x}/{y}'], tileSize: DEM, minzoom: 12, maxzoom: 14, encoding: 'terrarium', bounds });
+  map.addSource('hill-shade', { type: 'raster-dem', tiles: ['hill://{z}/{x}/{y}'], tileSize: DEM, minzoom: 12, maxzoom: 14, ...HEIGHTS, bounds });
   map.addLayer({ id: 'hill-shade', type: 'hillshade', source: 'hill-shade', minzoom: HILL_FROM, paint: { 'hillshade-exaggeration': 0.45, 'hillshade-shadow-color': '#6d7466', 'hillshade-accent-color': '#8d9484', 'hillshade-highlight-color': '#ffffff' } }, first);
   const check = () => {
     const { clientWidth, clientHeight } = map.getCanvas();

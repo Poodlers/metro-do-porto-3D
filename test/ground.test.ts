@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import BRIDGE from '../src/client/bridge.json';
-import { deckAt, facesHill, ground, hillAt, onLowerDeck, overDeck, risen, standing } from '../src/client/ground.ts';
+import { deckAt, DEM, facesHill, ground, HEIGHTS, heights, hillAt, onLowerDeck, overDeck, risen, standing } from '../src/client/ground.ts';
 import { stretches } from '../src/client/lines.ts';
 import { Path } from '../src/shared/geo.ts';
 import type { LonLat } from '../src/shared/types.ts';
@@ -84,4 +84,23 @@ test('The hill is raised only when the camera may see it', () => {
   expect(facesHill([-8.629, 41.158], 0, 60, 800)).toBe(false);
   // From Marquês, looking away from it.
   expect(facesHill([-8.6043, 41.1610], 0, 60, 500)).toBe(false);
+});
+
+test('Tiles of heights hold the hill, in steps too small for spikes', () => {
+  const { redFactor, greenFactor } = HEIGHTS;
+  const z = 14;
+  let top = 0;
+  for (let x = 7799; x <= 7801; x++) for (let y = 6133; y <= 6137; y++) {
+    const tile = heights(z, x, y);
+    let off = 0;
+    for (let p = 0; p < DEM * DEM; p += 7) {
+      const lat = (Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + (Math.floor(p / DEM) + 0.5) / DEM)) / 2 ** z))) * 180) / Math.PI;
+      const up = tile[p * 4] * redFactor + tile[p * 4 + 1] * greenFactor;
+      off = Math.max(off, Math.abs(up - hillAt([((x + ((p % DEM) + 0.5) / DEM) / 2 ** z) * 360 - 180, lat])));
+      top = Math.max(top, up);
+    }
+    expect(off).toBeLessThan(0.001);
+  }
+  expect(top).toBeGreaterThan(50);
+  expect(redFactor + greenFactor).toBeLessThan(0.3);
 });
