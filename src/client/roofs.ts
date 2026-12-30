@@ -1,6 +1,7 @@
 import type { Map as MapLibre } from 'maplibre-gl';
 import { inTunnel, type Path } from '../shared/geo.ts';
 import type { Day, LonLat } from '../shared/types.ts';
+import { LANDMARKS } from './sights.ts';
 
 const CELL = 0.001;
 const STEP = 5;
@@ -12,7 +13,7 @@ type Ring = LonLat[];
 interface Part {
   type: 'Feature';
   id: number;
-  properties: { height: number; roof: boolean };
+  properties: { height: number; roof: boolean; landmark: string };
   geometry: { type: 'Polygon'; coordinates: Ring[] };
 }
 
@@ -47,16 +48,23 @@ export function inside([x, y]: LonLat, rings: Ring[]): boolean {
   return within;
 }
 
-/** Finds "buildings" that Vehicles drive through: station roofs and covered terminals, which should not be solid. */
+/** The name of the landmark that a building of the map is a plain version of, or ''. */
+function landmarkOf([outline]: Ring[]): string {
+  const middle = (i: 0 | 1) => (Math.min(...outline.map((p) => p[i])) + Math.max(...outline.map((p) => p[i]))) / 2;
+  return LANDMARKS.find((l) => l.ground && inside([middle(0), middle(1)], [l.ground]))?.name ?? '';
+}
+
+/** Finds "buildings" that Vehicles drive through: station roofs and covered terminals, which should not be solid. And those
+ * that stand for a landmark we have a model of. */
 export class Roofs {
   private grid = new Map<string, LonLat[]>();
   private seen = new Set<string>();
   /** Features looked at already, by tile. Reading their outlines again would take most of the time. */
   private done = new Set<string>();
   private parts = new Map<number, Part[]>();
-  /** Parts of features with a roof in them, not yet taken to be drawn. */
+  /** Parts of features with a roof or landmark in them, not yet taken to be drawn. */
   private waiting: Part[] = [];
-  /** Map features with at least one roof in them. */
+  /** Map features with at least one roof or landmark in them. */
   readonly ids = new Set<number>();
 
   constructor(
@@ -102,7 +110,7 @@ export class Roofs {
 
   /**
    * Looks at buildings that have loaded since last time. Returns true when there is something new to draw.
-   * The map data joins neighbouring buildings of equal height into one feature, so a feature with a roof in it
+   * The map data joins neighbouring buildings of equal height into one feature, so a feature with one of these in it
    * is to be taken off the map whole, and `take` has what to draw instead. One scan at a time.
    */
   async scan(map: MapLibre): Promise<boolean> {
@@ -122,12 +130,13 @@ export class Roofs {
         if (this.seen.has(key)) continue;
         this.seen.add(key);
         const roof = this.crossed(rings);
-        const part: Part = { type: 'Feature', id: this.seen.size, properties: { height: Number(f.properties.render_height) || 6, roof }, geometry: { type: 'Polygon', coordinates: rings } };
+        const landmark = landmarkOf(rings);
+        const part: Part = { type: 'Feature', id: this.seen.size, properties: { height: Number(f.properties.render_height) || 6, roof, landmark }, geometry: { type: 'Polygon', coordinates: rings } };
         const known = this.parts.get(f.id) ?? [];
         known.push(part);
         this.parts.set(f.id, known);
         if (this.ids.has(f.id)) this.waiting.push(part);
-        else if (roof) {
+        else if (roof || landmark) {
           this.ids.add(f.id);
           this.waiting = this.waiting.concat(known);
         }

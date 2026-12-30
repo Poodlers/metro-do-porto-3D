@@ -311,6 +311,13 @@ export async function showRoofs(map: MapLibre, roofs: Roofs): Promise<void> {
   map.setFilter('buildings', without(roofs.ids));
 }
 
+const replaced: string[] = [];
+/** Takes the plain blocks off the map that a landmark stands for, now that it can be seen. */
+export function hideBlocks(map: MapLibre, landmark: string): void {
+  replaced.push(landmark);
+  map.setFilter('buildings-apart', ['all', ['!', ['get', 'roof']], ['!', ['in', ['get', 'landmark'], ['literal', replaced]]]]);
+}
+
 /** Highlights one whole route, or none. */
 export function showRoute(map: MapLibre, pts: LonLat[] | null, color = ''): void {
   (map.getSource('route') as unknown as Setter).setData(

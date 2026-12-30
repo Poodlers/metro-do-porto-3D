@@ -26,6 +26,18 @@ it('finds buildings a route passes through on the surface, but not those above i
   expect(roofs.take()).toHaveLength(1);
 });
 
+it('takes the block off the map where a landmark with its own model stands, but not its neighbours', async () => {
+  const roofs = new Roofs({ shapes: [] } as unknown as Day, []);
+  const around = (lon: number, lat: number) => [[lon - 1e-4, lat - 1e-4], [lon + 1e-4, lat - 1e-4], [lon + 1e-4, lat + 1e-4], [lon - 1e-4, lat + 1e-4], [lon - 1e-4, lat - 1e-4]];
+  // The tower of the Clérigos, a shop across the street that the data joined to it, and Casa da Música.
+  const joined = { id: 1, properties: { render_height: 40 }, geometry: { type: 'MultiPolygon', coordinates: [[around(-8.61463, 41.14566)], [around(-8.6139, 41.1454)]] } };
+  const hall = { id: 2, properties: { render_height: 40 }, geometry: { type: 'Polygon', coordinates: [around(-8.63077, 41.15888)] } };
+  const other = { id: 3, properties: { render_height: 5 }, geometry: { type: 'Polygon', coordinates: [around(-8.6, 41.15)] } };
+  expect(await roofs.scan({ querySourceFeatures: () => [joined, hall, other] } as never)).toBe(true);
+  expect([...roofs.ids]).toEqual([1, 2]);
+  expect(roofs.take().map((b) => [b.properties.landmark, b.properties.roof])).toEqual([['clerigos', false], ['', false], ['casa-da-musica', false]]);
+});
+
 it('does not read a building again that it has looked at in the same tile', async () => {
   const pts: LonLat[] = [[-8.61, 41.15], [-8.6, 41.15]];
   const roofs = new Roofs({ shapes: [{ pts, tunnels: [] }] } as unknown as Day, [new Path(pts)]);

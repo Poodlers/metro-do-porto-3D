@@ -105,6 +105,8 @@ A live bus reports about every 10 seconds, some 15 seconds after the fact. Where
 | `npx tsx scripts/fetch-planner.ts` | Refreshes the places and footpaths of the Trip Planner from OpenStreetMap |
 | `blender --background --factory-startup --python models/build.py` | Rebuilds the vehicle models |
 | `blender --background --factory-startup --python models/monument.py` | Rebuilds the monument of the Rotunda da Boavista |
+| `blender --background --factory-startup --python models/casa_da_musica.py` | Rebuilds Casa da Música |
+| `blender --background --factory-startup --python models/clerigos.py` | Rebuilds the church and tower of the Clérigos |
 
 ## Credits
 
@@ -123,3 +125,4 @@ A live bus reports about every 10 seconds, some 15 seconds after the fact. Where
 - The three who travel in the Trip Planner's animations are our own designs, built in Blender too. The dragon is a fan's nod to FC Porto's mascot: this site has nothing to do with the club, nor is it endorsed by it.
 - The vehicle models are our own, built in Blender from photographs and published dimensions.
 - So is the Monument to the Heroes of the Peninsular War (by José Marques da Silva and Alves de Sousa), sculpted by a script after [photographs on Wikimedia Commons](https://commons.wikimedia.org/wiki/Category:Monumento_aos_Her%C3%B3is_da_Guerra_Peninsular_(Porto)); none of them is part of the model. The model is 39 m tall, as measured from those photographs, not the 45 m often quoted; the map draws it twice as large.
+- And so are Casa da Música (by OMA, Rem Koolhaas and Ellen van Loon) and the church and tower of the Clérigos (by Nicolau Nasoni), built by scripts after photographs on Wikimedia Commons ([hall](https://commons.wikimedia.org/wiki/Category:Exterior_of_Casa_da_M%C3%BAsica), [tower](https://commons.wikimedia.org/wiki/Category:Torre_dos_Cl%C3%A9rigos)) and their outlines in OpenStreetMap. The tower comes to about 56 m from those photographs, not the 75 m often quoted, and stands 5 m taller here because the map has no slope to put it on.
