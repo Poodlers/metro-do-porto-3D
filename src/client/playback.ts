@@ -7,7 +7,7 @@ import { away } from '../shared/stands.ts';
 import { doorBy, eastOf, floorOf, lonLat, platformAt, progressOn, wayAcross, type PlatformId, type Way } from '../shared/trindade.ts';
 import { besideDriver, inStreet, isBus, type LonLat, type Model } from '../shared/types.ts';
 import { AVATAR_IDS, pickedAvatar, type AvatarId } from './avatars.ts';
-import { SEAT_IN, type Room } from './cabin.ts';
+import { around, SEAT_IN, type Room } from './cabin.ts';
 import { between, blend, Camera, METRES, mix, shot, turnTo, USUAL, zoomAt, type Spot, type View } from './camera.ts';
 import { clockText } from './clock.ts';
 import { CONSISTS, DOORS, lengthOf, OPENINGS } from './consist.ts';
@@ -426,7 +426,8 @@ export class Playback {
     const ahead = far ? ease(seconds, BOARD.step[1], BOARD.step[1] + 0.6) : 0;
     const greets: Inside = far ? [driver + 0.2, -0.35, floor] : inside;
     const walks = (go > 0 && go < 1 && !on.platform) || (step > 0 && step < 1) || (ahead > 0 && ahead < 1) || aisle > 0;
-    const spot = aisle > 0 ? place(frame, [mix(greets[0], window, aisle), mix(greets[1], s * AISLE, ease(aisle, 0, 0.3)), floor]).at : ahead > 0 ? place(frame, mixed(inside, greets, ahead)).at : step > 0 ? between(on.before, place(frame, inside).at, step) : between(from, on.before, go);
+    const along = (p: number): Inside => [mix(greets[0], window, p), mix(greets[1], s * AISLE, ease(p, 0, 0.3)), floor];
+    const spot = aisle > 0 ? place(frame, along(aisle)).at : ahead > 0 ? place(frame, mixed(inside, greets, ahead)).at : step > 0 ? between(on.before, place(frame, inside).at, step) : between(from, on.before, go);
     const up = mix(base, floor, ease(step * (CLEAR + side - 0.35), CLEAR - 0.75, CLEAR - 0.1));
     const inwards = on.out + 180;
     const greeting = driver !== null && step >= 1 && aisle === 0 && (!far || ahead >= 1);
@@ -441,8 +442,8 @@ export class Playback {
       // From the side, with the two of them face to face; then along to his seat.
       const rest = ease(seconds, settled, length);
       const eye = mixed([Math.min(greets[0], driver) - 1.5 - 0.7 * this.back, -0.5, floor + 1.6], this.seatEye(room, size), rest);
-      // Over the seats across the aisle, for him to pass.
-      eye[1] = mix(mix(-0.5, -s * 0.85, ease(rest, 0, 0.3)), -s * 0.55, ease(rest, 0.7, 1));
+      // Over the seats across the aisle, for him to pass. Out of his way too when he comes forward to the driver.
+      eye[1] = mix(mix(far ? mix(-1, -0.5, ahead) : -0.5, -s * 0.85, ease(rest, 0, 0.3)), -s * 0.55, ease(rest, 0.7, 1));
       const follow = ease(seconds, settled, settled + 0.6);
       const middle = place(frame, [(greets[0] + driver) / 2, (greets[1] + side - 0.5) / 2, 0]).at;
       return { view: shot(place(frame, eye), { at: between(middle, spot, follow), up: floor + mix(1.15, tallness, follow) }, high, INDOORS), footing, pace: 10 };
@@ -450,8 +451,13 @@ export class Playback {
     // In after him before the doors shut.
     const enter = ease(seconds, settled - 0.5, settled + 0.75);
     const rest = ease(seconds, settled + 0.6, length);
-    const within: Inside = [door, s * (side - 0.45), floor + 1.6];
-    const eye = rest > 0 ? mixed(within, this.seatEye(room, size), rest) : mixed(outside, within, enter);
+    // Then round him, never through him: he may walk either way from the door.
+    const [seat, him, then] = [this.seatEye(room, size), along(aisle), along(ease(settled + 0.6, settled, length))];
+    const [dx, dy] = around([door - then[0], s * (side - 0.45) - then[1]], [seat[0] - window, seat[1] - s * AISLE], rest, s, window > door);
+    const wall = side - 0.15;
+    const by = rest > 0 ? him : then;
+    const within: Inside = [by[0] + dx, clamp(by[1] + dy, -wall, wall), mix(floor + 1.6, seat[2], rest)];
+    const eye = rest > 0 ? within : mixed(outside, within, enter);
     const aim: Spot = { at: between(place(frame, [door, s * side, 0]).at, spot, ease(seconds, 0.2, 1.8)), up: up + tallness };
     return { view: shot(place(frame, eye), aim, high, mix(USUAL, INDOORS, near)), footing, pace: 10 };
   }

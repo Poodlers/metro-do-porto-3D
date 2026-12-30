@@ -44,6 +44,22 @@ const THICK = 0.05;
 /** Metres from the wall to the middle of a seat beside it. */
 export const SEAT_IN = 0.50;
 const WINDOW_WIDE = 1.5;
+/** Metres the camera keeps from the middle of him inside. Any nearer, and it would look into his head. */
+export const APART = 0.95;
+
+type Flat = [x: number, y: number];
+/**
+ * Where the camera is, seen from him, on its way from the door to the place before his seat: in a circle round him,
+ * past his front if he walks towards the rear, and else behind his back and across the aisle to get ahead of him.
+ * `side` is that of the door, `part` how far it has come.
+ */
+export function around(from: Flat, to: Flat, part: number, side: 1 | -1, onwards: boolean): Flat {
+  const [a, b] = [from, to].map(([x, y]) => Math.atan2(side * y, x));
+  const angle = a + (b + (onwards ? 2 * Math.PI : 0) - a) * part;
+  const [near, far] = [Math.max(APART, Math.hypot(...from)), Math.max(APART, Math.hypot(...to))];
+  const r = near + (far - near) * part ** 2;
+  return [Math.cos(angle) * r, side * Math.sin(angle) * r];
+}
 
 /** What a doorway or window cuts out of the side of the Vehicle: whatever is on the inner side of all of these. */
 export const cutPlanes = Array.from({ length: 5 }, () => new THREE.Plane(new THREE.Vector3(0, 0, 1), 1e9));
