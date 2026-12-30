@@ -58,7 +58,7 @@ export interface Script {
 }
 
 /** Seconds each thing takes. While he greets, boards and the like, the clock stands still. */
-const TAKES = { greet: 3, down: 2.2, arrive: 3, board: 4.2, hello: 1.4, alight: 3.6, cross: 2.2, up: 2, cheer: 4 };
+const TAKES = { greet: 3, down: 2.2, arrive: 3, board: 4.2, hello: 1.4, alight: 3.6, off: 2.8, out: 2, cross: 2.2, up: 2, cheer: 4 };
 /** Seconds inside, at the window and going out of it, on the first ride; and how much of that on the others. */
 const WINDOW = { sit: 1.5, gaze: 1.3, out: 1.4 };
 const AGAIN = 0.65;
@@ -105,6 +105,12 @@ function crossing(from: RideLeg, to: RideLeg): number {
   if (inStreet(to.pattern.network)) return 0;
   const [a, b] = [platformAt(from, 'off'), platformAt(to, 'on')];
   return a && b ? lasting(wayAcross(a, doorBy(a), b, doorBy(b))) : TAKES.cross;
+}
+
+/** Seconds it takes to get off: until he is out, if he walks on across at once, and otherwise until he is beside the sign. */
+function gettingOff(l: RideLeg, next: Journey['legs'][number] | undefined): number {
+  if (next?.kind === 'ride' && crossing(l, next) && ((platformAt(l, 'off') && platformAt(next, 'on')) || isUnder(l, 'off') === isUnder(next, 'on'))) return TAKES.out;
+  return inStreet(l.pattern.network) ? TAKES.off : TAKES.alight;
 }
 
 /** Starts and stops gently. Gives how far along, from 0 to 1. */
@@ -250,8 +256,8 @@ function write(j: Journey): Beat[] {
     const moving = clamp(8 + 4 * Math.sqrt((there - clock) / 60), 10, 36);
     add('ride', i, moving + standing(at.length - 2) * (at.length - 2), clock, there);
     beats[beats.length - 1].way = { at, clock: (x, leaving) => timeAt(l.trip, l.pattern, x, leaving) + l.shift, stretches: paced(at, moving) };
-    add('alight', i, TAKES.alight, there, l.end);
     const on = j.legs[i + 1]?.kind === 'wait' ? j.legs[i + 2] : j.legs[i + 1];
+    add('alight', i, gettingOff(l, on), there, l.end);
     if (isUnder(l, 'off') && on?.kind !== 'ride') add('up', i, TAKES.up, l.end);
   });
   add('cheer', j.legs.length - 1, TAKES.cheer, j.end);

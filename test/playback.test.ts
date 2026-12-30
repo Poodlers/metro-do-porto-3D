@@ -222,3 +222,9 @@ it('takes longer to change at Trindade than elsewhere, and needs no other stairs
   expect(lasting(s, 'cross')).toBeGreaterThan(6);
   expect(lasting(s, 'cross')).toBeLessThan(14.5);
 });
+
+it('walks on as soon as he is out when he changes on the level, without waiting for the doors', () => {
+  const change = scriptOf(journey(ride(min(7), min(20)), wait(min(20), min(26)), ride(min(26), min(40))));
+  expect(lasting(change, 'alight')).toBeLessThan(2.3);
+  expect(lasting(change, 'alight', 1)).toBeGreaterThan(3);
+});
