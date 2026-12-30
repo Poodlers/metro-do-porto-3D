@@ -1,4 +1,4 @@
-import { AttributionControl, type GeoJSONSource, Map as MapLibre, NavigationControl, setWorkerCount, setWorkerUrl, type ExpressionSpecification, type FillExtrusionLayerSpecification, type LayerSpecification, type StyleSpecification } from 'maplibre-gl';
+import { addProtocol, AttributionControl, type GeoJSONSource, Map as MapLibre, NavigationControl, setWorkerCount, setWorkerUrl, type ExpressionSpecification, type FillExtrusionLayerSpecification, type LayerSpecification, type StyleSpecification } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import { COLORS } from '../shared/names.ts';
@@ -7,6 +7,7 @@ import type { Path } from '../shared/geo.ts';
 import type { Stand } from '../shared/stands.ts';
 import { stopPoints, stripes, trackBeds, type Shown } from './lines.ts';
 import { addLogos, LOGO_HIGH, logoImage, logoRatio } from './logos.ts';
+import { facesHill, HILL_BOX, hillAt, risen } from './ground.ts';
 import type { Roofs } from './roofs.ts';
 import type { VehicleLayer } from './layer.ts';
 
@@ -225,6 +226,28 @@ export function addLayers(map: MapLibre, vehicles: VehicleLayer): void {
       'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 10, 1.3, 14, 2.6],
     },
   });
+  // The stop whose arrivals are open, over all the others and seen from any distance.
+  map.addLayer({
+    id: 'picked-ring', type: 'circle', source: 'picked',
+    paint: {
+      'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, 7, 15, 11, 18, 20],
+      'circle-color': ['get', 'color'], 'circle-opacity': 0.22, 'circle-stroke-color': ['get', 'color'],
+      'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 11, 2.5, 16, 4.5],
+      'circle-pitch-alignment': 'map',
+    },
+  });
+  map.addLayer(vehicles);
+  // Station roofs and covered terminals: a canopy to see through, with nothing underneath.
+  map.addLayer({
+    id: 'roofs', type: 'fill-extrusion', source: 'apart', minzoom: 14.5, filter: ['get', 'roof'],
+    paint: {
+      'fill-extrusion-color': '#c9d0d6',
+      'fill-extrusion-height': ['max', 5.6, ['get', 'height']],
+      'fill-extrusion-base': ['-', ['max', 5.6, ['get', 'height']], 0.4],
+      'fill-extrusion-opacity': 0.3,
+    },
+  });
+  // Last of all, so that no model cuts off the name of a stop.
   const font = ['Noto Sans Bold'];
   for (const [id, network, minzoom, ink] of [['names-unir', 'unir', 16.8, '#a03c1c'], ['names-bus', 'stcp', 16.4, '#14598a'], ['names-tram', 'tram', 15.2, '#6f3f0c']] as const)
     map.addLayer({
@@ -237,33 +260,11 @@ export function addLayers(map: MapLibre, vehicles: VehicleLayer): void {
     layout: { 'text-field': ['get', 'name'], 'text-font': font, 'text-size': ['interpolate', ['linear'], ['zoom'], 12, 11, 16, 14], 'icon-size': ['interpolate', ['linear'], ['zoom'], 12, 1, 16, 14 / 11], ...labelled },
     paint: { 'text-color': '#16191d', 'text-halo-color': '#ffffff', 'text-halo-width': 1.6, ...besideSign },
   });
-  // The stop whose arrivals are open, over all the others and seen from any distance.
-  map.addLayer({
-    id: 'picked-ring', type: 'circle', source: 'picked',
-    paint: {
-      'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, 7, 15, 11, 18, 20],
-      'circle-color': ['get', 'color'], 'circle-opacity': 0.22, 'circle-stroke-color': ['get', 'color'],
-      'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 11, 2.5, 16, 4.5],
-      'circle-pitch-alignment': 'map',
-    },
-  });
   map.addLayer({
     id: 'picked-name', type: 'symbol', source: 'picked',
     // It keeps its place whatever else is there, and its usual name gives way to it.
     layout: { 'text-field': ['get', 'name'], 'text-font': font, 'text-size': 17, 'icon-size': 17 / 11, 'text-allow-overlap': true, 'icon-allow-overlap': true, ...labelled },
     paint: { 'text-color': '#16191d', 'text-halo-color': '#ffffff', 'text-halo-width': 2.4, ...besideSign },
-  });
-  // After every label, so that no name is written across a Vehicle.
-  map.addLayer(vehicles);
-  // Station roofs and covered terminals: a canopy to see through, with nothing underneath.
-  map.addLayer({
-    id: 'roofs', type: 'fill-extrusion', source: 'apart', minzoom: 14.5, filter: ['get', 'roof'],
-    paint: {
-      'fill-extrusion-color': '#c9d0d6',
-      'fill-extrusion-height': ['max', 5.6, ['get', 'height']],
-      'fill-extrusion-base': ['-', ['max', 5.6, ['get', 'height']], 0.4],
-      'fill-extrusion-opacity': 0.3,
-    },
   });
 }
 
@@ -309,6 +310,59 @@ export async function showRoofs(map: MapLibre, roofs: Roofs): Promise<void> {
   for (let i = 0; i < parts.length; i += BATCH) await apart.updateData({ add: parts.slice(i, i + BATCH) });
   // Only now, so that no building is ever missing.
   map.setFilter('buildings', without(roofs.ids));
+}
+
+/** Takes line D off the ground where the bridge carries it, as that rises. */
+export function liftLine(map: MapLibre): void {
+  const left: ExpressionSpecification = ['case', ['boolean', ['get', 'bridge'], false], 0, 1];
+  const over = (from: number, to: number, before: number): ExpressionSpecification => ['interpolate', ['linear'], ['zoom'], from, before, to, left];
+  for (const l of map.getStyle().layers) {
+    if (l.type !== 'line' || !['beds', 'stripes', 'plan-rides'].includes(l.source)) continue;
+    map.setPaintProperty(l.id, 'line-opacity', l.id === 'beds' ? over(14, 14.8, 0) : l.source === 'beds' ? over(17, 18, 0) : over(BUILDINGS_FROM, BUILDINGS_FROM + BUILDINGS_RISE, 1));
+  }
+}
+
+const DEM = 256;
+/** A tile of heights, in the usual colours: red for 256 m, green for 1 m and blue for 1/256 m, from 32768 m down. */
+async function heights(z: number, x: number, y: number): Promise<ArrayBuffer> {
+  const canvas = new OffscreenCanvas(DEM, DEM);
+  const ctx = canvas.getContext('2d')!;
+  const image = ctx.createImageData(DEM, DEM);
+  const all = 2 ** z;
+  for (let j = 0; j < DEM; j++) {
+    const lat = (Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + (j + 0.5) / DEM)) / all))) * 180) / Math.PI;
+    for (let i = 0; i < DEM; i++) {
+      const up = 32768 + hillAt([((x + (i + 0.5) / DEM) / all) * 360 - 180, lat]);
+      image.data.set([up >> 8, up & 255, (up % 1) * 256, 255], (j * DEM + i) * 4);
+    }
+  }
+  ctx.putImageData(image, 0, 0);
+  return (await canvas.convertToBlob()).arrayBuffer();
+}
+
+/** The hill is there from this zoom up. */
+const HILL_FROM = 13;
+/** Raises the hill of Gaia. Only while it is in view, as the map is drawn in another way then. */
+export function raiseHill(map: MapLibre): void {
+  addProtocol('hill', async ({ url }) => {
+    const [z, x, y] = url.split('/').slice(-3).map(Number);
+    return { data: await heights(z, x, y) };
+  });
+  const bounds = [...HILL_BOX] as [number, number, number, number];
+  map.addSource('hill', { type: 'raster-dem', tiles: ['hill://{z}/{x}/{y}'], tileSize: DEM, minzoom: 12, maxzoom: 14, encoding: 'terrarium' });
+  const first = map.getStyle().layers.find((l) => l.type === 'line')?.id;
+  map.addSource('hill-shade', { type: 'raster-dem', tiles: ['hill://{z}/{x}/{y}'], tileSize: DEM, minzoom: 12, maxzoom: 14, encoding: 'terrarium', bounds });
+  map.addLayer({ id: 'hill-shade', type: 'hillshade', source: 'hill-shade', minzoom: HILL_FROM, paint: { 'hillshade-exaggeration': 0.45, 'hillshade-shadow-color': '#6d7466', 'hillshade-accent-color': '#8d9484', 'hillshade-highlight-color': '#ffffff' } }, first);
+  const check = () => {
+    const { clientWidth, clientHeight } = map.getCanvas();
+    const { lng, lat } = map.getCenter();
+    const seen = map.getZoom() >= HILL_FROM && facesHill([lng, lat], map.getBearing(), map.getPitch(), Math.max(clientWidth, clientHeight) / pixelsPerMetre(map.getZoom()));
+    if (seen === risen.hill) return;
+    risen.hill = seen;
+    map.setTerrain(seen ? { source: 'hill', exaggeration: 1 } : null);
+  };
+  map.on('move', check);
+  check();
 }
 
 const replaced: string[] = [];

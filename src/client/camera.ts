@@ -101,9 +101,10 @@ export class Camera {
     this.now = this.lag = null;
   }
 
-  /** Looks at something. `scene` tells one scene from the next; `passed` is in seconds. */
-  look(view: View, scene: number, passed: number): void {
+  /** Looks at something. `scene` tells one scene from the next; `passed` is in seconds; `base` is how high the ground is there. */
+  look(view: View, scene: number, passed: number, base = 0): void {
     const to = exact(view);
+    to.up += base;
     const old = this.now;
     if (!old) this.now = to;
     else {

@@ -1,8 +1,9 @@
 import type { Map as MapLibre } from 'maplibre-gl';
 import { lengthOf } from './consist.ts';
 import { badgeText, type Vehicle } from './fleet.ts';
-import { isBus } from '../shared/types.ts';
+import { isBus, type LonLat } from '../shared/types.ts';
 import { clarity } from './fog.ts';
+import { deckAt, risen, standing } from './ground.ts';
 import { enlarge, MODELS_FROM } from './layer.ts';
 import { pixelRatio, pixelsPerMetre } from './map.ts';
 
@@ -62,6 +63,8 @@ export class Overlay {
   constructor(
     private canvas: HTMLCanvasElement,
     private map: MapLibre,
+    /** Where a place above the ground is on screen. */
+    private above: (at: LonLat, up: number) => { x: number; y: number },
   ) {
     this.ctx = canvas.getContext('2d')!;
   }
@@ -93,7 +96,11 @@ export class Overlay {
       if (distance > reach) continue;
       const clear = v.key === followed ? 1 : clarity(distance, zoom);
       if (!clear) continue;
-      const p = map.project(v.at);
+      const place = (at: LonLat) => {
+        const deck = models && v.network === 'metro' && risen.bridge ? deckAt(at) : null;
+        return deck === null ? map.project(at) : this.above(at, standing(v, at));
+      };
+      const p = place(v.at);
       if (p.x < -60 || p.y < -60 || p.x > w + 60 || p.y > h + 60) continue;
       ctx.globalAlpha = clear;
       const pts: [number, number][] = [[p.x, p.y]];
@@ -109,7 +116,7 @@ export class Overlay {
         if (models) {
           const half = (lengthOf(v.model) / 2) * enlarge(zoom, v);
           for (const f of [-0.9, -0.45, 0.45, 0.9]) {
-            const q = map.project(v.path.at(v.motion.m + half * f));
+            const q = place(v.path.at(v.motion.m + half * f));
             pts.push([q.x, q.y]);
           }
         }

@@ -12,7 +12,7 @@ import { MODELS_FROM, VehicleLayer } from './layer.ts';
 import { HereControl, type Whereabouts } from './here.ts';
 import { language, rememberedLanguage, setLanguage, t, type Language } from './i18n.ts';
 import { NETWORKS } from './lines.ts';
-import { addLayers, createMap, pixelsPerMetre, seeThrough, showConstruction, showNetworks, showPickedStop, showRoofs, showRoute, showRoutes } from './map.ts';
+import { addLayers, createMap, pixelsPerMetre, raiseHill, seeThrough, showConstruction, showNetworks, showPickedStop, showRoofs, showRoute, showRoutes } from './map.ts';
 import { Roofs } from './roofs.ts';
 import { standsOf, type Stand } from '../shared/stands.ts';
 import { Overlay } from './overlay.ts';
@@ -141,7 +141,7 @@ const ui = new Ui({
     else on.add(n);
     remember('off', NETWORKS.map((x) => x.id).filter((x) => !on.has(x)));
     showNetworks(map, on);
-    layer.stands = shownStands();
+    showStands();
   },
   pick(n, id) {
     filter.toggle(n, id);
@@ -165,9 +165,14 @@ function room() {
 function drawRoutes(): void {
   if (!day || !fleet) return;
   served = showRoutes(map, day, fleet.paths, stands, (p) => filter.route(p));
-  layer.stands = shownStands();
+  showStands();
 }
 
+function showStands(): void {
+  layer.stands = shownStands();
+  // Does what is shown of line D cross the bridge?
+  layer.landmarks.lined = planning() ? planner!.overBridge() : on.has('metro') && !!day?.patterns.some((p) => p.network === 'metro' && p.line === 'D' && filter.route(p));
+}
 const shownStands = () => planning() ? planner!.stops().flatMap((id) => stands.get(id) ?? []) : [...stands.values()].filter((s) => on.has(s.network) && served.has(s.id));
 
 /** Switches between the live map and the Trip Planner. The live map is left as it was, to come back to. */
@@ -198,7 +203,7 @@ function setMode(plan: boolean): void {
     // Following a Vehicle in the Trip Planner has put its own page here.
     else if (day && !ui.searching) home();
   }
-  layer.stands = shownStands();
+  showStands();
   markStop();
   placed = 0;
   map.setPadding(room());
@@ -516,8 +521,9 @@ async function start(): Promise<void> {
   speak(language);
   layer = new VehicleLayer();
   addLayers(map, layer);
+  raiseHill(map);
   showNetworks(map, on);
-  overlay = new Overlay($<HTMLCanvasElement>('overlay'), map);
+  overlay = new Overlay($<HTMLCanvasElement>('overlay'), map, (at, up) => layer.screen(at, up));
   map.on('render', drawOverlay);
   planner = new TripPlanner(map, {
     late: () => { const now = clock.present && fleet && day && secondsInto(day); return now ? fleet!.lateness(now) : {}; },
@@ -531,7 +537,7 @@ async function start(): Promise<void> {
     },
     signAt: (stop) => stands.get(stop)?.at,
     wear: (id) => playback!.wear(id),
-    changed: () => { layer.stands = shownStands(); placed = 0; },
+    changed: () => { showStands(); placed = 0; },
     leave: letGo,
   });
   playback = new Playback(map, () => {

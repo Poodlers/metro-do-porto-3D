@@ -51,7 +51,7 @@ export function inside([x, y]: LonLat, rings: Ring[]): boolean {
 /** The name of the landmark that a building of the map is a plain version of, or ''. */
 function landmarkOf([outline]: Ring[]): string {
   const middle = (i: 0 | 1) => (Math.min(...outline.map((p) => p[i])) + Math.max(...outline.map((p) => p[i]))) / 2;
-  return LANDMARKS.find((l) => l.ground && inside([middle(0), middle(1)], [l.ground]))?.name ?? '';
+  return LANDMARKS.find((l) => l.ground?.some((ring) => inside([middle(0), middle(1)], [ring])))?.name ?? '';
 }
 
 /** Finds "buildings" that Vehicles drive through: station roofs and covered terminals, which should not be solid. And those

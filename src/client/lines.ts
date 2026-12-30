@@ -1,6 +1,7 @@
 import type { Feature, FeatureCollection, LineString } from 'geojson';
 import { inTunnel, Path } from '../shared/geo.ts';
 import { COLORS } from '../shared/names.ts';
+import { overDeck } from './ground.ts';
 import { isBus, type Day, type LonLat, type Network, type Pattern } from '../shared/types.ts';
 
 /** Says which routes to draw. */
@@ -10,14 +11,15 @@ type Lines = FeatureCollection<LineString>;
 const line = (coordinates: LonLat[], properties: object): Feature<LineString> => ({ type: 'Feature', properties, geometry: { type: 'LineString', coordinates } });
 const collect = (features: Feature<LineString>[]): Lines => ({ type: 'FeatureCollection', features });
 
-/** Splits a shape's visible part into stretches above and below ground. */
-function stretches(path: Path, tunnels: [number, number][], from: number, to: number): { pts: LonLat[]; tunnel: boolean }[] {
-  const cuts = [from, ...tunnels.flat().filter((m) => m > from && m < to), to];
-  const out: { pts: LonLat[]; tunnel: boolean }[] = [];
+/** Splits a shape's visible part into stretches above and below ground, and on the upper deck of the bridge. */
+export function stretches(path: Path, tunnels: [number, number][], from: number, to: number): { pts: LonLat[]; tunnel: boolean; bridge: boolean }[] {
+  const deck = overDeck(path);
+  const cuts = [from, ...[...tunnels.flat(), ...(deck ?? [])].filter((m) => m > from && m < to).sort((a, b) => a - b), to];
+  const out: { pts: LonLat[]; tunnel: boolean; bridge: boolean }[] = [];
   for (let i = 1; i < cuts.length; i++) {
     if (cuts[i] - cuts[i - 1] < 1) continue;
     const mid = (cuts[i] + cuts[i - 1]) / 2;
-    out.push({ pts: path.slice(cuts[i - 1], cuts[i]), tunnel: inTunnel(tunnels, mid) });
+    out.push({ pts: path.slice(cuts[i - 1], cuts[i]), tunnel: inTunnel(tunnels, mid), bridge: !!deck && deck[0] <= mid && mid <= deck[1] });
   }
   return out;
 }
@@ -27,7 +29,7 @@ export function trackBeds(day: Day, paths: Path[], shown: Shown): Lines {
   return collect(
     day.patterns
       .filter((p) => !isBus(p.network) && shown(p))
-      .flatMap((p) => stretches(paths[p.shape], day.shapes[p.shape].tunnels, ...p.visible).map((s) => line(s.pts, { network: p.network, tunnel: s.tunnel }))),
+      .flatMap((p) => stretches(paths[p.shape], day.shapes[p.shape].tunnels, ...p.visible).map((s) => line(s.pts, { network: p.network, tunnel: s.tunnel, bridge: s.bridge }))),
   );
 }
 
@@ -48,7 +50,7 @@ export function stripes(day: Day, paths: Path[], shown: Shown): Lines {
     if (seen.has(key)) continue;
     seen.add(key);
     const color = p.network === 'cp' ? COLORS.cp : p.color;
-    for (const s of stretches(paths[p.shape], day.shapes[p.shape].tunnels, ...p.visible)) out.push(line(s.pts, { network: p.network, color, slot: 0, sharing: 0, both: false, tunnel: s.tunnel }));
+    for (const s of stretches(paths[p.shape], day.shapes[p.shape].tunnels, ...p.visible)) out.push(line(s.pts, { network: p.network, color, slot: 0, sharing: 0, both: false, tunnel: s.tunnel, bridge: s.bridge }));
   }
   return collect(out);
 }
@@ -96,7 +98,7 @@ function branches(day: Day, paths: Path[], shown: Shown, drawn: Traced[]): Featu
       else if (start !== null) {
         const end = Math.min(m, path.length);
         if (end - start > 25)
-          for (const s of stretches(path, day.shapes[p.shape].tunnels, start, end)) out.push(line(s.pts, { network: 'metro', color: p.color, slot: 0, sharing: 1, both: false, tunnel: s.tunnel }));
+          for (const s of stretches(path, day.shapes[p.shape].tunnels, start, end)) out.push(line(s.pts, { network: 'metro', color: p.color, slot: 0, sharing: 1, both: false, tunnel: s.tunnel, bridge: s.bridge }));
         start = null;
       }
     }
@@ -143,7 +145,7 @@ function oneWay(day: Day, lines: Traced[], opposite: Traced[], returning: boolea
     const flush = (m: number) => {
       if (m - start < 1 || (now.both && returning)) return;
       for (const s of stretches(own.path, day.shapes[own.p.shape].tunnels, start, m))
-        out.push(line(now.both ? between(s.pts, other!) : s.pts, { network: 'metro', color: own.p.color, ...now, tunnel: s.tunnel }));
+        out.push(line(now.both ? between(s.pts, other!) : s.pts, { network: 'metro', color: own.p.color, ...now, tunnel: s.tunnel, bridge: s.bridge }));
     };
     for (let m = STEP; m <= own.path.length; m += STEP) {
       const next = place(m);

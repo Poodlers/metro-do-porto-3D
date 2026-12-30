@@ -107,6 +107,9 @@ A live bus reports about every 10 seconds, some 15 seconds after the fact. Where
 | `blender --background --factory-startup --python models/monument.py` | Rebuilds the monument of the Rotunda da Boavista |
 | `blender --background --factory-startup --python models/casa_da_musica.py` | Rebuilds Casa da Música |
 | `blender --background --factory-startup --python models/clerigos.py` | Rebuilds the church and tower of the Clérigos |
+| `python models/hill.py` | Rebuilds the hill of Gaia (needs numpy and Pillow) |
+| `blender --background --factory-startup --python models/ponte_luis.py` | Rebuilds the Ponte Luís I |
+| `blender --background --factory-startup --python models/serra_do_pilar.py` | Rebuilds the monastery of Serra do Pilar and Jardim do Morro, on that hill |
 
 ## Credits
 
@@ -126,3 +129,4 @@ A live bus reports about every 10 seconds, some 15 seconds after the fact. Where
 - The vehicle models are our own, built in Blender from photographs and published dimensions.
 - So is the Monument to the Heroes of the Peninsular War (by José Marques da Silva and Alves de Sousa), sculpted by a script after [photographs on Wikimedia Commons](https://commons.wikimedia.org/wiki/Category:Monumento_aos_Her%C3%B3is_da_Guerra_Peninsular_(Porto)); none of them is part of the model. The model is 39 m tall, as measured from those photographs, not the 45 m often quoted; the map draws it twice as large.
 - And so are Casa da Música (by OMA, Rem Koolhaas and Ellen van Loon) and the church and tower of the Clérigos (by Nicolau Nasoni), built by scripts after photographs on Wikimedia Commons ([hall](https://commons.wikimedia.org/wiki/Category:Exterior_of_Casa_da_M%C3%BAsica), [tower](https://commons.wikimedia.org/wiki/Category:Torre_dos_Cl%C3%A9rigos)) and their outlines in OpenStreetMap. The tower comes to about 56 m from those photographs, not the 75 m often quoted; the map draws it larger, at those 75 m.
+- And the Ponte Luís I and the monastery of Serra do Pilar, after photographs on Wikimedia Commons ([bridge](https://commons.wikimedia.org/wiki/Category:Ponte_de_D._Lu%C3%ADs_I), [monastery](https://commons.wikimedia.org/wiki/Category:Mosteiro_da_Serra_do_Pilar)) and outlines in OpenStreetMap. The hill of Gaia is the only one on the map. Its heights come from [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) (Mapzen, with data of the EU-DEM, SRTM and others), drawn a third lower so that it meets the bridge. Porto stays flat, so there line D climbs to the bridge from São Bento, where it is really in a tunnel. Where each tree stands is made up.

@@ -130,6 +130,8 @@ function mirrored(pose: Pose): Pose {
 /** The figure that makes a Journey during its Playback, in a scene of his own. */
 export class Traveller {
   footing: Footing | null = null;
+  /** How high the ground or the Vehicle is that he is on. */
+  base = 0;
   private scene = new THREE.Scene();
   private body = new THREE.Group();
   private joints = new Map<Joint, THREE.Object3D>();
@@ -261,7 +263,7 @@ export class Traveller {
     if (!f || !this.joints.size) return;
     const put = (o: THREE.Object3D, p: LonLat, z: number, heading: number) => {
       const c = MercatorCoordinate.fromLngLat(p);
-      o.position.set((c.x - centre.x) / unit, (centre.y - c.y) / unit, z);
+      o.position.set((c.x - centre.x) / unit, (centre.y - c.y) / unit, z + this.base);
       o.rotation.z = Math.PI / 2 - heading * RAD;
     };
     put(this.body, f.at, f.up, f.heading);
@@ -286,6 +288,7 @@ export class Traveller {
     this.stairs.visible = !!f.stairs;
     if (f.stairs) put(this.stairs, f.stairs.at, 0, f.stairs.heading);
     // The ground hides what is under it.
+    ground.constant = -0.02 - this.base;
     renderer.clippingPlanes = !f.station && (f.stairs || f.up < 0) ? [ground] : [];
     if (!f.aboard) {
       this.stairs.visible = this.shadow.visible = this.platform.visible = this.station.group.visible = false;

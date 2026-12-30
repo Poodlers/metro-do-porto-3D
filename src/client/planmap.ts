@@ -3,6 +3,7 @@ import type { Journey } from '../planner/journey.ts';
 import { Path } from '../shared/geo.ts';
 import type { LonLat } from '../shared/types.ts';
 import { h } from './dom.ts';
+import { stretches } from './lines.ts';
 import { besideSign, labelled } from './map.ts';
 
 type End = 'from' | 'to';
@@ -49,7 +50,7 @@ export class PlanMap {
       layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': 13, 'icon-size': 13 / 11, 'icon-allow-overlap': true, 'text-optional': true, ...labelled, ...more },
       paint: { 'text-color': '#16191d', 'text-halo-color': '#ffffff', 'text-halo-width': 1.8, ...besideSign },
     });
-    map.addLayer(names('plan-names', ['get', 'main']), 'vehicles');
+    map.addLayer(names('plan-names', ['get', 'main']));
     map.addLayer(names(NAME_HERE, NOWHERE, { 'text-allow-overlap': true, 'icon-ignore-placement': true, 'text-ignore-placement': true }));
   }
 
@@ -62,7 +63,10 @@ export class PlanMap {
     const legs = j?.legs ?? [];
     const rides = legs.filter((l) => l.kind === 'ride');
     this.set('plan-walks', legs.flatMap((l) => (l.kind === 'walk' && l.pts.length > 1 ? [line(l.pts)] : [])));
-    this.set('plan-rides', rides.map((l) => line(ridden(l), { color: l.pattern.color })));
+    this.set('plan-rides', rides.flatMap((l) => {
+      const path = new Path(ridden(l));
+      return stretches(path, [], 0, path.length).map((s) => line(s.pts, { color: l.pattern.color, bridge: s.bridge && l.pattern.network === 'metro' }));
+    }));
     const stops = (at: (s: { id: string; at: LonLat }) => LonLat) => rides.flatMap((l) => l.stops.slice(l.on, l.off + 1).map((s, i, all) => ({
       type: 'Feature', geometry: { type: 'Point', coordinates: at(s) },
       properties: { id: s.id, name: s.name, network: l.pattern.network, color: l.pattern.color, main: i === 0 || i === all.length - 1 },

@@ -14,6 +14,7 @@ import { clockText } from './clock.ts';
 import { CONSISTS, DOORS, lengthOf, OPENINGS } from './consist.ts';
 import { h, icon } from './dom.ts';
 import { standOn, type Vehicle } from './fleet.ts';
+import { deckAt, ground, risen, standing } from './ground.ts';
 import { t } from './i18n.ts';
 import { ASIDE, type Star } from './layer.ts';
 import { pixelRatio } from './map.ts';
@@ -806,7 +807,8 @@ export class Playback {
     const floor = footing?.station;
     if (this.jumped(moment) || (floor && this.floor && floor !== this.floor)) this.camera.cut();
     this.floor = floor;
-    this.camera.look(view, moment.index + nth / 2, passed * Math.max(1, this.speed * 0.8));
+    this.traveller.base = this.baseOf(ride, footing, view);
+    this.camera.look(view, moment.index + nth / 2, passed * Math.max(1, this.speed * 0.8), this.traveller.base);
     this.shown = moment.index;
     this.traveller.footing = footing;
     // At the end he goes on cheering.
@@ -817,6 +819,14 @@ export class Playback {
     this.map.triggerRepaint();
   }
 
+  /** How high what is shown stands: he on his feet, or else the Vehicle, by the part of it that he is in. */
+  private baseOf(ride: Ride | null, footing: Footing | null, view: View): number {
+    if (footing && !footing.aboard) return ground(footing.at);
+    if (!ride) return ground(view.center);
+    const { vehicle: v, aside } = ride.star;
+    return standing(v, sectionAt(v, v.motion.m, ride.on.room.section, aside).at);
+  }
+
   /** At Trindade, is he on another floor by now than the Vehicle he came with? */
   private leftBelow({ beat, part }: Moment): boolean {
     const change = beat.act === 'cross' ? this.rides.get(beat.leg)?.change : null;
@@ -824,7 +834,7 @@ export class Playback {
     return change.way.upstairs(progressOn(change.way, part * beat.length).m) !== !isDeep(change.from.off);
   }
 
-  /** Beside its sign, the platform must not cover a stop's name. Elsewhere no name is written across a Vehicle. */
+  /** Beside its sign, the platform must not cover a stop's name. Elsewhere the usual names do. */
   private raise(stop: string | null): void {
     if (stop === this.onTop) return;
     this.onTop = stop;
@@ -862,7 +872,7 @@ export class Playback {
     star.side = room.side < 0 ? 'r' : 'l';
 
     const inside = act === 'board' || act === 'alight' || (since >= 0 && star.open > 0) || SEATED.has(act);
-    const under = inTunnel(leg.shape.tunnels, m) ? 1 : 0;
+    const under = inTunnel(leg.shape.tunnels, m) && !(risen.bridge && deckAt(star.vehicle.at) !== null) ? 1 : 0;
     const soft = 1 - Math.exp(-passed * 5);
     this.dark += (under - this.dark) * soft;
     star.solid += ((under && !inside && act !== 'arrive' ? 0.55 : 1) - star.solid) * soft;

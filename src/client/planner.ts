@@ -8,6 +8,8 @@ import { ask } from './ask.ts';
 import type { AvatarId } from './avatars.ts';
 import { awaited, type Prediction } from './awaited.ts';
 import { clockText } from './clock.ts';
+import { Path } from '../shared/geo.ts';
+import { overDeck } from './ground.ts';
 import { h, icon } from './dom.ts';
 import { predict, type Vehicle } from './fleet.ts';
 import { t } from './i18n.ts';
@@ -170,6 +172,14 @@ export class TripPlanner {
   /** The stops to put signs at: where the chosen Journey gets on and off. */
   stops(): string[] {
     return this.journey?.legs.flatMap((l) => (l.kind === 'ride' ? [l.stops[l.on].id, l.stops[l.off].id] : [])) ?? [];
+  }
+
+  /** Does the chosen Journey ride over the upper deck of the Ponte Luís I? */
+  overBridge(): boolean {
+    return !!this.journey?.legs.some((l) => {
+      const deck = l.kind === 'ride' && l.pattern.network === 'metro' && overDeck(new Path(l.shape.pts));
+      return deck && l.pattern.at[l.on] < deck[1] && l.pattern.at[l.off] > deck[0];
+    });
   }
 
   // ---------- the question ----------

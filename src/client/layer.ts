@@ -6,7 +6,9 @@ import { inStreet, isBus, type LonLat, type Model, type Network } from '../share
 import { CONSISTS, DOORS, lengthOf, SIGNS } from './consist.ts';
 import { Cabin, cutPlanes, type RoomState } from './cabin.ts';
 import type { LookName } from './dots.ts';
-import { BUILDINGS_FROM, hideBlocks, pixelsPerMetre } from './map.ts';
+import { deckAt, ground, risen, standing } from './ground.ts';
+import { BUILDINGS_FROM, hideBlocks, liftLine, pixelsPerMetre } from './map.ts';
+import { PONTE } from './sights.ts';
 import { Landmarks } from './landmarks.ts';
 import { sight } from './fog.ts';
 import { standOn, type Fleet, type Vehicle } from './fleet.ts';
@@ -89,7 +91,7 @@ export class VehicleLayer implements CustomLayerInterface {
   /** The stop whose sign stands out. */
   picked: Stand | null = null;
   /** Where, how far around and for which stops the signs were last placed. */
-  private planted: { stands: Stand[]; picked: Stand | null; at: MercatorCoordinate; within: number } | null = null;
+  private planted: { stands: Stand[]; picked: Stand | null; at: MercatorCoordinate; within: number; hill: boolean } | null = null;
 
   private map!: MapLibre;
   private renderer!: THREE.WebGLRenderer;
@@ -99,7 +101,7 @@ export class VehicleLayer implements CustomLayerInterface {
   private panels = new Map<string, Panel[]>();
   private sheet!: SignSheet;
   private signs!: Record<Network, StandMeshes>;
-  private landmarks!: Landmarks;
+  landmarks!: Landmarks;
   private cabin = new Cabin();
   /** The solid parts of the metro, and what is drawn of each where a building hides it. */
   private through: { solid: THREE.InstancedMesh; faded: THREE.InstancedMesh }[] = [];
@@ -119,6 +121,7 @@ export class VehicleLayer implements CustomLayerInterface {
     sky.position.set(0, 0, 1);
     this.scene.add(sun, fill, sky, this.cabin.group);
     this.landmarks = new Landmarks([sun, fill, sky].map((light) => light.clone()), (name) => {
+      if (name === PONTE) liftLine(map);
       hideBlocks(map, name);
       map.triggerRepaint();
     });
@@ -327,6 +330,16 @@ export class VehicleLayer implements CustomLayerInterface {
     }
   }
 
+  /** Where on screen a place so many metres above the river is, as last drawn. */
+  screen(at: LonLat, up: number): { x: number; y: number } {
+    const centre = MercatorCoordinate.fromLngLat(this.map.getCenter());
+    const unit = centre.meterInMercatorCoordinateUnits();
+    const c = MercatorCoordinate.fromLngLat(at);
+    point.set((c.x - centre.x) / unit, (centre.y - c.y) / unit, up).applyMatrix4(this.camera.projectionMatrix);
+    const { clientWidth: w, clientHeight: h } = this.map.getCanvas();
+    return { x: ((point.x + 1) / 2) * w, y: ((1 - point.y) / 2) * h };
+  }
+
   /** Metres from the middle of the view beyond which nothing can be seen. */
   private reach(): number {
     const b = this.map.getBounds();
@@ -348,24 +361,29 @@ export class VehicleLayer implements CustomLayerInterface {
       const batch = this.batches.get(star ? key + BARE : key);
       if (!batch) continue;
       const m = v.motion.m + s.offset * k;
-      const [fx, fy] = local(standOn(v.path, m + s.length * 0.36 * k));
-      const [bx, by] = local(standOn(v.path, m - s.length * 0.36 * k));
+      const [front, back] = [standOn(v.path, m + s.length * 0.36 * k), standOn(v.path, m - s.length * 0.36 * k)];
+      const [fx, fy] = local(front);
+      const [bx, by] = local(back);
       const angle = Math.atan2(fy - by, fx - bx);
+      const [fz, bz] = [standing(v, front), standing(v, back)];
+      const up = (fz + bz) / 2 + 0.12;
+      // Level while somebody is seen inside, who would otherwise stand askew.
+      const slope = star?.room ? 0 : Math.atan2(fz - bz, Math.hypot(fx - bx, fy - by));
       // The one in a Playback fades as a whole instead.
-      const under = star ? false : this.fleet!.underground(v.pattern, m);
+      const under = star ? false : this.fleet!.underground(v.pattern, m) && !(risen.bridge && deckAt(back) !== null);
       const list = under ? batch.ghost : batch.solid;
       const index = under ? batch.ghosts++ : batch.solids++;
       if (index >= list[0].instanceMatrix.count) continue;
       if (star?.room?.room.section === i) {
         // As it travels, whichever way round the section is.
         const { matrix: own } = this.cabin.group;
-        own.makeRotationZ(angle).scale(scale.set(k, k, k)).setPosition((fx + bx) / 2 + Math.sin(angle) * aside, (fy + by) / 2 - Math.cos(angle) * aside, 0.12);
+        own.makeRotationZ(angle).scale(scale.set(k, k, k)).setPosition((fx + bx) / 2 + Math.sin(angle) * aside, (fy + by) / 2 - Math.cos(angle) * aside, up);
         this.cabin.group.matrixWorldNeedsUpdate = true;
         Cabin.cut(star.room, own);
       }
-      matrix.makeRotationZ(s.flipped ? angle + Math.PI : angle);
+      matrix.makeRotationFromEuler(tilt.set(0, s.flipped ? slope : -slope, s.flipped ? angle + Math.PI : angle, 'ZYX'));
       matrix.scale(scale.set(k, k, k));
-      matrix.setPosition((fx + bx) / 2 + Math.sin(angle) * aside, (fy + by) / 2 - Math.cos(angle) * aside, 0.12);
+      matrix.setPosition((fx + bx) / 2 + Math.sin(angle) * aside, (fy + by) / 2 - Math.cos(angle) * aside, up);
       for (const mesh of list) mesh.setMatrixAt(index, matrix);
       if (star) this.leaves(key, star, !!s.flipped, under);
       if (!text) continue;
@@ -407,7 +425,7 @@ export class VehicleLayer implements CustomLayerInterface {
     const view = Math.min(reach, 1800);
     const old = this.planted;
     const moved = old ? Math.hypot(old.at.x - centre.x, old.at.y - centre.y) / unit : Infinity;
-    if (!old || old.stands !== this.stands || old.picked !== this.picked || moved + view > old.within || old.within > view * 3 + 600) {
+    if (!old || old.stands !== this.stands || old.picked !== this.picked || old.hill !== risen.hill || moved + view > old.within || old.within > view * 3 + 600) {
       const within = view * 1.5 + 200;
       for (const { mesh } of parts) mesh.count = 0;
       const { picked } = this;
@@ -420,12 +438,12 @@ export class VehicleLayer implements CustomLayerInterface {
         if (Math.hypot(x, y) > within) continue;
         for (const { mesh, fixed } of this.signs[network]) {
           if (mesh.count >= mesh.instanceMatrix.count) continue;
-          matrix.makeRotationZ(fixed ? (-along * Math.PI) / 180 : 0).scale(scale.set(size, size, size)).setPosition(x, y, 0);
+          matrix.makeRotationZ(fixed ? (-along * Math.PI) / 180 : 0).scale(scale.set(size, size, size)).setPosition(x, y, ground(at));
           mesh.setMatrixAt(mesh.count++, matrix);
         }
       }
       for (const { mesh } of parts) send(mesh.instanceMatrix, mesh.count);
-      this.planted = { stands: this.stands, picked, at: centre, within };
+      this.planted = { stands: this.stands, picked, at: centre, within, hill: risen.hill };
     }
     const { at } = this.planted!;
     for (const { mesh } of parts) {
@@ -461,6 +479,8 @@ function send(a: THREE.InstancedBufferAttribute, count: number): void {
 
 const matrix = new THREE.Matrix4();
 const slid = new THREE.Matrix4();
+const tilt = new THREE.Euler();
+const point = new THREE.Vector3();
 const scale = new THREE.Vector3();
 
 /** Stand-in for a section whose model has not loaded. */
