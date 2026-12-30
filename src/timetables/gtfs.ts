@@ -1,5 +1,5 @@
 import { unzipSync } from 'fflate';
-import { addDays, isHoliday } from '../shared/dates.ts';
+import { addDays, isHoliday, isNationalHoliday } from '../shared/dates.ts';
 import type { LonLat } from '../shared/types.ts';
 import { readCsv } from './csv.ts';
 
@@ -160,14 +160,60 @@ export function span(g: Calendar): [string, string] {
   return [from[0] ?? '', to[to.length - 1] ?? ''];
 }
 
+const same = (a: Set<string>, b: Set<string>) => a.size === b.size && [...a].every((s) => b.has(s));
+
+const isSunday = (date: string) => new Date(`${date}T12:00:00Z`).getUTCDay() === 0;
+
+/** Whether a timetable gives a holiday the services of an ordinary day of that weekday, as STCP's once did for 1 January. */
+function takenForOrdinary(g: Calendar, date: string): boolean {
+  if (isSunday(date)) return false;
+  const services = servicesOn(g, date);
+  // Where every day is alike, there is no telling and nothing to put right.
+  const sunday = addDays(date, -new Date(`${date}T12:00:00Z`).getUTCDay());
+  if ([sunday, addDays(sunday, 7)].some((d) => same(services, servicesOn(g, d)))) return false;
+  return [-7, 7, -14, 14, -21, 21].some((n) => !isHoliday(addDays(date, n)) && same(services, servicesOn(g, addDays(date, n))));
+}
+
+/** Whether a timetable goes out of its way to say that nothing runs on a date, by calling off each service due. */
+function calledOff(g: Calendar, date: string): boolean {
+  return !servicesOn(g, date).size && [...(g.exceptions.get(compact(date))?.values() ?? [])].some((runs) => !runs);
+}
+
+/** The holiday nearest to one the timetable does not have right, or failing that the nearest Sunday. */
+function holidayLike(g: Calendar, date: string): string | null {
+  const [from, to] = span(g);
+  const near = (fits: (d: string) => boolean, reach: number) => {
+    // A date long past or far off is looked for from the end of the timetable that is closest to it.
+    const day = compact(date);
+    const edge = day < from ? from : day > to ? to : day;
+    const start = `${edge.slice(0, 4)}-${edge.slice(4, 6)}-${edge.slice(6)}`;
+    for (let i = 0; i <= reach; i++)
+      for (const d of [addDays(start, -i), addDays(start, i)]) {
+        const c = compact(d);
+        if (d !== date && c >= from && c <= to && fits(d) && servicesOn(g, d).size) return d;
+      }
+    return null;
+  };
+  // Some run more on a holiday in the week than on a Sunday, but one from another season is worse than a Sunday.
+  return (isSunday(date) ? null : near((d) => isNationalHoliday(d) && !isSunday(d) && !takenForOrdinary(g, d), 35)) ?? near(isSunday, 60);
+}
+
 /**
- * The date whose timetable to use: the date itself, or when the file does not cover it,
- * the nearest date with the same weekday that it does cover. An ordinary day never gets the timetable of a holiday that way.
+ * The date whose timetable to use: the date itself, or when the file does not cover it, the nearest date with the same weekday
+ * that it does cover. An ordinary day never gets the timetable of a holiday that way, nor a holiday that of an ordinary day.
  */
 export function usableDate(g: Calendar, date: string): string | null {
   const [from, to] = span(g);
   const day = compact(date);
-  if (day >= from && day <= to && servicesOn(g, date).size) return date;
+  const covered = day >= from && day <= to;
+  if (isHoliday(date)) {
+    // São João is a holiday in Porto but not in most places UNIR and CP go, so what a timetable says of it stands.
+    const wrong = isNationalHoliday(date) && takenForOrdinary(g, date);
+    if (covered && (servicesOn(g, date).size ? !wrong : calledOff(g, date))) return date;
+    const instead = holidayLike(g, date);
+    if (instead) return instead;
+  }
+  if (covered && servicesOn(g, date).size) return date;
   const alike = (d: string) => isHoliday(date) || !isHoliday(d);
   const step = day < from ? 7 : -7;
   const start = day < from || day > to ? date : addDays(date, -7);

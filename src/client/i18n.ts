@@ -1,3 +1,4 @@
+import { isHoliday } from '../shared/dates.ts';
 import type { Network, Notice } from '../shared/types.ts';
 
 export type Language = 'pt' | 'en';
@@ -99,7 +100,8 @@ const en = {
   fleetNumber: (n: string) => `no. ${n}`,
 
   notice: (n: Notice) =>
-    n.kind === 'reused' ? `The ${n.timetable} timetable does not cover ${n.date}, so ${n.used} is used instead.`
+    n.kind === 'reused' && isHoliday(n.date) ? `The ${n.timetable} timetable has no holiday service for ${n.date}, so that of ${n.used} is used instead.`
+    : n.kind === 'reused' ? `The ${n.timetable} timetable does not cover ${n.date}, so ${n.used} is used instead.`
     : n.kind === 'strike' ? (n.timetable ? `${OPERATOR[n.network]}: running with the strike timetable.${n.text ? ` ${n.text.en}` : ''}`
       : `${OPERATOR[n.network]}: strike announced, but we couldn't get a strike timetable. Some ${{ metro: 'metros', stcp: 'buses', unir: 'buses', cp: 'trains' }[n.network]} shown may not run.`)
     : n.kind === 'missing' ? `No ${n.timetable} timetable could be loaded.`
@@ -229,7 +231,8 @@ const pt: typeof en = {
   fleetNumber: (n) => `n.º ${n}`,
 
   notice: (n) =>
-    n.kind === 'reused' ? `O horário ${n.timetable} não abrange ${n.date}, por isso é usado o de ${n.used}.`
+    n.kind === 'reused' && isHoliday(n.date) ? `O horário ${n.timetable} não tem serviço de feriado para ${n.date}, por isso é usado o de ${n.used}.`
+    : n.kind === 'reused' ? `O horário ${n.timetable} não abrange ${n.date}, por isso é usado o de ${n.used}.`
     : n.kind === 'strike' ? (n.timetable ? `${OPERATOR[n.network]}: a circular com o horário de greve.${n.text ? ` ${n.text.pt}` : ''}`
       : `${OPERATOR[n.network]}: greve anunciada, mas não conseguimos obter o horário de greve. Alguns ${{ metro: 'metros', stcp: 'autocarros', unir: 'autocarros', cp: 'comboios' }[n.network]} apresentados podem não circular.`)
     : n.kind === 'missing' ? `Não foi possível carregar o horário ${n.timetable}.`

@@ -26,10 +26,13 @@ export function inPorto(epoch: number): Moment {
   return { date: `${p.year}-${p.month}-${p.day}`, sec: +p.hour * 3600 + +p.minute * 60 + +p.second + (epoch % 1000) / 1000 };
 }
 
+/** Holidays in Porto: the national ones and the city's own, São João. */
+export const isHoliday = (date: string): boolean => date.endsWith('-06-24') || isNationalHoliday(date);
+
 /** National holidays with a fixed date, plus those that follow Easter. */
-export function isHoliday(date: string): boolean {
+export function isNationalHoliday(date: string): boolean {
   const [y, m, d] = date.split('-').map(Number);
-  const fixed = ['1-1', '4-25', '5-1', '6-10', '6-24', '8-15', '10-5', '11-1', '12-1', '12-8', '12-25'];
+  const fixed = ['1-1', '4-25', '5-1', '6-10', '8-15', '10-5', '11-1', '12-1', '12-8', '12-25'];
   if (fixed.includes(`${m}-${d}`)) return true;
   const a = y % 19;
   const c = Math.floor(y / 100);
