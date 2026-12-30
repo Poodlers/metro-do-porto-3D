@@ -172,9 +172,14 @@ img.logo { flex: none; display: block; }
 /* Where the person is */
 .maplibregl-ctrl-here svg { display: block; width: 20px; height: 20px; margin: auto; fill: none; stroke: #333; stroke-width: 2; stroke-linecap: round; }
 .maplibregl-ctrl-here .full { fill: #333; stroke: none; }
+/* It pulses instead of getting the turning ring that other busy things have, for which it has no room. */
+.maplibregl-ctrl-here.busy::before { content: none; }
 .maplibregl-ctrl-here.busy svg { animation: seek 1s ease-in-out infinite alternate; }
 @keyframes seek { to { opacity: 0.25; } }
 .here { width: 18px; height: 18px; border-radius: 50%; background: #1a73e8; border: 3px solid #fff; box-shadow: 0 0 0 7px rgb(26 115 232 / 0.22), 0 1px 5px rgb(0 0 0 / 0.4); pointer-events: none; }
+.here.lost { background: #8a9099; }
+/* The journey shown is not where one is. */
+body.playing .here { display: none; }
 .here-note { left: 50%; bottom: 84px; transform: translateX(-50%); padding: 12px 18px; font-weight: 600; width: max-content; max-width: min(420px, calc(100vw - 32px)); z-index: 4; }
 
 @media (max-width: 720px) { .here-note { bottom: auto; top: 120px; } }
