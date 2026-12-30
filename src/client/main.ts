@@ -18,6 +18,7 @@ import { standsOf, type Stand } from '../shared/stands.ts';
 import { Overlay } from './overlay.ts';
 import { recall, remember, words } from './storage.ts';
 import { metresText, Ui } from './ui.ts';
+import { dayText, TimePicker } from './timepicker.ts';
 import { TripPlanner } from './planner.ts';
 import { Playback } from './playback.ts';
 import { unzipped } from '../shared/unzip.ts';
@@ -30,6 +31,20 @@ const on = new Set<Network>(NETWORKS.map((n) => n.id).filter((n) => !off.include
 const filter = new LineFilter();
 const horn = new Horn();
 const here = new HereControl(goHere);
+const timePicker = new TimePicker({
+  range: () => {
+    const today = inPorto(Date.now()).date;
+    return { first: addDays(today, -DAYS_BACK), today, last: addDays(today, DAYS_AHEAD) };
+  },
+  value: () => clock.now(),
+  picked(at) {
+    clock.pick(at);
+    applyLive();
+    home();
+    setPresent();
+  },
+});
+$('picker').append(timePicker.root);
 /** Stops the routes on the map call at. */
 let served = new Set<string>();
 /** Where the sign of each stop stands. */
@@ -396,7 +411,11 @@ function frame(at: number): void {
   requestAnimationFrame(frame);
   const now = clock.now();
   const text = clockText(now.sec);
-  if (text !== shownTime) $('time').textContent = shownTime = text;
+  if (`${now.date} ${text}` !== shownTime) {
+    shownTime = `${now.date} ${text}`;
+    $('time').textContent = text;
+    timePicker.say(dayText(now.date), t.pickTime);
+  }
   if (now.date !== day?.date) void useDate(now.date);
   else if (fetching !== day.date) {
     // Back from a day that was still loading, or could not be.
@@ -464,7 +483,7 @@ function speak(l: Language): void {
   document.documentElement.lang = l === 'pt' ? 'pt-PT' : 'en';
   for (const b of document.querySelectorAll<HTMLButtonElement>('#language button')) b.setAttribute('aria-pressed', String(b.value === language));
   $('present-text').textContent = t.present;
-  $('picker').setAttribute('aria-label', t.pickTime);
+  timePicker.say(dayText(clock.now().date), t.pickTime);
   if (!day) loading.textContent = t.loading;
   for (const [part, text] of [['zoom-in', t.zoomIn], ['zoom-out', t.zoomOut], ['here', t.here], ['compass', t.north], ['attrib-button', t.credits]])
     for (const el of document.querySelectorAll(`.maplibregl-ctrl-${part}`)) {
@@ -575,25 +594,8 @@ async function start(): Promise<void> {
   map.on('mousemove', (e) => (map.getCanvas().style.cursor = (planning() && planner!.cursor) || (overlay.pick(e.point.x, e.point.y) || (!planning() && layer.signAt(e.point.x, e.point.y)) ? 'pointer' : '')));
   for (const id of ['stops-rail', 'stops-bus', 'stops-unir', 'stops-tram']) map.on('mouseenter', id, () => (map.getCanvas().style.cursor = 'pointer'));
 
-  const picker = $<HTMLInputElement>('picker');
-  const limit = () => {
-    const today = inPorto(Date.now()).date;
-    picker.min = `${addDays(today, -DAYS_BACK)}T00:00`;
-    picker.max = `${addDays(today, DAYS_AHEAD)}T23:59`;
-  };
-  limit();
-  picker.addEventListener('focus', limit);
-  picker.addEventListener('change', () => {
-    const m = /^(\d{4}-\d\d-\d\d)T(\d\d):(\d\d)/.exec(picker.value);
-    if (!m || !picker.reportValidity()) return;
-    clock.pick({ date: m[1], sec: +m[2] * 3600 + +m[3] * 60 });
-    applyLive();
-    home();
-    setPresent();
-  });
   $('present').addEventListener('click', () => {
     clock.backToPresent();
-    picker.value = '';
     applyLive();
     home();
     setPresent();

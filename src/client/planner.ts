@@ -1,7 +1,7 @@
 import type { Map as MapLibre } from 'maplibre-gl';
 import { refreshed, type Journey, type RideLeg } from '../planner/journey.ts';
 import type { Place } from '../planner/places.ts';
-import { addDays, DAYS_AHEAD, inPorto } from '../shared/dates.ts';
+import { addDays, DAYS_AHEAD, inPorto, type Moment } from '../shared/dates.ts';
 import { distance } from '../shared/geo.ts';
 import type { LonLat, Network, Notice } from '../shared/types.ts';
 import { ask } from './ask.ts';
@@ -15,6 +15,7 @@ import { NETWORKS } from './lines.ts';
 import { logo } from './logos.ts';
 import { inkOn } from './overlay.ts';
 import { avatarPicker } from './picker.ts';
+import { momentText, TimePicker } from './timepicker.ts';
 import { pinCursor, PIN_COLORS, PlanMap } from './planmap.ts';
 import { lateShort, metresText, mood } from './ui.ts';
 
@@ -67,7 +68,8 @@ export class TripPlanner {
   private hint = $('hint');
   private ends: Record<End, EndSpot | null> = { from: null, to: null };
   private when: When = 'now';
-  private time = '';
+  /** The day and time picked, once there is one. */
+  private time: Moment | null = null;
   private without = new Set<Network>();
   private journeys: Journey[] = [];
   /** What the user should know about the day planned for. */
@@ -173,8 +175,8 @@ export class TripPlanner {
 
   private moment(): { date: string; at: number } {
     const now = inPorto(Date.now());
-    const m = /^(\d{4}-\d\d-\d\d)T(\d\d):(\d\d)/.exec(this.time);
-    return this.when === 'now' || !m ? { date: now.date, at: Math.floor(now.sec) } : { date: m[1], at: +m[2] * 3600 + +m[3] * 60 };
+    const { date, sec } = (this.when !== 'now' && this.time) || now;
+    return { date, at: Math.floor(sec) };
   }
 
   private set(end: End, spot: EndSpot | null, look = true): void {
@@ -365,17 +367,31 @@ export class TripPlanner {
       this.set('from', b, false);
       this.set('to', a, false);
     } }, icon('swap'));
-    const today = inPorto(Date.now()).date;
-    const time = h('input', { type: 'datetime-local', 'aria-label': t.plan.timeLabel, min: `${today}T00:00`, max: `${addDays(today, DAYS_AHEAD)}T23:59`, onchange: () => { if (time.value && time.reportValidity()) { this.time = time.value; void this.plan(); } } });
-    time.value = this.time;
-    time.hidden = this.when === 'now';
+    const time = new TimePicker({
+      range: () => {
+        const day = inPorto(Date.now()).date;
+        return { first: day, today: day, last: addDays(day, DAYS_AHEAD) };
+      },
+      value: () => this.time ?? inPorto(Date.now()),
+      picked: (at) => {
+        this.time = at;
+        tell();
+        void this.plan();
+      },
+    });
+    const tell = () => {
+      time.root.hidden = this.when === 'now';
+      if (this.time) time.say(momentText(this.time, inPorto(Date.now()).date), t.plan.timeLabel);
+    };
+    tell();
     const when = h('select', { 'aria-label': t.plan.whenLabel, onchange: () => {
       this.when = when.value as When;
-      time.hidden = this.when === 'now';
       if (this.when !== 'now' && !this.time) {
-        const now = inPorto(Date.now());
-        this.time = time.value = `${now.date}T${clockText(now.sec)}`;
+        const { date, sec } = inPorto(Date.now());
+        // From the start of the minute, as it is shown.
+        this.time = { date, sec: sec - (sec % 60) };
       }
+      tell();
       void this.plan();
     } }, ...(['now', 'leave', 'arrive'] as const).map((w) => h('option', { value: w, selected: w === this.when }, t.plan.when[w])));
     const chips = NETWORKS.map((n) => {
@@ -392,7 +408,7 @@ export class TripPlanner {
       h('div', { class: 'actions small' },
         h('button', { class: 'drop', 'aria-pressed': !!this.dropping, onclick: () => this.drop(this.dropping ? null : this.ends.from && !this.ends.to ? 'to' : 'from') }, icon('pin'), t.plan.pins),
         h('button', { onclick: () => this.locate() }, icon('target'), t.plan.here)),
-      h('div', { class: 'when' }, icon('clock'), when, time, avatarPicker(this.around.wear)),
+      h('div', { class: 'when' }, icon('clock'), when, time.root, avatarPicker(this.around.wear)),
       h('div', { class: 'chips nets', role: 'group', 'aria-label': t.plan.using }, ...chips),
       this.results,
     );
