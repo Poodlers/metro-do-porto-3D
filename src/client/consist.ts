@@ -73,6 +73,30 @@ export const DOORS: Record<Model, Doors> = {
   intercidades: { at: { coach: [12.0, -12.0] }, side: 1.41, floor: 1.12, slide: 0.8 },
 };
 
+/** What can be seen through: how high and wide a doorway is, and from where to where the windows go. Metres above the ground. */
+export interface Openings {
+  doorTop: number;
+  doorWide: number;
+  window: [low: number, high: number];
+}
+const CITY_OPENINGS: Openings = { doorTop: 2.44, doorWide: 1.3, window: [1.22, 2.46] };
+export const OPENINGS: Record<Model, Openings> = {
+  bus: CITY_OPENINGS,
+  citybus: CITY_OPENINGS,
+  articulated: CITY_OPENINGS,
+  unirbus: { ...CITY_OPENINGS, window: [1.16, 2.46] },
+  ecity: { doorTop: 2.5, doorWide: 1.3, window: [1.10, 2.45] },
+  zhongtong: { doorTop: 2.46, doorWide: 1.3, window: [1.0, 2.5] },
+  mini: { doorTop: 2.46, doorWide: 1.1, window: [1.0, 2.5] },
+  doubledecker: { doorTop: 2.04, doorWide: 1.25, window: [1.12, 2.05] },
+  metrobus: { doorTop: 2.5, doorWide: 1.3, window: [0.95, 2.5] },
+  tram: { doorTop: 2.6, doorWide: 0.78, window: [1.72, 2.54] },
+  eurotram: { doorTop: 2.62, doorWide: 1.35, window: [1.16, 2.52] },
+  cp3400: { doorTop: 3.12, doorWide: 1.4, window: [1.95, 2.95] },
+  alfa: { doorTop: 2.95, doorWide: 0.85, window: [1.83, 2.62] },
+  intercidades: { doorTop: 3.15, doorWide: 0.85, window: [2.03, 2.95] },
+};
+
 /** A destination sign on a section, in the section's own metres: x forward from its middle, z up. */
 export type Sign = { look: LookName; width: number } & (
   /** Facing forwards, leaning back from its lower edge to its upper one. */

@@ -5,7 +5,7 @@
 Our own low-detail models, drawn from photographs and published dimensions. Metres; +X is forward, +Y left, +Z up.
 Each section (see src/client/consist.ts) is one node centred on the origin. Its door leaves are its children, named
 after the side they are on (l, r) and the way they slide (f, b): "body-rf". Materials starting with "light" glow.
-The Traveller of the Playback is built in traveller.py.
+The Avatars of the Playback's Traveller are built in traveller.py.
 """
 import math
 import os
@@ -14,7 +14,7 @@ import sys
 import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from traveller import build_traveller  # noqa: E402
+from traveller import build_alien, build_dragon, build_traveller  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -27,6 +27,8 @@ COLORS = {
     "teal": "#4fc9b0", "stcpgreen": "#2fae7a",
     "doorway": "#d9b777", "skin": "#e8b48c", "cheek": "#dd9478", "hair": "#4a2c1a", "eye": "#ffffff", "pupil": "#1b1512",
     "jacket": "#ffc21a", "jacketdark": "#dc9c08", "trousers": "#2c4a7c", "shoe": "#d8372f", "sole": "#f4f1ea", "pack": "#1f8a83", "packdark": "#15625d", "mouth": "#7a2320",
+    "alien": "#1e7be0", "alienpale": "#7cc0f7", "aliendark": "#1558b0", "aliencheek": "#4fa0f2", "alienglow": "#ffd24a",
+    "dragon": "#1f56b8", "dragonpale": "#a9cbf2", "horn": "#eef1f4", "iris": "#2fb3d8", "shirtblue": "#1a45a0", "shorts": "#17357c",
     "light_head": "#fff3d0", "light_tail": "#d4161c",
 }
 
@@ -692,12 +694,22 @@ def traveller():
     return build_traveller(material)
 
 
-BUILDERS = {f.__name__: f for f in (bus, citybus, unirbus, articulated, doubledecker, ecity, zhongtong, mini, metrobus, tram, eurotram, cp3400, alfa, intercidades, traveller)}
+def alien():
+    return build_alien(material)
+
+
+def dragon():
+    return build_dragon(material)
+
+
+BUILDERS = {f.__name__: f for f in (bus, citybus, unirbus, articulated, doubledecker, ecity, zhongtong, mini, metrobus, tram, eurotram, cp3400, alfa, intercidades, traveller, alien, dragon)}
 
 
 def preview(objects, folder, name):
     """A quick side-and-front picture, for checking by eye."""
     offset = 0.0
+    if name in ("traveller", "alien", "dragon"):
+        return portrait(folder, name)
     for o in sorted(objects, key=lambda o: o.name):
         o.location.x = offset - o.dimensions.x / 2
         offset -= o.dimensions.x + 1.0
@@ -717,6 +729,34 @@ def preview(objects, folder, name):
     centre = (max(offset, -34) / 2, 0, 1.8)
     d = (math.cos(b) * math.cos(a), math.cos(b) * math.sin(a), math.sin(b))
     cam.location = [centre[i] + d[i] * 120 for i in range(3)]
+    cam.rotation_euler = (math.pi / 2 - b, 0, a + math.pi / 2)
+    scene.render.filepath = os.path.join(folder, name + ".png")
+    bpy.ops.render.render(write_still=True)
+
+
+def portrait(folder, name):
+    """A picture of an Avatar from in front, for checking by eye, and for its card in the menu."""
+    scene = bpy.context.scene
+    scene.render.engine = "BLENDER_EEVEE"
+    scene.render.resolution_x = scene.render.resolution_y = 480
+    scene.render.film_transparent = True
+    scene.view_settings.view_transform = "Standard"
+    world = scene.world = bpy.data.worlds.new("world")
+    world.use_nodes = True
+    world.node_tree.nodes["Background"].inputs[0].default_value = (0.9, 0.95, 1, 1)
+    world.node_tree.nodes["Background"].inputs[1].default_value = 0.75
+    sun = bpy.data.objects.new("sun", bpy.data.lights.new("sun", "SUN"))
+    sun.data.energy = 2.6
+    sun.rotation_euler = (0.7, 0.25, 1.0)
+    scene.collection.objects.link(sun)
+    cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam"))
+    scene.collection.objects.link(cam)
+    scene.camera = cam
+    high = {"traveller": 1.9, "alien": 1.4, "dragon": 1.75}[name]
+    cam.data.type = "ORTHO"
+    cam.data.ortho_scale = high * 1.12
+    a, b = math.radians(24), math.radians(8)
+    cam.location = [math.cos(b) * math.cos(a) * 20, math.cos(b) * math.sin(a) * 20, high / 2 + math.sin(b) * 20]
     cam.rotation_euler = (math.pi / 2 - b, 0, a + math.pi / 2)
     scene.render.filepath = os.path.join(folder, name + ".png")
     bpy.ops.render.render(write_still=True)

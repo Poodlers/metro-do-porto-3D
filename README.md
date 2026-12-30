@@ -117,5 +117,6 @@ A live bus reports about every 10 seconds, some 15 seconds after the fact. Where
   - Alfa Pendular: ["Pendolino Train 20090429"](https://freesound.org/people/Nuno_Mor%C3%A3o/sounds/76723/) by Nuno Morão ([CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)).
   - Intercidades: ["Electric Freight Train 20090429"](https://freesound.org/people/Nuno_Mor%C3%A3o/sounds/76722/) by Nuno Morão (CC BY-NC 4.0), an electric locomotive whose class is not stated.
 - The logos of Metro do Porto, STCP, UNIR and CP come from their own sites and belong to them. They only show whose stop is whose: this site is not theirs, nor endorsed by them.
+- The three who travel in the Trip Planner's animations are our own designs, built in Blender too. The dragon is a fan's nod to FC Porto's mascot: this site has nothing to do with the club, nor is it endorsed by it.
 - The vehicle models are our own, built in Blender from photographs and published dimensions.
 - So is the Monument to the Heroes of the Peninsular War (by José Marques da Silva and Alves de Sousa), sculpted by a script after [photographs on Wikimedia Commons](https://commons.wikimedia.org/wiki/Category:Monumento_aos_Her%C3%B3is_da_Guerra_Peninsular_(Porto)); none of them is part of the model. The model is 39 m tall, as measured from those photographs, not the 45 m often quoted; the map draws it twice as large.

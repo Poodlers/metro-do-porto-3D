@@ -1,6 +1,8 @@
 export type Network = 'metro' | 'stcp' | 'unir' | 'metrobus' | 'tram' | 'cp';
 /** Buses on ordinary streets, with numbered lines. */
 export const isBus = (n: Network) => n === 'stcp' || n === 'unir';
+/** Does one get on beside the driver? */
+export const besideDriver = (n: Network) => isBus(n) || n === 'metrobus';
 /** Runs among the traffic, between buildings: buses and the historic trams. */
 export const inStreet = (n: Network) => isBus(n) || n === 'tram';
 /** `bus` is the most common type, and stands for a bus whose type is not known. */

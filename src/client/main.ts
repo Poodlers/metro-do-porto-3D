@@ -368,7 +368,8 @@ function frame(at: number): void {
   }
   if (playback?.playing) {
     playback.tick(at);
-    if (layer.clear !== playback.close) seeThrough(map, (layer.clear = playback.close));
+    // Buildings must not hide what is being shown.
+    if (!layer.clear) seeThrough(map, (layer.clear = true));
     layer.star = playback.star;
     vehicles = playback.star ? [playback.star.vehicle] : [];
     layer.vehicles = vehicles;
@@ -471,6 +472,7 @@ async function start(): Promise<void> {
       const known = clock.present && planner!.today ? running : [];
       void playback!.start(j, (l) => predict(l.trip, l.pattern, known).model).then(() => document.body.classList.add('playing'), (e: Error) => console.warn('No Playback', e));
     },
+    wear: (id) => playback!.wear(id),
     changed: () => { layer.stands = shownStands(); placed = 0; },
   });
   playback = new Playback(map, () => {

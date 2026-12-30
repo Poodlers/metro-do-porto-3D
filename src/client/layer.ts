@@ -4,6 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { inStreet, isBus, type LonLat, type Model, type Network } from '../shared/types.ts';
 import { CONSISTS, DOORS, lengthOf, SIGNS } from './consist.ts';
+import { Cabin, cutPlanes, type RoomState } from './cabin.ts';
 import type { LookName } from './dots.ts';
 import { Monument } from './monument.ts';
 import { sight } from './fog.ts';
@@ -46,7 +47,10 @@ export interface Star {
   open: number;
   /** Metres it keeps to the right of its path. */
   aside: number;
-  under(m: number): boolean;
+  /** From 0 to 1: less in a tunnel, seen from above. */
+  solid: number;
+  /** The inside of it, while that can be seen. */
+  room: RoomState | null;
 }
 
 /** Metres buses keep to the right of the middle of the road. */
@@ -90,18 +94,22 @@ export class VehicleLayer implements CustomLayerInterface {
   private sheet!: SignSheet;
   private signs!: Record<Network, StandMeshes>;
   private monument!: Monument;
+  private cabin = new Cabin();
+  /** What the Vehicle of a Playback is painted with. */
+  private paints: THREE.Material[] = [];
 
   onAdd(map: MapLibre, gl: WebGLRenderingContext | WebGL2RenderingContext): void {
     this.map = map;
     this.renderer = new THREE.WebGLRenderer({ canvas: map.getCanvas(), context: gl as WebGL2RenderingContext, antialias: true });
     this.renderer.autoClear = false;
+    this.renderer.localClippingEnabled = true;
     const sun = new THREE.DirectionalLight(0xfff4e2, 2.3);
     sun.position.set(-0.5, -0.8, 1.1);
     const fill = new THREE.DirectionalLight(0xdfe9ff, 0.7);
     fill.position.set(0.8, 0.6, 0.4);
     const sky = new THREE.HemisphereLight(0xffffff, 0xb9b4aa, 1.6);
     sky.position.set(0, 0, 1);
-    this.scene.add(sun, fill, sky);
+    this.scene.add(sun, fill, sky, this.cabin.group);
     this.monument = new Monument([sun, fill, sky].map((light) => light.clone()), () => map.triggerRepaint());
     this.sheet = new SignSheet();
     for (const [model, nodes] of Object.entries(SIGNS))
@@ -134,7 +142,14 @@ export class VehicleLayer implements CustomLayerInterface {
       const tilted = nodes.has(node);
       this.batches.set(key, this.batch(meshes, tilted, CAPACITY[model]));
       // The one in a Playback moves its doors, so it is drawn in parts.
-      for (const leaf of new Set(meshes.map(leafOf))) this.batches.set(key + (leaf || BARE), this.batch(meshes.filter((m) => leafOf(m) === leaf), tilted, 8));
+      for (const leaf of new Set(meshes.map(leafOf))) {
+        const batch = this.batch(meshes.filter((m) => leafOf(m) === leaf), tilted, 8);
+        this.batches.set(key + (leaf || BARE), batch);
+        for (const { material } of batch.solid as { material: THREE.Material }[]) {
+          this.paints.push(material);
+          if (!leaf) Object.assign(material, { clippingPlanes: cutPlanes, clipIntersection: true });
+        }
+      }
     }
   }
 
@@ -195,6 +210,9 @@ export class VehicleLayer implements CustomLayerInterface {
     const panels = [...this.panels.values()].flat().flatMap((p) => [p.solid, p.ghost]);
     for (const m of panels) m.count = 0;
     this.sheet.nextFrame();
+    this.cabin.show(this.star?.room ?? null);
+    if (!this.star?.room) Cabin.cut(null, matrix);
+    this.fade(this.star?.solid ?? 1);
     if (zoom >= MODELS_FROM) for (const v of this.vehicles) this.place(v, zoom, local, reach);
     for (const b of this.batches.values()) {
       for (const [list, count] of [[b.solid, b.solids], [b.ghost, b.ghosts]] as const)
@@ -218,6 +236,18 @@ export class VehicleLayer implements CustomLayerInterface {
     this.traveller?.draw(this.renderer, this.camera, centre, unit);
   }
 
+  /** Makes the Vehicle of a Playback see-through, more or less. */
+  private fade(solid: number): void {
+    for (const m of this.paints) {
+      m.opacity = solid;
+      const clear = solid < 0.995;
+      if (m.transparent !== clear) {
+        m.transparent = clear;
+        m.needsUpdate = true;
+      }
+    }
+  }
+
   /** Metres from the middle of the view beyond which nothing can be seen. */
   private reach(): number {
     const b = this.map.getBounds();
@@ -233,7 +263,7 @@ export class VehicleLayer implements CustomLayerInterface {
     const star = this.star?.vehicle === v ? this.star : null;
     const aside = (star ? star.aside : isBus(v.network) ? ASIDE : 0) * k;
     const text = zoom >= SIGNS_FROM && SIGNS[v.model] ? signText(v) : null;
-    for (const s of CONSISTS[v.model]) {
+    for (const [i, s] of CONSISTS[v.model].entries()) {
       const key = `${v.model}/${s.node}`;
       const batch = this.batches.get(star ? key + BARE : key);
       if (!batch) continue;
@@ -241,10 +271,18 @@ export class VehicleLayer implements CustomLayerInterface {
       const [fx, fy] = local(standOn(v.path, m + s.length * 0.36 * k));
       const [bx, by] = local(standOn(v.path, m - s.length * 0.36 * k));
       const angle = Math.atan2(fy - by, fx - bx);
-      const under = star ? star.under(m) : this.fleet!.underground(v.pattern, m);
+      // The one in a Playback fades as a whole instead.
+      const under = star ? false : this.fleet!.underground(v.pattern, m);
       const list = under ? batch.ghost : batch.solid;
       const index = under ? batch.ghosts++ : batch.solids++;
       if (index >= list[0].instanceMatrix.count) continue;
+      if (star?.room?.room.section === i) {
+        // As it travels, whichever way round the section is.
+        const { matrix: own } = this.cabin.group;
+        own.makeRotationZ(angle).scale(scale.set(k, k, k)).setPosition((fx + bx) / 2 + Math.sin(angle) * aside, (fy + by) / 2 - Math.cos(angle) * aside, 0.12);
+        this.cabin.group.matrixWorldNeedsUpdate = true;
+        Cabin.cut(star.room, own);
+      }
       matrix.makeRotationZ(s.flipped ? angle + Math.PI : angle);
       matrix.scale(scale.set(k, k, k));
       matrix.setPosition((fx + bx) / 2 + Math.sin(angle) * aside, (fy + by) / 2 - Math.cos(angle) * aside, 0.12);

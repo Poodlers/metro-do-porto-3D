@@ -1,8 +1,13 @@
 import { inTunnel } from '../shared/geo.ts';
+import { timeAt } from '../shared/motion.ts';
+import { besideDriver } from '../shared/types.ts';
 import type { Journey, RideLeg } from './journey.ts';
 
-/** What the Traveller is doing. */
-export type Act = 'walk' | 'greet' | 'wait' | 'down' | 'arrive' | 'board' | 'ride' | 'alight' | 'up' | 'cheer';
+/**
+ * What is going on. After boarding, he sits down, gazes out of the window, and the view goes out to the Vehicle. It
+ * then rides, skips ahead where nothing happens, and calls at stops.
+ */
+export type Act = 'walk' | 'greet' | 'down' | 'wait' | 'arrive' | 'board' | 'sit' | 'gaze' | 'out' | 'ride' | 'skip' | 'call' | 'alight' | 'up' | 'cheer';
 
 export interface Beat {
   act: Act;
@@ -14,6 +19,8 @@ export interface Beat {
   /** What the clock says meanwhile, in seconds after midnight. */
   start: number;
   end: number;
+  /** Which stop of the Trip it calls at. */
+  stop?: number;
 }
 
 export interface Moment {
@@ -34,16 +41,41 @@ export interface Script {
 }
 
 /** Seconds each thing takes. While he greets, boards and the like, the clock stands still. */
-const TAKES = { greet: 3, down: 2, arrive: 2.6, board: 3.6, alight: 3, up: 2, cheer: 4 };
+const TAKES = { greet: 3, down: 2.2, arrive: 3, board: 4.2, hello: 1.8, alight: 3.6, up: 2, cheer: 4 };
+/** Seconds inside, at the window and going out of it, on the first ride; and how much of that on the others. */
+const WINDOW = { sit: 2.2, gaze: 2.8, out: 2 };
+const AGAIN = 0.5;
 /** Seconds of the wait during which the Vehicle is seen to arrive. */
 const ARRIVING = 25;
-const SHORTEST = 60;
-const LONGEST = 88;
+/** Seconds under way: setting off, being skipped ahead, coming into a stop and standing there. */
+const SET_OFF = 1.3;
+const SKIP = 0.8;
+const COME_IN = 3;
+const CALL = 1.4;
+/** How many times faster than life the Vehicle moves: inside, and seen from above. */
+const INSIDE = 1.3;
+const ABOVE = 2.5;
+/** Seconds that all of it may take. */
+const LONGEST = 120;
 
 const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
 
+/** Platforms right at the mouth of a tunnel, where the map is no help: are they underground? */
+const AT_THE_MOUTH: Record<string, (line: string) => boolean> = {
+  'Trindade': (line) => line === 'D',
+  'Carolina Michaelis': () => false,
+  'Casa da Música': () => true,
+  'Estádio do Dragão': () => true,
+};
+
+/** Is a stop of a Trip underground? */
+export function isUnderAt({ pattern, stops, shape }: Pick<RideLeg, 'pattern' | 'stops' | 'shape'>, k: number): boolean {
+  const known = pattern.network === 'metro' ? AT_THE_MOUTH[stops[k]?.name] : undefined;
+  return known ? known(pattern.line) : inTunnel(shape.tunnels, pattern.at[k]);
+}
+
 /** Is the stop at one end of a ride underground? */
-export const isUnder = (r: RideLeg, end: 'on' | 'off') => inTunnel(r.shape.tunnels, r.pattern.at[r[end]]);
+export const isUnder = (r: RideLeg, end: 'on' | 'off') => isUnderAt(r, r[end]);
 
 /** Starts and stops gently. Gives how far along, from 0 to 1. */
 function gently(p: number, ramp: number): number {
@@ -53,38 +85,32 @@ function gently(p: number, ramp: number): number {
   return top * (p - ramp / 2);
 }
 
-/** Turns a Journey into a Playback of about a minute: what happens when, and what the clock says. */
-export function scriptOf(j: Journey): Script {
-  const beats: Beat[] = [];
-  const add = (act: Act, leg: number, length: number, start: number, end = start) => beats.push({ act, leg, from: 0, length, start, end });
-  j.legs.forEach((l, i) => {
-    if (l.kind === 'walk') add('walk', i, clamp(4 + l.metres / 70, 4.5, 12), l.start, l.end);
-    if (l.kind !== 'ride') return;
-    const before = j.legs[i - 1];
-    const waited = before?.kind === 'wait' ? before : null;
-    const start = waited?.start ?? l.start;
-    const arriving = Math.max(start, l.start - ARRIVING);
-    add('greet', i, TAKES.greet, start);
-    if (arriving > start) add('wait', i, clamp(3.5 + (arriving - start) / 240, 3.5, 6), start, arriving);
-    if (isUnder(l, 'on')) add('down', i, TAKES.down, arriving);
-    // Seen even when there is no wait: it is what he has come for.
-    add('arrive', i, TAKES.arrive, arriving, l.start);
-    add('board', i, TAKES.board, l.start);
-    // Long rides are the most sped up.
-    add('ride', i, clamp(5 + 2.4 * Math.sqrt((l.end - l.start) / 60), 7, 20), l.start, l.end);
-    add('alight', i, TAKES.alight, l.end);
-    if (isUnder(l, 'off')) add('up', i, TAKES.up, l.end);
-  });
-  add('cheer', j.legs.length - 1, TAKES.cheer, j.end);
+/** `count` of the stops between getting on and off: the first, and others spread over the rest. */
+function shown({ on, off }: RideLeg, count: number): number[] {
+  const between = off - on - 1;
+  return Array.from({ length: Math.min(count, between) }, (_, i) => on + 1 + Math.floor((i * between) / Math.min(count, between)));
+}
 
-  const moving = (b: Beat) => b.act === 'walk' || b.act === 'ride';
-  const total = (list: Beat[]) => list.reduce((sum, b) => sum + b.length, 0);
-  const free = total(beats.filter(moving));
-  const fixed = total(beats) - free;
-  const k = clamp(1, (SHORTEST - fixed) / free, (LONGEST - fixed) / free);
+/** Turns a Journey into a Playback of up to two minutes: what happens when, and what the clock says. */
+export function scriptOf(j: Journey): Script {
+  const rides = j.legs.filter((l) => l.kind === 'ride');
+  const calls = new Map(rides.map((r) => [r, 0]));
+  const some = write(j, calls);
+  // As many stops as there is time for, the most on the rides with the most.
+  let spare = LONGEST - lengthOf(some);
+  for (;;) {
+    const next = rides.filter((r) => calls.get(r)! < r.off - r.on - 1).sort((a, b) => (b.off - b.on) / (calls.get(b)! + 1) - (a.off - a.on) / (calls.get(a)! + 1))[0];
+    spare -= SET_OFF + SKIP + COME_IN + CALL;
+    if (!next || spare < 0) break;
+    calls.set(next, calls.get(next)! + 1);
+  }
+  const beats = write(j, calls);
+  // With many Legs even that is too long, so he walks faster.
+  const walks = beats.filter((b) => b.act === 'walk');
+  const over = lengthOf(beats) - LONGEST;
+  if (over > 0 && walks.length) for (const b of walks) b.length *= Math.max(0.5, 1 - over / lengthOf(walks));
   let length = 0;
   for (const b of beats) {
-    if (moving(b)) b.length *= clamp(k, 0.45, 1.5);
     b.from = length;
     length += b.length;
   }
@@ -94,7 +120,8 @@ export function scriptOf(j: Journey): Script {
     while (index > 0 && beats[index].from > t) index--;
     const beat = beats[index];
     const part = clamp((t - beat.from) / beat.length, 0, 1);
-    const gone = beat.act === 'arrive' ? 1 - (1 - part) ** 2 : moving(beat) ? gently(part, beat.act === 'walk' ? 0.08 : 0.15) : part;
+    // The clock runs through what is skipped while the view is veiled.
+    const gone = beat.act === 'arrive' ? 1 - (1 - part) ** 2 : beat.act === 'walk' ? gently(part, 0.08) : beat.act === 'skip' ? clamp((part - 0.35) / 0.3, 0, 1) : part;
     return { beat, index, part, clock: beat.start + (beat.end - beat.start) * gone };
   };
   const when = (clock: number): number => {
@@ -107,4 +134,59 @@ export function scriptOf(j: Journey): Script {
     return hi;
   };
   return { beats, length, at, when };
+}
+
+const lengthOf = (beats: Beat[]) => beats.reduce((sum, b) => sum + b.length, 0);
+
+/** Everything that happens, with some number of stops called at on each ride. */
+function write(j: Journey, calls: Map<RideLeg, number>): Beat[] {
+  const beats: Beat[] = [];
+  const add = (act: Act, leg: number, length: number, start: number, end = start, stop?: number) => beats.push({ act, leg, from: 0, length, start, end, ...(stop !== undefined && { stop }) });
+  let ridden = 0;
+  j.legs.forEach((l, i) => {
+    if (l.kind === 'walk') add('walk', i, clamp(4 + l.metres / 70, 4.5, 12), l.start, l.end);
+    if (l.kind !== 'ride') return;
+    const before = j.legs[i - 1];
+    const start = before?.kind === 'wait' ? before.start : l.start;
+    const arriving = Math.max(start, l.start - ARRIVING);
+    add('greet', i, TAKES.greet, start);
+    if (isUnder(l, 'on')) add('down', i, TAKES.down, start);
+    if (arriving > start) add('wait', i, clamp(3.5 + (arriving - start) / 240, 3.5, 6), start, arriving);
+    // Seen even when there is no wait: it is what he has come for.
+    add('arrive', i, TAKES.arrive, arriving, l.start);
+    // On a bus he greets the driver.
+    add('board', i, TAKES.board + (besideDriver(l.pattern.network) ? TAKES.hello : 0), l.start);
+
+    // When it stands still at a stop, and when it goes on.
+    const halt = (k: number) => clamp(timeAt(l.trip, l.pattern, l.pattern.at[k]) + l.shift, l.start, l.end);
+    const stands = [...shown(l, calls.get(l) ?? 0), l.off];
+    let clock = l.start;
+    const share = ridden++ ? AGAIN : 1;
+    const window = (WINDOW.sit + WINDOW.gaze + WINDOW.out) * share;
+    // A very short ride must leave time to come into its stop.
+    const inside = Math.min(INSIDE, ((halt(stands[0]) - clock) * 0.5) / window);
+    for (const act of ['sit', 'gaze', 'out'] as const) {
+      const length = WINDOW[act] * share;
+      add(act, i, length, clock, clock + length * inside);
+      clock += length * inside;
+    }
+    for (const k of stands) {
+      const there = Math.max(clock, halt(k));
+      const [off, come] = [clock + SET_OFF * ABOVE, there - COME_IN * ABOVE];
+      if (come - off > SKIP * ABOVE) {
+        add('ride', i, SET_OFF, clock, off);
+        add('skip', i, SKIP, off, come);
+        add('ride', i, COME_IN, come, there);
+      } else add('ride', i, Math.max(0.5, (there - clock) / ABOVE), clock, there);
+      clock = there;
+      if (k === l.off) break;
+      const leaves = clamp(l.trip.dep[k] + l.shift, clock, l.end);
+      add('call', i, CALL, clock, leaves, k);
+      clock = leaves;
+    }
+    add('alight', i, TAKES.alight, clock, l.end);
+    if (isUnder(l, 'off')) add('up', i, TAKES.up, l.end);
+  });
+  add('cheer', j.legs.length - 1, TAKES.cheer, j.end);
+  return beats;
 }

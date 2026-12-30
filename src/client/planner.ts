@@ -5,6 +5,7 @@ import { addDays, DAYS_AHEAD, inPorto } from '../shared/dates.ts';
 import { distance } from '../shared/geo.ts';
 import type { LonLat, Network } from '../shared/types.ts';
 import { ask } from './ask.ts';
+import type { AvatarId } from './avatars.ts';
 import { awaited, type Prediction } from './awaited.ts';
 import { clockText } from './clock.ts';
 import { h, icon } from './dom.ts';
@@ -13,6 +14,7 @@ import { t } from './i18n.ts';
 import { NETWORKS } from './lines.ts';
 import { logo } from './logos.ts';
 import { inkOn } from './overlay.ts';
+import { avatarPicker } from './picker.ts';
 import { pinCursor, PIN_COLORS, PlanMap } from './planmap.ts';
 import { lateShort, metresText, mood } from './ui.ts';
 
@@ -30,6 +32,8 @@ export interface Around {
   /** The space the panels take. */
   room(): { left: number; top: number; right: number; bottom: number };
   play(j: Journey): void;
+  /** Another Avatar has been picked. */
+  wear(id: AvatarId): void;
   /** Something else is to be shown on the map. */
   changed(): void;
 }
@@ -367,7 +371,7 @@ export class TripPlanner {
       h('div', { class: 'actions small' },
         h('button', { class: 'drop', 'aria-pressed': !!this.dropping, onclick: () => this.drop(this.dropping ? null : this.ends.from && !this.ends.to ? 'to' : 'from') }, icon('pin'), t.plan.pins),
         h('button', { onclick: () => this.locate() }, icon('target'), t.plan.here)),
-      h('div', { class: 'when' }, icon('clock'), when, time),
+      h('div', { class: 'when' }, icon('clock'), when, time, avatarPicker(this.around.wear)),
       h('div', { class: 'chips nets', role: 'group', 'aria-label': t.plan.using }, ...chips),
       this.results,
     );
