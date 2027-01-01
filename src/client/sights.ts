@@ -1,6 +1,7 @@
 import type { LonLat } from '../shared/types.ts';
 import ARCH from './arrabida.json';
 import BRIDGE from './bridge.json';
+import STREET from './catarina.json';
 import UP_THE_RIVER from './spans.json';
 
 export interface Landmark {
@@ -111,6 +112,11 @@ export const LANDMARKS: Landmark[] = [
     // The market, with the stalls in its courtyard.
     name: 'bolhao', at: BOLHAO, turned: 0, larger: 1, wide: 100,
     ground: [ring(BOLHAO, 0, [[-52, -56], [-4, -75], [2, -71], [51, 58], [-2, 75]])],
+  },
+  {
+    // The shopping street from the church of Santo Ildefonso to the Capela das Almas, with every house on both sides.
+    name: 'catarina', at: STREET.at as LonLat, turned: 0, larger: 1, wide: 380,
+    ground: STREET.houses.map((h) => ring(STREET.at as LonLat, 0, h.ring as [number, number][])),
   },
   {
     // The station with its train shed, on ground that models/hill.py makes level.
