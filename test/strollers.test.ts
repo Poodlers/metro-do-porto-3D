@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import JOAO from '../src/client/joao.json';
 import LADEIRA from '../src/client/ladeira.json';
 import LEOES from '../src/client/leoes.json';
+import RIBEIRA from '../src/client/ribeira.json';
 import TRINDADE from '../src/client/trindade.json';
 import SQUARE from '../src/client/batalha.json';
 import STREET from '../src/client/catarina.json';
@@ -72,6 +73,20 @@ test('People at the Clérigos and on the Praça dos Leões keep out of houses, t
       place.houses.forEach(({ ring }, i) => inside(at, ring) && bumps.push(`${name}, house ${i}`));
       for (const [p, room] of [...things, ...(place.trees ?? []).map((p): [Spot, number] => [p as Spot, 0.4])]) if (apart(at, p) < room) bumps.push(`${name}, ${p}`);
     }
+  expect([...new Set(bumps)]).toEqual([]);
+});
+
+test('People at the Ribeira keep out of the houses, the river, the fountain and the pine', () => {
+  const bumps: string[] = [];
+  const edge = RIBEIRA.edge;
+  for (const one of people(SCENES.ribeira())) for (let t = 0; t < 200; t += 0.9) {
+    const { at: [x, y] } = one.now(t);
+    const at: Spot = [x + RIBEIRA.start[0], y + RIBEIRA.start[1]];
+    RIBEIRA.houses.forEach(({ ring }, i) => inside(at, ring) && bumps.push(`house ${i} at ${at.map(Math.round)}`));
+    for (const [p, room] of [[RIBEIRA.cube, 5.1], [RIBEIRA.pine, 0.7]] as [Spot, number][]) if (apart(at, p) < room) bumps.push(String(p));
+    const k = edge.findIndex(([m], i) => i > 0 && m >= at[0] && edge[i - 1][0] <= at[0]);
+    if (k > 0 && at[1] < Math.max(edge[k][1], edge[k - 1][1])) if (at[1] < edge[k - 1][1] + ((edge[k][1] - edge[k - 1][1]) * (at[0] - edge[k - 1][0])) / (edge[k][0] - edge[k - 1][0] || 1) + 2) bumps.push(`river at ${at.map(Math.round)}`);
+  }
   expect([...new Set(bumps)]).toEqual([]);
 });
 

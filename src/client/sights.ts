@@ -6,6 +6,7 @@ import STREET from './catarina.json';
 import LADEIRA from './ladeira.json';
 import LEOES from './leoes.json';
 import JOAO from './joao.json';
+import RIBEIRA from './ribeira.json';
 import TRINDADE from './trindade.json';
 import UP_THE_RIVER from './spans.json';
 
@@ -143,6 +144,11 @@ export const LANDMARKS: Landmark[] = [
     // The fountain of the lions, the rectory, and the churches of the Carmo and the Carmelitas with the narrow house between them.
     name: 'leoes', at: ring(LEOES.at as LonLat, 0, [LEOES.start as [number, number]])[0], turned: 0, larger: 1, wide: 180, hilly: true,
     ground: [...LEOES.houses.map((h) => h.ring), square(-747, -27, -741, -12)].map((pts) => ring(LEOES.at as LonLat, 0, pts as [number, number][])),
+  },
+  {
+    // The houses on the old city wall, its arches, the square with the cube, and the quay with its boats.
+    name: 'ribeira', at: ring(RIBEIRA.at as LonLat, 0, [RIBEIRA.start as [number, number]])[0], turned: 0, larger: 1, wide: 240,
+    ground: [...RIBEIRA.houses.map((h) => h.ring), RIBEIRA.wall, square(-587, -791, -582, -787)].map((pts) => ring(RIBEIRA.at as LonLat, 0, pts as [number, number][])),
   },
   {
     // The metro station with its square, the tunnel that lines A, B, C, E and F come out of, and the cutting where they go down again.

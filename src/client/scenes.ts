@@ -5,6 +5,7 @@ import LEOES from './leoes.json';
 import JOAO from './joao.json';
 import TRINDADE from './trindade.json';
 import STREET from './catarina.json';
+import RIBEIRA from './ribeira.json';
 import { hillAt } from './ground.ts';
 import type { Act, Band, Loop, Scene, Spot, Stop } from './strollers.ts';
 
@@ -175,6 +176,36 @@ function lions(): Scene {
   return { loops: [loop, church], bands: [{ at: here([-790, -43.5]), towards: here([-788, -55]) }], high: slope(from(LEOES), 0.07) };
 }
 
+/** A place so far east on a line that runs to the east, and so far to the left of it. */
+export function beside(line: number[][], x: number, aside = 0): Spot {
+  const i = Math.max(1, Math.min(line.length - 1, line.findIndex(([m]) => m >= x)));
+  const [[a, b], [c, d]] = [line[i - 1], line[i]];
+  const long = Math.hypot(c - a, d - b);
+  return [x - ((d - b) / long) * aside, b + ((d - b) * (x - a)) / (c - a) + ((c - a) / long) * aside];
+}
+
+/** Along the quay of the Ribeira, where somebody sings, over the old wall and across the square. */
+function ribeira(): Scene {
+  const here = ([x, y]: Spot): Spot => [x - RIBEIRA.start[0], y - RIBEIRA.start[1]];
+  const at = (x: number, aside = 0) => here(beside(RIBEIRA.walk, x, aside));
+  const quay = (from: number, to: number, groups: number): Loop => {
+    const xs = Array.from({ length: Math.ceil((to - from) / 9) + 1 }, (_, i) => Math.min(to, from + i * 9));
+    const mid = (from + to) / 2;
+    // The bridge, and the lodges on the other side.
+    const stops: Stop[] = [{ at: at(mid, -0.9), act: 'photo', towards: at(mid + 90, -12), seconds: 8 }, { at: at(mid - 12, -0.9), act: 'photo', towards: at(mid - 20, -60), seconds: 8 }];
+    return { corners: [...xs.map((x) => at(x, -0.9)), ...xs.reverse().map((x) => at(x, 0.9))], stops, groups };
+  };
+  const [x, y] = RIBEIRA.busker;
+  return {
+    loops: [
+      quay(-572, -541, 4), quay(-529, -460, 8), quay(-450, -352, 11),
+      { corners: ([[-562.5, -784], [-555.5, -783], [-560.2, -757], [-564.3, -758]] as Spot[]).map(here), stops: [{ at: here([-560.5, -758]), act: 'photo', towards: here(RIBEIRA.cube as Spot), seconds: 8 }], groups: 4 },
+      { corners: ([[-508, -772.4], [-484, -771.6], [-457, -769.4], [-424, -763.4], [-424.3, -762], [-457, -767.9], [-484, -770.1], [-508, -770.9]].map(([a, b]) => [a, b + 1.9]) as Spot[]).map(here), stops: [{ at: here([-470, -768.6]), act: 'photo', towards: here([-470, -800]), seconds: 8 }], groups: 5, up: 5.25 },
+    ],
+    bands: [{ at: here([x, y]), towards: here([x + 1.5, y - 9]) }], high: () => 0.1,
+  };
+}
+
 /** Across the square at Trindade, and along its platforms under the roof. */
 function trindade(): Scene {
   const here = ([x, y]: Spot): Spot => [x - TRINDADE.start[0], y - TRINDADE.start[1]];
@@ -190,4 +221,4 @@ function trindade(): Scene {
   };
 }
 
-export const SCENES: Record<string, () => Scene> = { catarina: street, bolhao: market, batalha: square, joao: horses, ladeira: clerigos, leoes: lions, trindade };
+export const SCENES: Record<string, () => Scene> = { catarina: street, bolhao: market, batalha: square, joao: horses, ladeira: clerigos, leoes: lions, trindade, ribeira };
