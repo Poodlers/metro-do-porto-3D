@@ -26,11 +26,11 @@ export const pinCursor = (end: End) => `url("${pinImage(end)}") 17 43, crosshair
 /** Metres of a ride between where one gets on and off. */
 export const ridden = (l: Extract<Journey['legs'][number], { kind: 'ride' }>) => new Path(l.shape.pts).slice(l.pattern.at[l.on], l.pattern.at[l.off]);
 
-/** The same as a path of its own, which goes straight through the tunnels of trains. */
+/** The same as a path of its own, which goes straight through tunnels. */
 export function riddenPath(l: Parameters<typeof ridden>[0]): Path {
   const from = l.pattern.at[l.on];
   const path = new Path(ridden(l));
-  return dig(path, l.pattern.network !== 'cp' ? [] : l.shape.tunnels.map(([a, b]): [number, number] => [Math.max(0, a - from), Math.min(path.length, b - from)]).filter(([a, b]) => b > a));
+  return dig(path, l.shape.tunnels.map(([a, b]): [number, number] => [Math.max(0, a - from), Math.min(path.length, b - from)]).filter(([a, b]) => b > a), l.pattern.network);
 }
 
 /** What the Trip Planner draws on the map: the chosen Journey, and the pins at its ends. */

@@ -15,7 +15,7 @@ import { h, icon } from './dom.ts';
 import { predict, type Vehicle } from './fleet.ts';
 import { t } from './i18n.ts';
 import type { Shown } from './landmarks.ts';
-import { NETWORKS } from './lines.ts';
+import { type Bore, boresOf, NETWORKS } from './lines.ts';
 import { logo } from './logos.ts';
 import { noticeBox, strikeFlag } from './notice.ts';
 import { inkOn } from './overlay.ts';
@@ -186,9 +186,9 @@ export class TripPlanner {
     });
   }
 
-  /** The train rides of the chosen Journey. */
-  onRails(): { path: Path; color: string; wide: number }[] {
-    return this.journey?.legs.flatMap((l) => (l.kind === 'ride' && l.pattern.network === 'cp' ? [{ path: riddenPath(l), color: l.pattern.color, wide: 9 }] : [])) ?? [];
+  /** The rides of the chosen Journey in tunnels that go straight through a hill. */
+  onRails(): Bore[] {
+    return this.journey?.legs.flatMap((l) => (l.kind === 'ride' ? boresOf(riddenPath(l), l.pattern.color, 9) : [])) ?? [];
   }
 
   /** The rides of the chosen Journey through the streets, as drawn on the map. */

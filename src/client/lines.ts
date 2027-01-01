@@ -1,7 +1,7 @@
 import type { Feature, FeatureCollection, LineString } from 'geojson';
 import { inTunnel, Path } from '../shared/geo.ts';
 import { COLORS } from '../shared/names.ts';
-import { overOnRails } from './ground.ts';
+import { boreAt, dug, overOnRails } from './ground.ts';
 import { isBus, type Day, type LonLat, type Network, type Pattern } from '../shared/types.ts';
 
 /** Says which routes to draw. */
@@ -11,14 +11,23 @@ type Lines = FeatureCollection<LineString>;
 const line = (coordinates: LonLat[], properties: object): Feature<LineString> => ({ type: 'Feature', properties, geometry: { type: 'LineString', coordinates } });
 const collect = (features: Feature<LineString>[]): Lines => ({ type: 'FeatureCollection', features });
 
+interface Stretch {
+  pts: LonLat[];
+  tunnel: boolean;
+  bridge: boolean;
+  /** In a tunnel that goes straight through a hill: how high both ends are. */
+  high?: [number, number];
+}
+
 /** Splits a shape's visible part into stretches above and below ground, and on `decks`: those of a bridge, which are not on the ground. */
-export function stretches(path: Path, tunnels: [number, number][], from: number, to: number, decks = overOnRails(path)): { pts: LonLat[]; tunnel: boolean; bridge: boolean }[] {
+export function stretches(path: Path, tunnels: [number, number][], from: number, to: number, decks = overOnRails(path)): Stretch[] {
   const cuts = [from, ...[...tunnels.flat(), ...decks.flat()].filter((m) => m > from && m < to).sort((a, b) => a - b), to];
-  const out: { pts: LonLat[]; tunnel: boolean; bridge: boolean }[] = [];
+  const out: Stretch[] = [];
   for (let i = 1; i < cuts.length; i++) {
     if (cuts[i] - cuts[i - 1] < 1) continue;
     const mid = (cuts[i] + cuts[i - 1]) / 2;
-    out.push({ pts: path.slice(cuts[i - 1], cuts[i]), tunnel: inTunnel(tunnels, mid), bridge: inTunnel(decks, mid) });
+    const bore = dug(path).some(([a, b]) => mid > a && mid < b);
+    out.push({ pts: path.slice(cuts[i - 1], cuts[i]), tunnel: inTunnel(tunnels, mid), bridge: inTunnel(decks, mid), ...(bore && { high: [boreAt(path, cuts[i - 1] + 0.01)!, boreAt(path, cuts[i] - 0.01)!] }) });
   }
   return out;
 }
@@ -53,6 +62,48 @@ export function stripes(day: Day, paths: Path[], shown: Shown): Lines {
   }
   return collect(out);
 }
+
+/** Pixels of the screen for a metre on the ground, in the middle of the map. */
+export const pixelsPerMetre = (zoom: number) => 2 ** zoom / (78271.517 * Math.cos((41.16 * Math.PI) / 180));
+
+/** How wide each of the stripes that share a track is, in pixels at some zooms: as good as the same from afar, and in metres of ground up close. */
+export function stripeWidths(sharing: number, both: boolean): [number, number][] {
+  const ground = both ? 6.2 / sharing : Math.min(1.5, 2.7 / sharing);
+  return [[10, 2], [13, 3.2], [17, 3.4], ...[18.5, 20, 22, 24].map((z): [number, number] => [z, ground * pixelsPerMetre(z)])];
+}
+
+/** The width of a stripe at a zoom, as the map works it out. */
+export function stripeWidth(zoom: number, sharing: number, both: boolean): number {
+  const all = stripeWidths(sharing, both);
+  const k = Math.max(1, all.findIndex(([z]) => z >= zoom));
+  const [[z0, w0], [z1, w1]] = [all[k - 1], all[k]];
+  return w0 + ((w1 - w0) * (2 ** (Math.min(z1, Math.max(z0, zoom)) - z0) - 1)) / (2 ** (z1 - z0) - 1);
+}
+
+/** A line in a tunnel that goes straight through a hill. The landmarks draw it, as the map would lay it over the hill. */
+export interface Bore {
+  pts: LonLat[];
+  /** How high both ends are, in metres. */
+  high: [number, number];
+  color: string;
+  /** In pixels at a zoom. */
+  width: (zoom: number) => number;
+  /** How many times its width it lies to the right. */
+  aside: number;
+  /** Paler, like the lines of the live map in their tunnels? */
+  pale?: boolean;
+}
+
+/** What is in tunnels of one railway. */
+export const boresOf = (path: Path, color: string, wide: number, pale = false): Bore[] =>
+  dug(path).map(([a, b]) => ({ pts: path.slice(a, b), high: [boreAt(path, a)!, boreAt(path, b)!], color, width: () => wide, aside: 0, pale }));
+
+/** The stripes of the metro in such tunnels. */
+export const boredStripes = (day: Day, paths: Path[], shown: Shown): Bore[] =>
+  stripes(day, paths, shown).features.flatMap(({ properties, geometry }) => {
+    const { network, high, color, slot, sharing, both } = properties as { network: Network; high?: [number, number]; color: string; slot: number; sharing: number; both: boolean };
+    return network === 'metro' && high ? [{ pts: geometry.coordinates as LonLat[], high, color, width: (zoom: number) => stripeWidth(zoom, sharing, both), aside: slot, pale: true }] : [];
+  });
 
 /** Metres between the two tracks of a line, up to which its stripes can cover both as one. They part further around some platforms. */
 const PAIRED = 6.5;
@@ -97,7 +148,7 @@ function branches(day: Day, paths: Path[], shown: Shown, drawn: Traced[]): Featu
       else if (start !== null) {
         const end = Math.min(m, path.length);
         if (end - start > 25)
-          for (const s of stretches(path, day.shapes[p.shape].tunnels, start, end)) out.push(line(s.pts, { network: 'metro', color: p.color, slot: 0, sharing: 1, both: false, tunnel: s.tunnel, bridge: s.bridge }));
+          for (const s of stretches(path, day.shapes[p.shape].tunnels, start, end)) out.push(line(s.pts, { network: 'metro', color: p.color, slot: 0, sharing: 1, both: false, tunnel: s.tunnel, bridge: s.bridge, ...(s.high && { high: s.high }) }));
         start = null;
       }
     }
@@ -144,7 +195,7 @@ function oneWay(day: Day, lines: Traced[], opposite: Traced[], returning: boolea
     const flush = (m: number) => {
       if (m - start < 1 || (now.both && returning)) return;
       for (const s of stretches(own.path, day.shapes[own.p.shape].tunnels, start, m))
-        out.push(line(now.both ? between(s.pts, other!) : s.pts, { network: 'metro', color: own.p.color, ...now, tunnel: s.tunnel, bridge: s.bridge }));
+        out.push(line(now.both ? between(s.pts, other!) : s.pts, { network: 'metro', color: own.p.color, ...now, tunnel: s.tunnel, bridge: s.bridge, ...(s.high && { high: s.high }) }));
     };
     for (let m = STEP; m <= own.path.length; m += STEP) {
       const next = place(m);

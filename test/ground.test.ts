@@ -4,7 +4,7 @@ import BRIDGE from '../src/client/bridge.json';
 import { boreAt, deckAt, DEM, dig, facesHill, ground, HEIGHTS, heights, hillAt, levelOf, onLowerDeck, onSpan, overDeck, overOnRails, overSpan, overWater, risen, SPANS, standing } from '../src/client/ground.ts';
 import HEIGHTS_OF_ARRABIDA from '../src/client/hill-arrabida.json';
 import HEIGHTS_UP_THE_RIVER from '../src/client/hill-east.json';
-import { stretches } from '../src/client/lines.ts';
+import { boresOf, stretches, stripeWidth } from '../src/client/lines.ts';
 import { Path } from '../src/shared/geo.ts';
 import type { LonLat } from '../src/shared/types.ts';
 
@@ -90,7 +90,7 @@ test('The hill is raised only when the camera may see it', () => {
   expect(facesHill([-8.6403, 41.1475], 90, 60, 800)).toBe(true);
   expect(facesHill([-8.629, 41.178], 0, 60, 800)).toBe(false);
   // From Marquês, looking away from it.
-  expect(facesHill([-8.6043, 41.1610], 0, 60, 500)).toBe(false);
+  expect(facesHill([-8.6043, 41.1640], 0, 60, 500)).toBe(false);
 });
 
 test('Tiles of heights hold the hill, in steps too small for spikes', () => {
@@ -252,4 +252,33 @@ test('Trains go straight through the tunnel under Batalha, and not over the hill
   // The map does not draw that part itself.
   expect(stretches(path, [[mouth, path.length]], 0, path.length).map((s) => [s.tunnel, s.bridge])).toEqual([[false, false], [true, true]]);
   Object.assign(risen, { hill: 0, bridge: 0 });
+});
+
+test('At Trindade the metro comes out of its hill, and goes down below the street again', () => {
+  const at = (x: number, y: number): LonLat => [-8.6064 + x / 83_836, 41.1475 + y / 111_200];
+  const trunk = new Path([at(-900, 1160), at(-662, 964), at(-283, 655), at(-247, 602), at(-236, 531), at(-223, 446), at(-187, 365), at(300, 200)]);
+  const [west, mouth, ramp] = [trunk.cum[1], trunk.cum[2], trunk.cum[5]];
+  dig(trunk, [[west, mouth], [ramp, trunk.length]], 'metro');
+  const up = (m: number) => standing({ network: 'metro', path: trunk }, trunk.at(m), m);
+  Object.assign(risen, { hill: 1, bridge: 1 });
+  // Level in the station, and even in the tunnel, where the street is far above.
+  expect(up(mouth + 20)).toBeCloseTo(4.6, 1);
+  expect(up(mouth - 1)).toBeCloseTo(4.6, 0);
+  expect(hillAt(trunk.at(mouth - 30))).toBeGreaterThan(up(mouth - 30) + 6);
+  for (let m = west; m < trunk.length - 2; m += 2) expect(Math.abs(up(m + 2) - up(m)), String(m)).toBeLessThan(0.35);
+  expect(up(ramp + 1)).toBeLessThan(0.3);
+  // Line D runs below all of it, and keeps to the ground elsewhere.
+  const d = dig(new Path([at(-278, 2000), at(-278, 500), at(-278, -400)]), [[0, 2400]], 'metro');
+  const m = d.project(at(-278, 550)).m;
+  expect(standing({ network: 'metro', path: d }, d.at(m), m)).toBeLessThan(0.2);
+  expect(boresOf(d, '#fff', 3)).toHaveLength(1);
+  expect(boresOf(d, '#fff', 3)[0].high[0]).toBeCloseTo(0, 1);
+  Object.assign(risen, { hill: 0, bridge: 0 });
+});
+
+test('Stripes in a tunnel are as wide as those on the map', () => {
+  expect(stripeWidth(13, 5, true)).toBeCloseTo(3.2);
+  expect(stripeWidth(17, 5, true)).toBeCloseTo(3.4);
+  expect(stripeWidth(9, 5, true)).toBeCloseTo(2);
+  expect(stripeWidth(20, 2, true)).toBeCloseTo(3.1 * (2 ** 20 / (78271.517 * Math.cos((41.16 * Math.PI) / 180))), 3);
 });

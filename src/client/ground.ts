@@ -7,6 +7,7 @@ import HILL from './hill.json';
 import HEIGHTS_OF_ARRABIDA from './hill-arrabida.json';
 import HEIGHT_OF_BATALHA from './hill-batalha.json';
 import HEIGHTS_UP_THE_RIVER from './hill-east.json';
+import HEIGHT_OF_TRINDADE from './hill-trindade.json';
 import UP_THE_RIVER from './spans.json';
 
 /** The map is flat, but for the hills at both ends of the bridges over the Douro. This is how high things stand, in metres. */
@@ -18,7 +19,7 @@ const RAD = Math.PI / 180;
 const NORTH = 111_200;
 const EAST = 111_320 * Math.cos(BRIDGE.at[1] * RAD);
 type Hill = typeof HILL;
-const HILLS: Hill[] = [HILL, HEIGHTS_OF_ARRABIDA, HEIGHTS_UP_THE_RIVER, HEIGHT_OF_BATALHA, HEIGHT_OF_CLERIGOS];
+const HILLS: Hill[] = [HILL, HEIGHTS_OF_ARRABIDA, HEIGHTS_UP_THE_RIVER, HEIGHT_OF_BATALHA, HEIGHT_OF_CLERIGOS, HEIGHT_OF_TRINDADE];
 
 /** A bridge whose deck is high over the river, other than the Ponte Luís I. */
 interface Span {
@@ -140,8 +141,19 @@ export function deckUnder({ network, path }: { network: Network; path?: Path }, 
 }
 
 const bores = new WeakMap<Path, [number, number][]>();
-/** Makes a railway run straight through its tunnels, whatever hill is over them. */
-export const dig = (path: Path, tunnels: [number, number][]): Path => (bores.set(path, tunnels), path);
+/** Makes a railway run straight through its tunnels, whatever hill is over them. The metro only does so below Trindade: its tunnels are long, and go under hills that start and end elsewhere. */
+export function dig(path: Path, tunnels: [number, number][], network: Network = 'cp'): Path {
+  if (network === 'cp' || network === 'metro') bores.set(path, network === 'cp' ? tunnels : tunnels.flatMap((t) => belowTrindade(path, t)));
+  return path;
+}
+
+const [WEST, SOUTH, EASTERN, NORTHERN] = boxes[HILLS.indexOf(HEIGHT_OF_TRINDADE)];
+/** The stretch of a tunnel under that hill, if any. */
+function belowTrindade(path: Path, [from, to]: [number, number]): [number, number][] {
+  const under = (m: number) => (([x, y]) => x > WEST && x < EASTERN && y > SOUTH && y < NORTHERN)(path.at(m));
+  const places = Array.from({ length: Math.ceil((to - from) / 10) + 1 }, (_, i) => Math.min(to, from + i * 10)).filter(under);
+  return places.length > 1 ? [[places[0], places[places.length - 1]]] : [];
+}
 /** The stretches of a path in tunnels that `dig` made, in metres along it. */
 export const dug = (path: Path): [number, number][] => bores.get(path) ?? [];
 

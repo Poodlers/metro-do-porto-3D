@@ -13,7 +13,7 @@ import { MODELS_FROM, VehicleLayer } from './layer.ts';
 import { PONTE, RAILWAY } from './sights.ts';
 import { HereControl, type Whereabouts } from './here.ts';
 import { language, rememberedLanguage, setLanguage, t, type Language } from './i18n.ts';
-import { NETWORKS } from './lines.ts';
+import { boredStripes, boresOf, NETWORKS } from './lines.ts';
 import { addLayers, createMap, pixelsPerMetre, raiseHill, seeThrough, showConstruction, showNetworks, showPickedStop, showRoofs, showRoute, showRoutes } from './map.ts';
 import { Roofs } from './roofs.ts';
 import { standsOf, type Stand } from '../shared/stands.ts';
@@ -188,7 +188,7 @@ function showStands(): void {
   // Does what is shown of line D, and of CP, cross its bridge?
   const shows = (is: (p: Pattern) => boolean) => !!day?.patterns.some((p) => on.has(p.network) && is(p) && filter.route(p));
   const [metro, trains] = planning() ? [planner!.overBridge(), false] : [shows((p) => p.network === 'metro' && p.line === 'D'), shows((p) => p.network === 'cp')];
-  layer.landmarks.bore(planning() ? planner!.onRails() : !fleet || !day ? [] : [...new Set(day.patterns.filter((p) => p.network === 'cp' && on.has('cp') && filter.route(p)).map((p) => p.shape))].map((shape) => ({ path: fleet!.paths[shape], color: COLORS.cp, wide: 2.5, pale: true })));
+  layer.landmarks.bore(planning() ? planner!.onRails() : !fleet || !day ? [] : [...boredStripes(day, fleet.paths, (p) => p.network === 'metro' && on.has('metro') && filter.route(p)), ...[...new Set(day.patterns.filter((p) => p.network === 'cp' && on.has('cp') && filter.route(p)).map((p) => p.shape))].flatMap((shape) => boresOf(fleet!.paths[shape], COLORS.cp, 2.5, true))]);
   layer.landmarks.lined = new Set([...(metro ? [PONTE] : []), ...(trains ? [RAILWAY] : [])]);
 }
 const shownStands = () => planning() ? planner!.stops().flatMap((id) => stands.get(id) ?? []) : [...stands.values()].filter((s) => on.has(s.network) && served.has(s.id));

@@ -2,11 +2,13 @@ import { expect, test } from 'vitest';
 import JOAO from '../src/client/joao.json';
 import LADEIRA from '../src/client/ladeira.json';
 import LEOES from '../src/client/leoes.json';
+import TRINDADE from '../src/client/trindade.json';
 import SQUARE from '../src/client/batalha.json';
 import STREET from '../src/client/catarina.json';
 import { hillAt } from '../src/client/ground.ts';
 import { SCENES, upStreet } from '../src/client/scenes.ts';
 import { guitarist, people, Round, singer, SPEED, walker, type Spot } from '../src/client/strollers.ts';
+import { Path } from '../src/shared/geo.ts';
 import type { LonLat } from '../src/shared/types.ts';
 
 const apart = ([a, b]: Spot, [c, d]: Spot) => Math.hypot(a - c, b - d);
@@ -71,6 +73,16 @@ test('People at the Clérigos and on the Praça dos Leões keep out of houses, t
       for (const [p, room] of [...things, ...(place.trees ?? []).map((p): [Spot, number] => [p as Spot, 0.4])]) if (apart(at, p) < room) bumps.push(`${name}, ${p}`);
     }
   expect([...new Set(bumps)]).toEqual([]);
+});
+
+test('People at Trindade stay on the square and the platforms, off the tracks', () => {
+  const track = new Path(([[-243, 598], [-234, 532], [-227, 487]] as Spot[]).map(([x, y]): LonLat => [x / 83_836, y / 111_200]));
+  for (const one of people(SCENES.trindade())) for (let t = 0; t < 160; t += 0.9) {
+    const { at: [x, y] } = one.now(t);
+    const at: Spot = [x + TRINDADE.start[0], y + TRINDADE.start[1]];
+    expect(track.near([at[0] / 83_836, at[1] / 111_200], 1.7), String(at)).toBeFalsy();
+    for (const p of TRINDADE.trees as Spot[]) expect(apart(at, p), String(p)).toBeGreaterThan(0.4);
+  }
 });
 
 test('They stand on the slope of the street', () => {

@@ -147,7 +147,7 @@ export class Fleet {
 
   constructor(readonly day: Day) {
     this.paths = day.shapes.map((s) => new Path(s.pts));
-    for (const p of day.patterns) if (p.network === 'cp') dig(this.paths[p.shape], day.shapes[p.shape].tunnels);
+    for (const p of day.patterns) dig(this.paths[p.shape], day.shapes[p.shape].tunnels, p.network);
     this.stays = stays(day, this.paths);
     this.byPattern = day.patterns.map(() => []);
     day.patterns.forEach((p, i) => {

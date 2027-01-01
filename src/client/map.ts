@@ -5,7 +5,7 @@ import { COLORS } from '../shared/names.ts';
 import { isBus, type Day, type LonLat, type Network, type Stop } from '../shared/types.ts';
 import { Path } from '../shared/geo.ts';
 import type { Stand } from '../shared/stands.ts';
-import { stopPoints, stretches, stripes, trackBeds, type Shown } from './lines.ts';
+import { pixelsPerMetre, stopPoints, stretches, stripes, stripeWidths, trackBeds, type Shown } from './lines.ts';
 import { addLogos, LOGO_HIGH, logoImage, logoRatio } from './logos.ts';
 import { DEM, facesHill, HEIGHTS, heights, HILL_BOX, overOnRails, overWater, risen, spanRings } from './ground.ts';
 import type { Roofs } from './roofs.ts';
@@ -35,7 +35,7 @@ const ROUTE = 0.75;
 const STREET: ExpressionSpecification = ['in', ['get', 'network'], ['literal', ['stcp', 'unir', 'tram']]];
 
 /** Pixels per metre at Porto's latitude. */
-export const pixelsPerMetre = (zoom: number) => 2 ** zoom / (78271.517 * Math.cos((41.16 * Math.PI) / 180));
+export { pixelsPerMetre };
 /** A line width that stays the same in metres on the ground, but never thinner than `least` pixels. */
 const metres = (width: number, least = 0): ExpressionSpecification => [
   'interpolate', ['exponential', 2], ['zoom'],
@@ -49,9 +49,7 @@ const MOST_SHARING = 6;
  * Readable from afar; from street level all of them together fit on the track bed, or on `both`.
  */
 const stripe = (sharing: number, both: boolean, scale = 1): ExpressionSpecification => {
-  const ground = both ? 6.2 / sharing : Math.min(1.5, 2.7 / sharing);
-  const widths = [[10, 2], [13, 3.2], [17, 3.4], ...[18.5, 20, 22, 24].map((z) => [z, ground * pixelsPerMetre(z)])];
-  return ['interpolate', ['exponential', 2], ['zoom'], ...widths.flatMap(([z, w]) => [z, scale * w])] as unknown as ExpressionSpecification;
+  return ['interpolate', ['exponential', 2], ['zoom'], ...stripeWidths(sharing, both).flatMap(([z, w]) => [z, scale * w])] as unknown as ExpressionSpecification;
 };
 /** A layer for each place a stripe can have. In one layer for all, their sizes would be worked out tile by tile, and jump from one tile to the next. */
 const STRIPES = [

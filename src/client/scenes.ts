@@ -3,6 +3,7 @@ import SQUARE from './batalha.json';
 import LADEIRA from './ladeira.json';
 import LEOES from './leoes.json';
 import JOAO from './joao.json';
+import TRINDADE from './trindade.json';
 import STREET from './catarina.json';
 import { hillAt } from './ground.ts';
 import type { Act, Band, Loop, Scene, Spot, Stop } from './strollers.ts';
@@ -174,4 +175,19 @@ function lions(): Scene {
   return { loops: [loop, church], bands: [{ at: here([-790, -43.5]), towards: here([-788, -55]) }], high: slope(from(LEOES), 0.07) };
 }
 
-export const SCENES: Record<string, () => Scene> = { catarina: street, bolhao: market, batalha: square, joao: horses, ladeira: clerigos, leoes: lions };
+/** Across the square at Trindade, and along its platforms under the roof. */
+function trindade(): Scene {
+  const here = ([x, y]: Spot): Spot => [x - TRINDADE.start[0], y - TRINDADE.start[1]];
+  const loop = (corners: Spot[], groups: number, stops: Stop[] = [], up?: number): Loop => ({ corners: corners.map(here), stops, groups, ...(up && { up }) });
+  const wait = (at: Spot, towards: Spot): Stop => ({ at: here(at), act: 'look', towards: here(towards), seconds: 9 });
+  return {
+    loops: [
+      loop([[-284, 581], [-286, 580.8], [-284.3, 500], [-268, 490], [-272.2, 512], [-283.2, 548]], 8, [{ at: here([-284.8, 545]), act: 'photo', towards: here([-262, 520]), seconds: 8 }]),
+      loop([[-236.4, 582], [-226.2, 510], [-224.5, 510.2], [-234.7, 582.2]], 6, [wait([-231.5, 546], [-236, 546]), wait([-228.8, 527], [-233, 527])], 0.5),
+      loop([[-249.8, 588], [-240.1, 522], [-238.4, 522.2], [-248.1, 588.2]], 6, [wait([-242.6, 551], [-238, 551]), wait([-244.6, 554], [-249, 554])], 0.5),
+    ],
+    bands: [], high: () => 0.13,
+  };
+}
+
+export const SCENES: Record<string, () => Scene> = { catarina: street, bolhao: market, batalha: square, joao: horses, ladeira: clerigos, leoes: lions, trindade };

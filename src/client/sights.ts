@@ -6,6 +6,7 @@ import STREET from './catarina.json';
 import LADEIRA from './ladeira.json';
 import LEOES from './leoes.json';
 import JOAO from './joao.json';
+import TRINDADE from './trindade.json';
 import UP_THE_RIVER from './spans.json';
 
 export interface Landmark {
@@ -142,6 +143,12 @@ export const LANDMARKS: Landmark[] = [
     // The fountain of the lions, the rectory, and the churches of the Carmo and the Carmelitas with the narrow house between them.
     name: 'leoes', at: ring(LEOES.at as LonLat, 0, [LEOES.start as [number, number]])[0], turned: 0, larger: 1, wide: 180, hilly: true,
     ground: [...LEOES.houses.map((h) => h.ring), square(-747, -27, -741, -12)].map((pts) => ring(LEOES.at as LonLat, 0, pts as [number, number][])),
+  },
+  {
+    // The metro station with its square, the tunnel that lines A, B, C, E and F come out of, and the cutting where they go down again.
+    name: 'trindade', at: ring(TRINDADE.at as LonLat, 0, [TRINDADE.start as [number, number]])[0], turned: 0, larger: 1, wide: 220, hilly: true,
+    // And the kiosks beside the cutting.
+    ground: [TRINDADE.station, square(-232, 490, -218, 502)].map((pts) => ring(TRINDADE.at as LonLat, 0, pts as [number, number][])),
   },
   {
     // The station with its train shed, on ground that models/hill.py makes level.
