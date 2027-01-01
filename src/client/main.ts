@@ -10,6 +10,7 @@ import { BusStream } from './stream.ts';
 import { carrier, Fleet, predict, progress, type Vehicle } from './fleet.ts';
 import type { Shown } from './landmarks.ts';
 import { MODELS_FROM, VehicleLayer } from './layer.ts';
+import { PONTE, RAILWAY } from './sights.ts';
 import { HereControl, type Whereabouts } from './here.ts';
 import { language, rememberedLanguage, setLanguage, t, type Language } from './i18n.ts';
 import { NETWORKS } from './lines.ts';
@@ -184,8 +185,10 @@ const paintBridge = () => layer.landmarks.paint(planning() ? planner!.onRoads() 
 function showStands(): void {
   layer.stands = shownStands();
   paintBridge();
-  // Does what is shown of line D cross the bridge?
-  layer.landmarks.lined = planning() ? planner!.overBridge() : on.has('metro') && !!day?.patterns.some((p) => p.network === 'metro' && p.line === 'D' && filter.route(p));
+  // Does what is shown of line D, and of CP, cross its bridge?
+  const shows = (is: (p: Pattern) => boolean) => !!day?.patterns.some((p) => on.has(p.network) && is(p) && filter.route(p));
+  const [metro, trains] = planning() ? [planner!.overBridge(), false] : [shows((p) => p.network === 'metro' && p.line === 'D'), shows((p) => p.network === 'cp')];
+  layer.landmarks.lined = new Set([...(metro ? [PONTE] : []), ...(trains ? [RAILWAY] : [])]);
 }
 const shownStands = () => planning() ? planner!.stops().flatMap((id) => stands.get(id) ?? []) : [...stands.values()].filter((s) => on.has(s.network) && served.has(s.id));
 

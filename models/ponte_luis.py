@@ -269,4 +269,5 @@ def main():
         preview(args[i + 1], VIEWS, args[i + 2:])
 
 
-main()
+if __name__ == "__main__":
+    main()

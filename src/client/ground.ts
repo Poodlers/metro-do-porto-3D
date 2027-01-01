@@ -4,8 +4,10 @@ import BRIDGE from './bridge.json';
 import ARRABIDA from './arrabida.json';
 import HILL from './hill.json';
 import HEIGHTS_OF_ARRABIDA from './hill-arrabida.json';
+import HEIGHTS_UP_THE_RIVER from './hill-east.json';
+import UP_THE_RIVER from './spans.json';
 
-/** The map is flat, but for the hills at both ends of the Ponte Luís I and the Ponte da Arrábida. This is how high things stand, in metres. */
+/** The map is flat, but for the hills at both ends of the bridges over the Douro. This is how high things stand, in metres. */
 
 /** How far have the hills and the bridges risen, from 0 to 1? And are their models there? Until then everything stays flat, as neither looks right without the other. */
 export const risen = { hill: 0, bridge: 0, ready: false };
@@ -14,7 +16,28 @@ const RAD = Math.PI / 180;
 const NORTH = 111_200;
 const EAST = 111_320 * Math.cos(BRIDGE.at[1] * RAD);
 type Hill = typeof HILL;
-const HILLS: Hill[] = [HILL, HEIGHTS_OF_ARRABIDA];
+const HILLS: Hill[] = [HILL, HEIGHTS_OF_ARRABIDA, HEIGHTS_UP_THE_RIVER];
+
+/** A bridge whose deck is high over the river, other than the Ponte Luís I. */
+interface Span {
+  at: number[];
+  /** Degrees counter-clockwise from east to the way towards Gaia. */
+  turned: number;
+  /** How high its deck is at both ends, and how much higher in the middle. */
+  high: number;
+  crest?: number;
+  /** Metres from `at` towards Gaia. */
+  ends: number[];
+  /** Half as wide as it is. */
+  half: number;
+  /** Does it carry trains, and not a road? */
+  rail?: boolean;
+  /** How far to the left the middle of its deck is, for some places along it, if it bends. */
+  middle?: number[][];
+}
+export const SPANS: Record<string, Span> = { arrabida: ARRABIDA, ...UP_THE_RIVER };
+/** Those with trains or traffic on them. None runs over the Ponte Maria Pia any more. */
+const BUSY = Object.entries(SPANS).filter(([name]) => name !== 'maria-pia').map(([, s]) => s);
 
 /** Metres east and north of a place. */
 const metres = ([lon, lat]: LonLat, at: number[] = BRIDGE.at): [number, number] => [(lon - at[0]) * EAST, (lat - at[1]) * NORTH];
@@ -43,8 +66,8 @@ function faces({ at, from, size: [wide, tall], step }: Hill, center: LonLat, bea
   return ahead > -size - deep && ahead < (pitch > 60 ? 5000 : size * 3) + deep && aside < size + Math.max(0, ahead) + broad;
 }
 
-/** How high the hills are at a place. 0 beside them. */
-export const hillAt = (p: LonLat): number => heightOn(HILLS[0], p) || heightOn(HILLS[1], p);
+/** How high the hills are at a place. 0 beside them. Where two meet, the higher one counts. */
+export const hillAt = (p: LonLat): number => Math.max(...HILLS.map((hill) => heightOn(hill, p)));
 
 function heightOn({ at: middle, from, size: [wide, tall], step, high }: Hill, p: LonLat): number {
   const [x, y] = metres(p, middle);
@@ -77,25 +100,41 @@ export function deckAt(p: LonLat): number | null {
   return Math.abs(y * cos - x * sin - middle) > 6 ? null : high;
 }
 
-const crossings = new WeakMap<Path, [number, number] | null>();
+type Crossing = { span: Span; on: [number, number] };
+const crossings = new WeakMap<Path, Crossing[]>();
 
-/** The stretch of a road's path over the Ponte da Arrábida, in metres along it. Roads pass under its deck too, even those that then lead up to it, so a place alone does not tell. */
-export function overArrabida(path: Path): [number, number] | null {
-  let on = crossings.get(path);
-  if (on === undefined) crossings.set(path, (on = across(path, ARRABIDA.at as LonLat, ARRABIDA.half, ARRABIDA.ends)));
-  return on;
+/** The high bridges that a path crosses, and its stretches over them in metres along it. Roads pass under the decks too, even those that then lead up to them, so a place alone does not tell. */
+function crossed(path: Path): Crossing[] {
+  let all = crossings.get(path);
+  if (!all) crossings.set(path, (all = BUSY.flatMap((span) => {
+    const on = across(path, span.at as LonLat, span.half, span.ends);
+    return on ? [{ span, on }] : [];
+  })));
+  return all;
 }
+
+/** The stretch of a path over one of the high bridges. */
+export const overSpan = (path: Path, name: string): [number, number] | null => crossed(path).find((c) => c.span === SPANS[name])?.on ?? null;
 
 /** The stretches of a road's path on the bridges that carry roads. */
 export const overWater = (path: Path): [number, number][] =>
-  [overArrabida(path), across(path, BRIDGE.at as LonLat, LOWER.aside, [-LOWER.along, LOWER.along])].filter((r) => r !== null);
+  [...crossed(path).filter((c) => !c.span.rail).map((c) => c.on), across(path, BRIDGE.at as LonLat, LOWER.aside, [-LOWER.along, LOWER.along])].filter((r) => r !== null);
+
+/** The stretches of a railway on bridges. */
+export const overOnRails = (path: Path): [number, number][] => [overDeck(path), ...crossed(path).filter((c) => c.span.rail).map((c) => c.on)].filter((r) => r !== null);
+
+/** How high a deck is, from 0 at one of its ends to 1 at the other. */
+const rise = ({ high, crest = 0 }: Span, f: number) => high + crest * (1 - (2 * f - 1) ** 2);
+/** How high the deck of a bridge is so many metres from its middle towards Gaia. */
+export const levelOf = (name: string, along: number): number => rise(SPANS[name], (along - SPANS[name].ends[0]) / (SPANS[name].ends[1] - SPANS[name].ends[0]));
 
 /** How high the deck is that a Vehicle is on, being `m` metres along its path, or null if it is on the ground. Buses cross the Ponte Luís I on its lower deck, which is level with the quays. */
 export function deckUnder({ network, path }: { network: Network; path?: Path }, p: LonLat, m?: number): number | null {
   if (!risen.bridge) return null;
   if (network === 'metro') return deckAt(p);
-  const on = path && m !== undefined ? overArrabida(path) : null;
-  return on && m! >= on[0] && m! <= on[1] ? ARRABIDA.high : null;
+  if (!path || m === undefined) return null;
+  const c = crossed(path).find(({ span, on }) => !!span.rail === (network === 'cp') && m >= on[0] && m <= on[1]);
+  return c ? rise(c.span, (m - c.on[0]) / (c.on[1] - c.on[0])) : null;
 }
 
 /** How high a Vehicle stands at a place, `m` metres along its path. */
@@ -138,23 +177,28 @@ export function onLowerDeck(pts: LonLat[]): [number, number][] {
   return out.length && Math.abs(out[out.length - 1][0] - out[0][0]) > LOWER.along ? out : [];
 }
 
-/** A route over the Ponte da Arrábida, in metres towards Gaia and to the left of the middle of the bridge. Empty if it does not cross there. */
-export function onArrabida(pts: LonLat[]): [number, number][] {
+/** A route over a high bridge, in metres towards Gaia and to the left of the middle of the bridge. Empty if it does not cross there. */
+export function onSpan(name: string, pts: LonLat[]): [number, number][] {
   const path = new Path(pts);
-  const on = overArrabida(path);
-  const [cos, sin] = [Math.cos(ARRABIDA.turned * RAD), Math.sin(ARRABIDA.turned * RAD)];
-  return (on ? path.slice(...on) : []).map((p) => {
-    const [x, y] = metres(p, ARRABIDA.at);
+  const on = overSpan(path, name);
+  const { at, turned, crest } = SPANS[name];
+  const [cos, sin] = [Math.cos(turned * RAD), Math.sin(turned * RAD)];
+  // Close together where the deck is curved, so as not to cut through it.
+  const line = !on ? [] : crest ? Array.from({ length: Math.ceil((on[1] - on[0]) / 8) + 1 }, (_, i) => path.at(Math.min(on[1], on[0] + i * 8))) : path.slice(...on);
+  return line.map((p) => {
+    const [x, y] = metres(p, at);
     return [x * cos + y * sin, y * cos - x * sin];
   });
 }
 
-/** The outline of the Ponte da Arrábida on the ground, with some room around it. */
-export function arrabidaRing(): LonLat[] {
-  const [cos, sin] = [Math.cos(ARRABIDA.turned * RAD), Math.sin(ARRABIDA.turned * RAD)];
-  const [from, to, side] = [ARRABIDA.ends[0] - 6, ARRABIDA.ends[1] + 6, ARRABIDA.half + 5];
-  return [[from, -side], [to, -side], [to, side], [from, side], [from, -side]].map(([x, y]) => [ARRABIDA.at[0] + (x * cos - y * sin) / EAST, ARRABIDA.at[1] + (x * sin + y * cos) / NORTH]);
-}
+/** The outlines of the high bridges on the ground, with some room around them. */
+export const spanRings = (): LonLat[][] => Object.values(SPANS).map(({ at, turned, ends, half, middle }) => {
+  const [cos, sin] = [Math.cos(turned * RAD), Math.sin(turned * RAD)];
+  const line = middle ?? ends.map((x) => [x, 0]);
+  const edge = (side: number) => line.map(([x, y], i) => [x + (i ? (i === line.length - 1 ? 6 : 0) : -6), y + side * (half + 5)]);
+  const right = edge(-1);
+  return [...right, ...edge(1).reverse(), right[0]].map(([x, y]) => [at[0] + (x * cos - y * sin) / EAST, at[1] + (x * sin + y * cos) / NORTH]);
+});
 
 /** The stretch of a line that runs over the upper deck, in metres along it. */
 export const overDeck = (path: Path): [number, number] | null => across(path, BRIDGE.at as LonLat, 6, BRIDGE.ends);

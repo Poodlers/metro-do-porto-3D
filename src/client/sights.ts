@@ -1,6 +1,7 @@
 import type { LonLat } from '../shared/types.ts';
 import ARCH from './arrabida.json';
 import BRIDGE from './bridge.json';
+import UP_THE_RIVER from './spans.json';
 
 export interface Landmark {
   /** Its file in public/models. */
@@ -20,8 +21,10 @@ export interface Landmark {
 
 export const PONTE = 'ponte-luis';
 export const ARRABIDA = 'arrabida';
-/** The hills only rise together with both of these. */
-export const BRIDGES: string[] = [PONTE, ARRABIDA];
+/** The one that carries the trains of CP. */
+export const RAILWAY = 'sao-joao';
+/** The hills only rise together with all of these. */
+export const BRIDGES: string[] = [PONTE, ARRABIDA, ...Object.keys(UP_THE_RIVER)];
 /** Metres east and north of the middle of the bridge. */
 const beside = (x: number, y: number): LonLat => [BRIDGE.at[0] + x / (111_320 * Math.cos((BRIDGE.at[1] * Math.PI) / 180)), BRIDGE.at[1] + y / 111_200];
 
@@ -52,6 +55,12 @@ export const LANDMARKS: Landmark[] = [
     // It carries the motorway and many buses, high over the river, and brings the trees and rocks of both banks.
     name: ARRABIDA, at: ARCH.at as LonLat, turned: ARCH.turned, larger: 1, wide: 420,
     ground: [],
+  },
+  // The bridges farther up: Infante, Maria Pia, São João and Freixo, with everything the map has under them.
+  ...Object.entries(UP_THE_RIVER).map(([name, { at, turned, ends }]): Landmark => ({ name, at: at as LonLat, turned, larger: 1, wide: ends[1] + 60, ground: [] })),
+  {
+    // The trees and rocks on the slopes between them.
+    name: 'encostas', at: BRIDGE.at as LonLat, turned: 0, larger: 1, wide: 2000, hilly: true,
   },
   {
     // Its upper deck carries line D from the hill of the Sé to that of Gaia.
@@ -89,6 +98,14 @@ export const LANDMARKS: Landmark[] = [
     // In the gardens of the Palácio de Cristal (way 35341148).
     name: 'super-bock-arena', at: ARENA, turned: 0, larger: 1,
     ground: [ring(ARENA, 0, square(-52, -52, 52, 52))],
+  },
+  {
+    // The gardens around it: the library, the chapel, the houses, the fountains and the trees.
+    name: 'palacio-de-cristal', at: ARENA, turned: 0, larger: 1, wide: 320,
+    ground: [
+      square(-104, 119, -64, 199), square(-96, -96, -76, -84), square(-102, 50, -93, 66), square(33, -124, 62, -100),
+      [[-245, 78], [-216, 66], [-192, 110], [-202, 114], [-236, 124], [-246, 104]], square(-148, -150, -141, -143), square(17, 183, 25, 191), square(58, 170, 66, 177),
+    ].map((pts) => ring(ARENA, 0, pts as [number, number][])),
   },
   {
     // The station with its train shed, on ground that models/hill.py makes level.

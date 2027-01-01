@@ -2,12 +2,12 @@ import { addProtocol, AttributionControl, type GeoJSONSource, Map as MapLibre, N
 import 'maplibre-gl/dist/maplibre-gl.css';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import { COLORS } from '../shared/names.ts';
-import type { Day, LonLat, Network, Stop } from '../shared/types.ts';
+import { isBus, type Day, type LonLat, type Network, type Stop } from '../shared/types.ts';
 import { Path } from '../shared/geo.ts';
 import type { Stand } from '../shared/stands.ts';
 import { stopPoints, stretches, stripes, trackBeds, type Shown } from './lines.ts';
 import { addLogos, LOGO_HIGH, logoImage, logoRatio } from './logos.ts';
-import { arrabidaRing, DEM, facesHill, HEIGHTS, heights, HILL_BOX, overWater, risen } from './ground.ts';
+import { DEM, facesHill, HEIGHTS, heights, HILL_BOX, overOnRails, overWater, risen, spanRings } from './ground.ts';
 import type { Roofs } from './roofs.ts';
 import type { VehicleLayer } from './layer.ts';
 
@@ -319,21 +319,31 @@ export async function showRoofs(map: MapLibre, roofs: Roofs): Promise<void> {
   map.setFilter('buildings', without(roofs.ids));
 }
 
-/** Takes line D off the ground where the bridge carries it, as that rises. */
+/**
+ * Takes lines off the ground where bridges carry them, as soon as those start to rise.
+ * Not by the zoom in an expression: MapLibre works that out for each tile, and the far ones in a tilted view are those of a smaller zoom.
+ */
 export function liftLine(map: MapLibre): void {
-  const over = (from: number, to: number, before: number, after = 1, on: ExpressionSpecification = ['boolean', ['get', 'bridge'], false]): ExpressionSpecification =>
-    ['interpolate', ['linear'], ['zoom'], from, before, to, ['case', on, 0, after]];
-  const risen = [BUILDINGS_FROM, BUILDINGS_FROM + BUILDINGS_RISE] as const;
-  // The road over the Ponte da Arrábida, which would lie on the river.
-  const road: ExpressionSpecification = ['within', { type: 'Polygon', coordinates: [arrabidaRing()] }];
-  for (const l of map.getStyle().layers) {
-    if ((l.type === 'line' || l.type === 'symbol') && /^transportation/.test(l['source-layer'] ?? '')) {
-      if (l.type === 'line') map.setPaintProperty(l.id, 'line-opacity', over(...risen, 1, 1, road));
-      else map.setPaintProperty(l.id, 'text-opacity', over(...risen, 1, 1, road));
+  const bridge: ExpressionSpecification = ['boolean', ['get', 'bridge'], false];
+  // The roads and rails over the high bridges, which would lie on the river.
+  const road: ExpressionSpecification = ['within', { type: 'MultiPolygon', coordinates: spanRings().map((ring) => [ring]) }];
+  const fading = (from: number, to: number): ExpressionSpecification => ['interpolate', ['linear'], ['zoom'], from, 0, to, ['case', bridge, 0, 1]];
+  let lifted: boolean | null = null;
+  const check = () => {
+    const up = map.getZoom() > BUILDINGS_FROM;
+    if (up === lifted) return;
+    lifted = up;
+    const unless = (on: ExpressionSpecification, full = 1): ExpressionSpecification | number => (up ? ['case', on, 0, full] : full);
+    for (const l of map.getStyle().layers) {
+      if (/^transportation/.test(('source-layer' in l && l['source-layer']) || '')) {
+        if (l.type === 'line') map.setPaintProperty(l.id, 'line-opacity', unless(road));
+        else if (l.type === 'symbol') map.setPaintProperty(l.id, 'text-opacity', unless(road));
+      } else if (l.type === 'line' && ['beds', 'stripes', 'plan-rides', 'route'].includes(l.source))
+        map.setPaintProperty(l.id, 'line-opacity', l.id === 'beds' ? fading(14, 14.8) : l.source === 'beds' ? fading(17, 18) : unless(bridge, l.source === 'route' ? ROUTE : 1));
     }
-    if (l.type !== 'line' || !['beds', 'stripes', 'plan-rides', 'route'].includes(l.source)) continue;
-    map.setPaintProperty(l.id, 'line-opacity', l.id === 'beds' ? over(14, 14.8, 0) : l.source === 'beds' ? over(17, 18, 0) : l.source === 'route' ? over(...risen, ROUTE, ROUTE) : over(...risen, 1));
-  }
+  };
+  map.on('zoom', check);
+  check();
 }
 
 /** The parts of MapLibre that paint lines onto the hills. */
@@ -409,7 +419,10 @@ export function hideBlocks(map: MapLibre, landmark: string): void {
   map.setFilter('roofs', ['all', ['get', 'roof'], ['!', ['in', ['get', 'landmark'], ['literal', replaced]]]]);
 }
 
-/** Highlights one whole route, or none. */
+/** The stretches of a Vehicle's path that are on bridges. */
+export const decksFor = (network: Network) => (isBus(network) ? overWater : overOnRails);
+
+/** Highlights the whole route of a bus, or none. */
 export function showRoute(map: MapLibre, pts: LonLat[] | null, color = ''): void {
   const path = pts && new Path(pts);
   const parts = path ? stretches(path, [], 0, path.length, overWater(path)) : [];

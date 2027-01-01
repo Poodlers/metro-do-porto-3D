@@ -1,8 +1,9 @@
 import { expect, test } from 'vitest';
 import ARRABIDA from '../src/client/arrabida.json';
 import BRIDGE from '../src/client/bridge.json';
-import { deckAt, DEM, facesHill, ground, HEIGHTS, heights, hillAt, onArrabida, onLowerDeck, overArrabida, overDeck, overWater, risen, standing } from '../src/client/ground.ts';
+import { deckAt, DEM, facesHill, ground, HEIGHTS, heights, hillAt, levelOf, onLowerDeck, onSpan, overDeck, overOnRails, overSpan, overWater, risen, SPANS, standing } from '../src/client/ground.ts';
 import HEIGHTS_OF_ARRABIDA from '../src/client/hill-arrabida.json';
+import HEIGHTS_UP_THE_RIVER from '../src/client/hill-east.json';
 import { stretches } from '../src/client/lines.ts';
 import { Path } from '../src/shared/geo.ts';
 import type { LonLat } from '../src/shared/types.ts';
@@ -107,6 +108,7 @@ test('Tiles of heights hold the hill, in steps too small for spikes', () => {
   }
   expect(top).toBeGreaterThan(50);
   // No place is higher than a tile can say.
+  expect(Math.max(...HEIGHTS_UP_THE_RIVER.high) / 10).toBeLessThan(255 * redFactor);
   expect(Math.max(...HEIGHTS_OF_ARRABIDA.high) / 10).toBeLessThan(255 * redFactor);
   expect(redFactor + greenFactor).toBeLessThan(0.3);
 });
@@ -140,7 +142,7 @@ test('The land meets the deck of the Ponte da Arrábida, and leaves room for the
 test('A bus that loops under the Ponte da Arrábida before it crosses is only on the deck as it crosses', () => {
   const pts = [arch(-221, 90), arch(-221, -60), arch(-330, -120), arch(-420, -40), arch(-300, -6), arch(300, -6)];
   const path = new Path(pts);
-  const on = overArrabida(path)!;
+  const on = overSpan(path, 'arrabida')!;
   expect(on[1] - on[0]).toBeCloseTo(ARRABIDA.ends[1] - ARRABIDA.ends[0], 0);
   Object.assign(risen, { hill: 1, bridge: 1 });
   const bus = { network: 'stcp', path } as const;
@@ -151,7 +153,7 @@ test('A bus that loops under the Ponte da Arrábida before it crosses is only on
   for (const m of on) expect(Math.abs(up(m + 1) - up(m - 1))).toBeLessThan(0.7);
   Object.assign(risen, { hill: 0, bridge: 0 });
   expect(up((on[0] + on[1]) / 2)).toBe(0);
-  const painted = onArrabida(pts);
+  const painted = onSpan('arrabida', pts);
   expect(painted[0][0]).toBeCloseTo(ARRABIDA.ends[0], 0);
   expect(painted.at(-1)![1]).toBeCloseTo(-6, 0);
   expect(stretches(path, [], 0, path.length, overWater(path)).map((s) => s.bridge)).toEqual([false, true, false]);
@@ -159,8 +161,67 @@ test('A bus that loops under the Ponte da Arrábida before it crosses is only on
 
 test('Buses and trams along the quay pass below the Ponte da Arrábida', () => {
   const quay = new Path([arch(-118, 300), arch(-118, -300)]);
-  expect(overArrabida(quay)).toBeNull();
+  expect(overSpan(quay, 'arrabida')).toBeNull();
   Object.assign(risen, { hill: 1, bridge: 1 });
   expect(standing({ network: 'tram', path: quay }, quay.at(300), 300)).toBeLessThan(0.3);
+  Object.assign(risen, { hill: 0, bridge: 0 });
+});
+
+/** A place in metres from the middle of a high bridge: towards Gaia, and to the left of the middle of its deck. */
+const span = (name: string, x: number, y = 0): LonLat => {
+  const { at, turned, middle } = SPANS[name];
+  const k = middle ? Math.max(1, middle.findIndex(([m]) => m >= x)) : 0;
+  if (middle) y += middle[k - 1][1] + ((middle[k][1] - middle[k - 1][1]) * (x - middle[k - 1][0])) / (middle[k][0] - middle[k - 1][0]);
+  const turn = (turned * Math.PI) / 180;
+  const [east, north] = [x * Math.cos(turn) - y * Math.sin(turn), x * Math.sin(turn) + y * Math.cos(turn)];
+  return [at[0] + east / (111320 * Math.cos((BRIDGE.at[1] * Math.PI) / 180)), at[1] + north / 111200];
+};
+const over = (name: string, y = 0, room = 30) => {
+  const [from, to] = SPANS[name].ends;
+  const pts: LonLat[] = [];
+  for (let x = from - room; x <= to + room; x += 10) pts.push(span(name, x, y));
+  return new Path(pts);
+};
+
+test.each(['infante', 'sao-joao', 'freixo'])('The land meets both ends of the deck of %s, and the river below is flat', (name) => {
+  const [from, to] = SPANS[name].ends;
+  for (const x of [from, to]) expect(Math.abs(hillAt(span(name, x)) - levelOf(name, x))).toBeLessThan(0.8);
+  expect(hillAt(span(name, 0))).toBeLessThan(0.3);
+  // Nothing sticks through the deck.
+  for (let x = from + 5; x < to; x += 5) expect(hillAt(span(name, x))).toBeLessThan(levelOf(name, x) + 0.5);
+});
+
+test('Trains cross the Ponte de São João, and buses the Infante and Freixo, without a jump', () => {
+  Object.assign(risen, { hill: 1, bridge: 1 });
+  for (const [name, network] of [['sao-joao', 'cp'], ['infante', 'stcp'], ['freixo', 'unir']] as const) {
+    for (const path of [over(name, 2), new Path([...over(name, -2).pts].reverse())]) {
+      const up = (m: number) => standing({ network, path }, path.at(m), m);
+      expect(up(path.length / 2)).toBeGreaterThan(SPANS[name].high - 0.01);
+      for (let m = 0; m < path.length - 2; m += 2) expect(Math.abs(up(m + 2) - up(m))).toBeLessThan(0.9);
+      const on = network === 'cp' ? overOnRails(path) : overWater(path);
+      expect(on).toHaveLength(1);
+      expect(stretches(path, [], 0, path.length, on).map((s) => s.bridge)).toEqual([false, true, false]);
+    }
+  }
+  Object.assign(risen, { hill: 0, bridge: 0 });
+});
+
+test('The deck of the Ponte do Freixo is highest in its middle', () => {
+  expect(levelOf('freixo', 0)).toBeCloseTo(SPANS.freixo.high + SPANS.freixo.crest!, 5);
+  expect(levelOf('freixo', SPANS.freixo.ends[0])).toBeCloseTo(SPANS.freixo.high, 5);
+  // A route painted on it follows the curve, however far apart its own points are.
+  const painted = onSpan('freixo', [span('freixo', -500, -5), span('freixo', 500, -5)]);
+  for (let i = 1; i < painted.length; i++) expect(painted[i][0] - painted[i - 1][0]).toBeLessThan(8.1);
+  expect(painted.at(-1)![0]).toBeCloseTo(SPANS.freixo.ends[1], 0);
+});
+
+test('Nothing runs over the Ponte Maria Pia, and traffic on the quays passes below the bridges', () => {
+  expect(overSpan(over('maria-pia'), 'maria-pia')).toBeNull();
+  Object.assign(risen, { hill: 1, bridge: 1 });
+  for (const name of Object.keys(SPANS)) {
+    const boat = new Path([span(name, 40, 200), span(name, 40, -200)]);
+    expect(overWater(boat)).toEqual([]);
+    expect(standing({ network: 'stcp', path: boat }, boat.at(200), 200)).toBeLessThan(0.3);
+  }
   Object.assign(risen, { hill: 0, bridge: 0 });
 });

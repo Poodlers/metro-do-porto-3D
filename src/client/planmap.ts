@@ -3,9 +3,8 @@ import type { Journey } from '../planner/journey.ts';
 import { Path } from '../shared/geo.ts';
 import type { LonLat } from '../shared/types.ts';
 import { h } from './dom.ts';
-import { overWater } from './ground.ts';
 import { stretches } from './lines.ts';
-import { besideSign, labelled } from './map.ts';
+import { besideSign, decksFor, labelled } from './map.ts';
 
 type End = 'from' | 'to';
 const SOURCES = ['plan-walks', 'plan-rides', 'plan-stops', 'plan-names'] as const;
@@ -65,7 +64,7 @@ export class PlanMap {
     this.set('plan-walks', legs.flatMap((l) => (l.kind === 'walk' && l.pts.length > 1 ? [line(l.pts)] : [])));
     this.set('plan-rides', rides.flatMap((l) => {
       const path = new Path(ridden(l));
-      return stretches(path, [], 0, path.length, l.pattern.network === 'metro' ? undefined : overWater(path)).map((s) => line(s.pts, { color: l.pattern.color, bridge: s.bridge }));
+      return stretches(path, [], 0, path.length, decksFor(l.pattern.network)(path)).map((s) => line(s.pts, { color: l.pattern.color, bridge: s.bridge }));
     }));
     const stops = (at: (s: { id: string; at: LonLat }) => LonLat) => rides.flatMap((l) => l.stops.slice(l.on, l.off + 1).map((s, i, all) => ({
       type: 'Feature', geometry: { type: 'Point', coordinates: at(s) },

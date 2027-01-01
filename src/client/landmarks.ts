@@ -2,12 +2,11 @@ import { MercatorCoordinate } from 'maplibre-gl';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { LonLat } from '../shared/types.ts';
-import { ground, onArrabida, onLowerDeck, risen } from './ground.ts';
+import { ground, levelOf, onLowerDeck, onSpan, risen, SPANS } from './ground.ts';
 import { grownAt, pixelsPerMetre } from './map.ts';
-import ARCH from './arrabida.json';
 import { Skaters } from './skaters.ts';
 import { Tourists } from './tourists.ts';
-import { ARRABIDA, BRIDGES, LANDMARKS, PONTE, type Landmark } from './sights.ts';
+import { BRIDGES, LANDMARKS, PONTE, type Landmark } from './sights.ts';
 
 /** From this zoom up a line's colour lies on each of its two tracks. */
 const LINE_NEAR = 16.6;
@@ -20,17 +19,17 @@ export interface Shown {
   wide?: number;
 }
 
-/** The roads on bridges: which part of a route is on them, how high the paint is, just over the road and under the wheels, and how wide it can be. */
+/** The roads and rails on bridges: which part of a route is on them, how high the paint is, just over the road and under the wheels, and how wide it can be. */
 const DECKS = [
-  { name: PONTE, on: onLowerDeck, up: 0.1, most: 5 },
-  { name: ARRABIDA, on: onArrabida, up: ARCH.high + 0.1, most: 9 },
+  { name: PONTE, on: onLowerDeck, up: () => 0.1, most: 5 },
+  ...Object.entries(SPANS).map(([name, { rail }]) => ({ name, on: (pts: LonLat[]) => onSpan(name, pts), up: (along: number) => levelOf(name, along) + (rail ? 0.32 : 0.1), most: rail ? 4 : 9 })),
 ];
 
 interface Ribbon {
   mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   pts: [number, number][];
   wide: number;
-  up: number;
+  up: (along: number) => number;
   most: number;
 }
 
@@ -51,8 +50,8 @@ const [RING, SWING] = [26, 0.06];
 
 /** Models of landmarks, which stand among the buildings of the map. */
 export class Landmarks {
-  /** Is line D among the lines shown? Then the bridge has its colour. */
-  lined = true;
+  /** The bridges whose line is among those shown. They have its colour. */
+  lined = new Set<string>();
   private scene = new THREE.Scene();
   private all: Standing[];
   private ribbons: Ribbon[] = [];
@@ -106,8 +105,8 @@ export class Landmarks {
         const [a, b] = [pts[Math.max(0, i - 1)], pts[Math.min(pts.length - 1, i + 1)]];
         const long = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
         const [u, v] = [(-(b[1] - a[1]) / long) * half, ((b[0] - a[0]) / long) * half];
-        position.setXYZ(2 * i, x + u, y + v, up);
-        position.setXYZ(2 * i + 1, x - u, y - v, up);
+        position.setXYZ(2 * i, x + u, y + v, up(x));
+        position.setXYZ(2 * i + 1, x - u, y - v, up(x));
       });
       position.needsUpdate = true;
     }
@@ -179,8 +178,8 @@ export class Landmarks {
       if (l.name === PONTE) this.tourists?.wave(zoom, performance.now() / 1000);
       if (l.name === 'casa-da-musica') this.skaters?.skate(zoom, performance.now() / 1000);
       if (l.net && !this.calm) this.sway(l.net, performance.now() / 1000);
-      if (l.lines.near) l.lines.near.visible = this.lined && zoom >= LINE_NEAR;
-      if (l.lines.far) l.lines.far.visible = this.lined && zoom < LINE_NEAR;
+      if (l.lines.near) l.lines.near.visible = this.lined.has(l.name) && zoom >= LINE_NEAR;
+      if (l.lines.far) l.lines.far.visible = this.lined.has(l.name) && zoom < LINE_NEAR;
       l.body.scale.set(l.larger, l.larger, l.larger * grown);
     }
     if (any) renderer.render(this.scene, camera);

@@ -1,7 +1,7 @@
 import type { Feature, FeatureCollection, LineString } from 'geojson';
 import { inTunnel, Path } from '../shared/geo.ts';
 import { COLORS } from '../shared/names.ts';
-import { overDeck } from './ground.ts';
+import { overOnRails } from './ground.ts';
 import { isBus, type Day, type LonLat, type Network, type Pattern } from '../shared/types.ts';
 
 /** Says which routes to draw. */
@@ -12,7 +12,7 @@ const line = (coordinates: LonLat[], properties: object): Feature<LineString> =>
 const collect = (features: Feature<LineString>[]): Lines => ({ type: 'FeatureCollection', features });
 
 /** Splits a shape's visible part into stretches above and below ground, and on `decks`: those of a bridge, which are not on the ground. */
-export function stretches(path: Path, tunnels: [number, number][], from: number, to: number, decks = [overDeck(path)].filter((d) => d !== null)): { pts: LonLat[]; tunnel: boolean; bridge: boolean }[] {
+export function stretches(path: Path, tunnels: [number, number][], from: number, to: number, decks = overOnRails(path)): { pts: LonLat[]; tunnel: boolean; bridge: boolean }[] {
   const cuts = [from, ...[...tunnels.flat(), ...decks.flat()].filter((m) => m > from && m < to).sort((a, b) => a - b), to];
   const out: { pts: LonLat[]; tunnel: boolean; bridge: boolean }[] = [];
   for (let i = 1; i < cuts.length; i++) {
