@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import ARRABIDA from '../src/client/arrabida.json';
 import BRIDGE from '../src/client/bridge.json';
-import { deckAt, DEM, facesHill, ground, HEIGHTS, heights, hillAt, levelOf, onLowerDeck, onSpan, overDeck, overOnRails, overSpan, overWater, risen, SPANS, standing } from '../src/client/ground.ts';
+import { boreAt, deckAt, DEM, dig, facesHill, ground, HEIGHTS, heights, hillAt, levelOf, onLowerDeck, onSpan, overDeck, overOnRails, overSpan, overWater, risen, SPANS, standing } from '../src/client/ground.ts';
 import HEIGHTS_OF_ARRABIDA from '../src/client/hill-arrabida.json';
 import HEIGHTS_UP_THE_RIVER from '../src/client/hill-east.json';
 import { stretches } from '../src/client/lines.ts';
@@ -223,5 +223,31 @@ test('Nothing runs over the Ponte Maria Pia, and traffic on the quays passes bel
     expect(overWater(boat)).toEqual([]);
     expect(standing({ network: 'stcp', path: boat }, boat.at(200), 200)).toBeLessThan(0.3);
   }
+  Object.assign(risen, { hill: 0, bridge: 0 });
+});
+
+test('Batalha lies high above São Bento, and the market is flat', () => {
+  const [square, station, market] = [[-8.60695, 41.1452], [-8.6095, 41.14552], [-8.607123, 41.14934]] as LonLat[];
+  expect(hillAt(square)).toBeGreaterThan(28);
+  expect(hillAt(station)).toBeCloseTo(17.5, 0);
+  expect(hillAt(market)).toBeLessThan(0.5);
+});
+
+test('Trains go straight through the tunnel under Batalha, and not over the hill', () => {
+  // From the platforms to the east.
+  const path = new Path([[-8.6095, 41.14552], [-8.6084, 41.1454], [-8.6062, 41.1451], [-8.6015, 41.1434]]);
+  const mouth = path.project([-8.6084, 41.1454]).m;
+  const train = { network: 'cp' as const, path };
+  const high = (m: number) => standing(train, path.at(m), m);
+  Object.assign(risen, { hill: 1, bridge: 1 });
+  const over = mouth + 150;
+  expect(high(over)).toBeGreaterThan(26);
+  dig(path, [[mouth, path.length]]);
+  const [from, to] = [high(mouth), high(path.length)];
+  for (let m = mouth; m < path.length; m += 20) expect(high(m)).toBeCloseTo(from + ((to - from) * (m - mouth)) / (path.length - mouth), 5);
+  expect(high(mouth - 1)).toBeCloseTo(from, 0);
+  expect(boreAt(path, mouth - 1)).toBeNull();
+  // The map does not draw that part itself.
+  expect(stretches(path, [[mouth, path.length]], 0, path.length).map((s) => [s.tunnel, s.bridge])).toEqual([[false, false], [true, true]]);
   Object.assign(risen, { hill: 0, bridge: 0 });
 });

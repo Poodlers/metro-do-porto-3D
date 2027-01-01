@@ -1,5 +1,6 @@
 import type { LonLat } from '../shared/types.ts';
 import ARCH from './arrabida.json';
+import SQUARE from './batalha.json';
 import BRIDGE from './bridge.json';
 import STREET from './catarina.json';
 import UP_THE_RIVER from './spans.json';
@@ -115,8 +116,13 @@ export const LANDMARKS: Landmark[] = [
   },
   {
     // The shopping street from the church of Santo Ildefonso to the Capela das Almas, with every house on both sides.
-    name: 'catarina', at: STREET.at as LonLat, turned: 0, larger: 1, wide: 380,
+    name: 'catarina', at: STREET.at as LonLat, turned: 0, larger: 1, wide: 380, hilly: true,
     ground: STREET.houses.map((h) => ring(STREET.at as LonLat, 0, h.ring as [number, number][])),
+  },
+  {
+    // The theatre of São João, the cinema and the palace around the Praça da Batalha, and the stairs up to it from the station.
+    name: 'batalha', at: ring(SQUARE.at as LonLat, 0, [SQUARE.start as [number, number]])[0], turned: 0, larger: 1, wide: 280, hilly: true,
+    ground: SQUARE.houses.map((h) => ring(SQUARE.at as LonLat, 0, h.ring as [number, number][])),
   },
   {
     // The station with its train shed, on ground that models/hill.py makes level.

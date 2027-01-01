@@ -21,7 +21,7 @@ import { noticeBox, strikeFlag } from './notice.ts';
 import { inkOn } from './overlay.ts';
 import { avatarPicker } from './picker.ts';
 import { momentText, TimePicker } from './timepicker.ts';
-import { pinCursor, PIN_COLORS, PlanMap, ridden } from './planmap.ts';
+import { pinCursor, PIN_COLORS, PlanMap, ridden, riddenPath } from './planmap.ts';
 import { lateShort, metresText, mood } from './ui.ts';
 
 type End = 'from' | 'to';
@@ -184,6 +184,11 @@ export class TripPlanner {
       const deck = l.kind === 'ride' && l.pattern.network === 'metro' && overDeck(new Path(l.shape.pts));
       return deck && l.pattern.at[l.on] < deck[1] && l.pattern.at[l.off] > deck[0];
     });
+  }
+
+  /** The train rides of the chosen Journey. */
+  onRails(): { path: Path; color: string; wide: number }[] {
+    return this.journey?.legs.flatMap((l) => (l.kind === 'ride' && l.pattern.network === 'cp' ? [{ path: riddenPath(l), color: l.pattern.color, wide: 9 }] : [])) ?? [];
   }
 
   /** The rides of the chosen Journey through the streets, as drawn on the map. */

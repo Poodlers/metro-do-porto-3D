@@ -14,39 +14,22 @@ import sys
 from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import terrain  # noqa: E402
 from masonry import DARK, GRANITE, PALE, Side, arch, figure, lay, letters, model, prism, rod, sides, tube, urn, wider  # noqa: E402
 from people import shopper  # noqa: E402
 from sculpt import rng  # noqa: E402
+from slopes import ground, seen, settled  # noqa: E402
+from terrain import ROOT  # noqa: E402
 
-with open(os.path.join(terrain.ROOT, "src", "client", "catarina.json"), encoding="utf8") as f:
+with open(os.path.join(ROOT, "src", "client", "catarina.json"), encoding="utf8") as f:
     DATA = json.load(f)
 HOUSES = [{**h, "ring": [tuple(p) for p in h["ring"]]} for h in DATA["houses"]]
-AT = terrain.HILL["at"]
-EAST, NORTH = (DATA["at"][0] - AT[0]) * 111320 * math.cos(math.radians(AT[1])), (DATA["at"][1] - AT[1]) * 111200
-HILLS = []
-for name in ("hill.json", "hill-east.json"):
-    terrain.use(name)
-    HILLS.append(terrain.HILL)
-
 WHITE, CREAM, PANE, SHOP, IRON, TILE, LEAD, WOOD = "#f0ece2", "#e9dfc8", "#5d6d76", "#39424a", "#33403e", "#b9603f", "#9aa1a5", "#7a3626"
 # Plaster, granite and glazed tiles, as along the street.
 WALLS = ("#ece7db", "#ece7db", "#ded4bf", "#c9bda6", "#b9ae9c", "#8fb3c9", "#7fa8c4", "#8dbfb0", "#dcc27e", "#c98873", "#cfd8d6", "#e3c9a8", "#a9bfa0")
 SIGNS = ("#26323c", "#b5303a", "#1f5b8c", "#2f6b4c", "#e0b23c", "#f2efe8", "#3a3a3c", "#7c3f6e", "#d9663a")
 BLUES = ("#274b9f", "#3f68b8", "#6d90cf", "#a3bce2", "#d8e3f1", "#eef2f6")
 # The middle of the street, from south to north.
-LINE = [Vector((*p, 0)) for p in ((-59.7, -146.3), (-37.5, -65.3), (-34.1, -52.9), (-21.6, -10), (-4.7, 54), (5.9, 90.9), (9.6, 104.7), (49.9, 247.4), (54, 262.2), (73.2, 334.7))]
-
-
-def ground(x, y):
-    high = 0.0
-    for hill in HILLS:
-        w, h = hill["size"]
-        terrain.HILL = hill
-        a, b = (x + EAST - hill["from"][0]) / hill["step"], (y + NORTH - hill["from"][1]) / hill["step"]
-        if 0 <= a < w - 1 and 0 <= b < h - 1:
-            high = max(high, terrain.ground(x + EAST, y + NORTH))
-    return high
+LINE = [Vector((*p, 0)) for p in DATA["line"]]
 
 
 def street(m, aside=0.0, up=0.0):
@@ -170,13 +153,28 @@ def tiled(side, u0, u1, z0, z1, wide=2.9, tall=4.4):
             draw(box(-0.45, 1.43, 0.45, 1.465), blue)
 
 
+def level(h):
+    """How high the street is before a house. At the back the ground can be far lower, or higher."""
+    ring, on = h["ring"], h["front"] or h.get("stand") or h["side"] or range(len(h["ring"]))
+    return sum(ground(*ring[(k + e) % len(ring)]) for k in on for e in (0, 1)) / len(on) / 2
+
+
+def lifted(s, h, build, already=False):
+    """Brings what is drawn from 0 up to its street."""
+    since = len(s.verts)
+    build(s, h)
+    if not already:
+        by = Vector((0, 0, level(h)))
+        s.verts[since:] = [v + by for v in s.verts[since:]]
+
+
 def house(s, h, hue=None, floor=3.35, shop=4.3, roof=TILE):
     ring, floors = h["ring"], (h["floors"] or 4) - 1
     hue = hue or rng.choice(WALLS)
     trim = rng.choice((PALE, PALE, GRANITE, WHITE))
-    z0 = min(ground(*p) for p in ring)
+    z0 = level(h)
     top = z0 + shop + floors * floor
-    prism(s, ring, z0 - 1.5, top, hue, lid=False)
+    prism(s, ring, min(z0, *(ground(*p) for p in ring)) - 1.5, top, hue, lid=False)
     walls = sides(s, ring)
     style, rails, sign = rng.random(), {f for f in range(floors) if rng.random() < 0.55}, rng.choice(SIGNS)
     for k in h["front"]:
@@ -259,7 +257,7 @@ def majestic(s, h):
     ring = h["ring"]
     z0 = 0.0
     top = 19.4
-    prism(s, ring, -1, top, "#f1eee8", lid=False)
+    prism(s, ring, -9, top, "#f1eee8", lid=False)
     a, b = Vector((*b, 0)), Vector((*a, 0))
     out = Vector((b - a)).normalized()
     w = Side(s, tuple((a + b) / 2)[:2], (out.y, -out.x))
@@ -325,7 +323,7 @@ def majestic(s, h):
 
 def hotel(s, h):
     """The Grande Hotel do Porto, of 1880."""
-    z0, top, walls = house(s, {**h, "floors": 4, "front": [], "side": []}, "#e0b548", 3.9, 5.0)
+    z0, top, walls = house(s, {**h, "floors": 4, "stand": h["front"], "front": [], "side": []}, "#e0b548", 3.9, 5.0)
     w, long = longest(h, s)
     w.box(0, z0, long, top - z0, 0, 0.06, "#cbbfae")
     n = 7
@@ -369,7 +367,7 @@ def palladium(s, h):
     """The Edifício Palladium, by José Marques da Silva, of 1914: once the Armazéns Nascimento, now a shop of books and music."""
     ring = h["ring"]
     hue, top = "#efeee9", 24.0
-    prism(s, ring, -1, top, hue, lid=False)
+    prism(s, ring, -9, top, hue, lid=False)
     walls = sides(s, ring)
     for k in h["front"] + h["side"]:
         w, long = walls[k]
@@ -426,7 +424,7 @@ def palladium(s, h):
 
 def inglesa(s, h):
     """The Casa Inglesa, red, on the corner across from it."""
-    z0, top, walls = house(s, {**h, "floors": 5, "front": [], "side": []}, "#b04a3e", 3.5, 4.6, "#8c4436")
+    z0, top, walls = house(s, {**h, "floors": 5, "stand": h["front"], "front": [], "side": []}, "#b04a3e", 3.5, 4.6, "#8c4436")
     for k in range(len(h["ring"])):
         w, long = walls[k]
         if k not in h["front"] + h["side"]:
@@ -448,7 +446,7 @@ def inglesa(s, h):
 def via(s, h):
     """The front of the newspaper O Primeiro de Janeiro, kept before the shopping centre Via Catarina."""
     ring = h["ring"]
-    prism(s, ring, -1, 15.5, "#cfcac0", lid=False)
+    prism(s, ring, -9, 15.5, "#cfcac0", lid=False)
     prism(s, ring, 15.5, 16.4, LEAD)
     a, b = Vector((40.9, 193.2, 0)), Vector((34.5, 167.7, 0))
     a, b = a + (b - a) * 0.02, b
@@ -504,10 +502,10 @@ def chapel(s, h):
     a = (59.55, 262.5)
     ring = [south, back, far, a]
     eave = 10.2
-    prism(s, ring, -1, eave, WHITE, lid=False)
+    prism(s, ring, -9, eave, WHITE, lid=False)
     tower = [a, (64.5, 261.2), (66.0, 266.8), north][::-1]
     tower = tower if sum(p[0] * q[1] - q[0] * p[1] for p, q in zip(tower, tower[1:] + tower[:1])) > 0 else tower[::-1]
-    prism(s, tower, -1, 15.4, WHITE, lid=False)
+    prism(s, tower, -9, 15.4, WHITE, lid=False)
     # The long side on the Rua de Fernandes Tomás.
     w, long = side_of(s, south, back)
     w.box(0, -0.5, long, 1.7, 0, 0.14, GRANITE)
@@ -590,7 +588,7 @@ def church(s, h):
     w, long = side_of(s, left, right)
     # Its red walls start behind the front, so as not to shimmer through it.
     ring = [tuple((Vector((*p, 0)) - w.out * (1 if p in (left, right) else 0)).xy) for p in h["ring"]]
-    prism(s, ring, -1, base + 11.2, "#a8503f", lid=False)
+    prism(s, ring, -9, base + 11.2, "#a8503f", lid=False)
     prism(s, ring, base + 10.7, base + 11.3, GRANITE)
     inner = [tuple(w(u, 0, d))[:2] for u, d in ((-5.9, -5), (5.9, -5), (5.9, -33), (-5.9, -33))][::-1]
     a, b, c, d = (Vector((*p, base + 11.2)) for p in inner)
@@ -675,14 +673,14 @@ def paving(s):
         for i in range(n):
             a, b = start + (end - start) * i / n, start + (end - start) * (i + 1) / n
             s.hue = "#c3beb4"
-            s.face([street(a, -2.1, 0.07), street(b, -2.1, 0.07), street(b, 2.1, 0.07), street(a, 2.1, 0.07)], rng.uniform(0.97, 1.03))
+            s.face([street(a, -2.1, 0.17), street(b, -2.1, 0.17), street(b, 2.1, 0.17), street(a, 2.1, 0.17)], rng.uniform(0.97, 1.03))
             for e in (-1, 1):
                 near, far = sorted((e * 2.1, e * 7.6))
                 s.hue = "#ece8de"
-                s.face([street(a, near, 0.08), street(b, near, 0.08), street(b, far, 0.08), street(a, far, 0.08)], rng.uniform(0.98, 1.02))
+                s.face([street(a, near, 0.18), street(b, near, 0.18), street(b, far, 0.18), street(a, far, 0.18)], rng.uniform(0.98, 1.02))
                 s.hue = "#7d7b78"
                 near, far = sorted((e * 2.1, e * 2.3))
-                s.face([street(a, near, 0.1), street(b, near, 0.1), street(b, far, 0.1), street(a, far, 0.1)])
+                s.face([street(a, near, 0.2), street(b, near, 0.2), street(b, far, 0.2), street(a, far, 0.2)])
         m = round((end - start) / 0.62)
         for i in range(m):
             a, b = start + (end - start) * i / m, start + (end - start) * (i + 1) / m
@@ -691,7 +689,7 @@ def paving(s):
                     f = lambda x: e * 3.65 + mirror * 0.85 * math.sin(x * 2 * math.pi / 5.0)
                     thick = lambda x: 0.09 + 0.15 * abs(math.sin(x * 2 * math.pi / 5.0))
                     s.hue = "#5d5c5b"
-                    s.face([street(a, f(a) - thick(a), 0.1), street(b, f(b) - thick(b), 0.1), street(b, f(b) + thick(b), 0.1), street(a, f(a) + thick(a), 0.1)])
+                    s.face([street(a, f(a) - thick(a), 0.2), street(b, f(b) - thick(b), 0.2), street(b, f(b) + thick(b), 0.2), street(a, f(a) + thick(a), 0.2)])
 
 
 def lamp(s, m, aside):
@@ -726,48 +724,30 @@ def chestnuts(s, m, aside):
         shopper(s, p + across * 1.2 + Vector((math.cos(turn), math.sin(turn), 0)) * d, turn - math.pi / 2)
 
 
-def musician(s, m, aside):
-    """Somebody who plays the guitar, with the case open for coins."""
+def guitar_case(s, m, aside):
+    """Open for coins. Who plays there moves, and so is drawn by src/client/strollers.ts."""
     p, turn = street(m, aside), heading(m) - math.copysign(math.pi / 2, aside)
-    shopper(s, p, turn)
-    c, d = Vector((math.cos(turn), math.sin(turn), 0)), Vector((-math.sin(turn), math.cos(turn), 0))
-    q = p + c * 0.26 + Vector((0, 0, 1.05))
-    s.hue = "#b9803f"
-    for o, r in ((-0.18, 0.2), (0.06, 0.15)):
-        ring = [q + d * (o + r * math.cos(a)) + Vector((0, 0, r * math.sin(a))) for a in (2 * math.pi * i / 10 for i in range(10))]
-        s.face([v + c * 0.05 for v in ring])
-        s.face(ring[::-1])
-    rod(s, q + d * 0.15 + c * 0.03, q + d * 0.78 + c * 0.03 + Vector((0, 0, 0.2)), 0.03, "#5a3a24", 4)
-    k = p + c * 1.3
+    k = p + Vector((math.cos(turn), math.sin(turn), 0)) * 1.3
     s.hue = "#2b2a2c"
-    s.box((k.x, k.y, k.z), (0.5, 1.2, 0.12), turn)
+    s.box((k.x, k.y, k.z), (0.5, 1.2, 0.2), turn)
     s.hue = "#a8434a"
-    s.box((k.x, k.y, k.z + 0.12), (0.4, 1.05, 0.02), turn)
+    s.box((k.x, k.y, k.z + 0.2), (0.4, 1.05, 0.02), turn)
 
 
 def life(s):
-    for m in range(104, 410, 26):
-        if not 234 < m < 259:
-            lamp(s, m, 2.6 if (m // 26) % 2 else -2.6)
-    for m, aside in ((160, 1.2), (290, -1.0), (392, 1.1)):
+    for m, aside in DATA["lamps"]:
+        lamp(s, m, aside)
+    for m, aside in DATA["carts"]:
         chestnuts(s, m, aside)
-    for m, aside in ((141, 3.9), (276, 3.9), (345, -4.2)):
-        musician(s, m, aside)
-        for k in range(4):
-            p = street(m - 1.8 + 1.2 * k, aside - math.copysign(3.4 + 0.3 * (k % 2), aside))
-            shopper(s, p, heading(m) + math.copysign(math.pi / 2, aside))
-    for m, aside in ((185, -2.9), (214, 2.9), (305, 2.9), (366, -2.9)):
+    for m, aside in DATA["buskers"]:
+        guitar_case(s, m, aside)
+    for m, aside in DATA["benches"]:
         p, turn = street(m, aside), heading(m)
         s.hue = WOOD
         s.box((p.x, p.y, p.z + 0.42), (1.9, 0.5, 0.08), turn)
         for e in (-0.75, 0.75):
             s.hue = IRON
-            s.box((p.x + e * math.cos(turn), p.y + e * math.sin(turn), p.z), (0.1, 0.45, 0.42), turn)
-    for _ in range(105):
-        m = rng.uniform(98, 412)
-        if 236 < m < 257:
-            continue
-        shopper(s, street(m, rng.uniform(-4.0, 4.0), 0.08), heading(m) + rng.choice((0, math.pi)) + rng.uniform(-0.3, 0.3))
+            s.box((p.x + e * math.cos(turn), p.y + e * math.sin(turn), p.z - 0.2), (0.1, 0.45, 0.62), turn)
 
 
 SPECIAL = {"majestic": majestic, "hotel": hotel, "palladium": palladium, "inglesa": inglesa, "via": via, "chapel": chapel, "church": church}
@@ -776,13 +756,13 @@ SPECIAL = {"majestic": majestic, "hotel": hotel, "palladium": palladium, "ingles
 def landmarks(s):
     for h in HOUSES:
         if h.get("name"):
-            SPECIAL[h["name"]](s, h)
+            lifted(s, h, SPECIAL[h["name"]], h["name"] in ("hotel", "inglesa"))
 
 
-eye = lambda m, aside, up: tuple(street(m, aside, up))
-model("catarina", {"houses": houses, "landmarks": landmarks, "street": lambda s: (paving(s), life(s))}, {
-    "majestic": (eye(112, 3.5, 2.6), (-22, -35, 5), 72, (1000, 850)), "chapel": ((47.5, 246.5, 6), (63, 258.5, 9), 78, (1100, 850)), "church": ((-48, -186, 8), (-22, -152, 12), 52, (900, 900)),
-    "along": (eye(128, 0, 6), eye(200, 0, 4), 62, (1000, 850)), "palladium": ((-17, -61, 9), (-46, -63, 12.5), 72, (900, 900)), "via": (eye(335, 4, 7), (38, 180, 8), 74, (1100, 800)), "hotel": (eye(198, -3.5, 7), (-13.5, 46.5, 10), 84, (900, 900)),
-    "chapelside": ((68, 238, 24), (68, 256, 8), 56, (1000, 800)), "front": ((49, 263.5, 5), (60, 262.5, 9), 80, (800, 900)),
-    "air": ((-130, -60, 150), (5, 50, 0), 60, (1300, 900)),
-}, soft=0.42)
+if __name__ == "__main__":
+    eye = lambda m, aside, up: (*street(m, aside).xy, up)
+    model("catarina", {"houses": settled(houses), "landmarks": settled(landmarks), "street": settled(lambda s: (paving(s), life(s)))}, seen({
+        "majestic": (eye(112, 3.5, 2.6), (-22, -35, 5), 72, (1000, 850)), "chapel": ((47.5, 246.5, 6), (63, 258.5, 9), 78, (1100, 850)), "church": ((-48, -186, 8), (-22, -152, 12), 52, (900, 900)),
+        "along": (eye(128, 0, 6), eye(200, 0, 4), 62, (1000, 850)), "palladium": ((-17, -61, 9), (-46, -63, 12.5), 72, (900, 900)), "via": (eye(335, 4, 7), (38, 180, 8), 74, (1100, 800)), "hotel": (eye(198, -3.5, 7), (-13.5, 46.5, 10), 84, (900, 900)),
+        "front": ((49, 263.5, 5), (60, 262.5, 9), 80, (800, 900)), "down": (eye(330, 0, 14), eye(200, 0, 4), 62, (1000, 850)), "air": ((-130, -60, 150), (5, 50, 0), 60, (1300, 900)),
+    }), soft=0.42)

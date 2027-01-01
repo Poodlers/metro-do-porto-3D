@@ -1,8 +1,9 @@
 import { MercatorCoordinate } from 'maplibre-gl';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import type { Path } from '../shared/geo.ts';
 import type { LonLat } from '../shared/types.ts';
-import { ground, levelOf, onLowerDeck, onSpan, risen, SPANS } from './ground.ts';
+import { boreAt, dug, ground, levelOf, onLowerDeck, onSpan, risen, SPANS } from './ground.ts';
 import { grownAt, pixelsPerMetre } from './map.ts';
 import { Skaters } from './skaters.ts';
 import { Tourists } from './tourists.ts';
@@ -24,6 +25,16 @@ const DECKS = [
   { name: PONTE, on: onLowerDeck, up: () => 0.1, most: 5 },
   ...Object.entries(SPANS).map(([name, { rail }]) => ({ name, on: (pts: LonLat[]) => onSpan(name, pts), up: (along: number) => levelOf(name, along) + (rail ? 0.32 : 0.1), most: rail ? 4 : 9 })),
 ];
+
+/** A railway, of which the landmarks draw what is in tunnels. */
+export interface Railway {
+  path: Path;
+  color: string;
+  /** In pixels. */
+  wide: number;
+  /** Paler, like the lines of the live map in their tunnels? */
+  pale?: boolean;
+}
 
 interface Ribbon {
   mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
@@ -48,6 +59,23 @@ const SHEER: Record<string, number> = { glass: 0.38, net: 0.62 };
 /** Metres above the ground at which the net hangs from its ring, and how far its foot swings for each metre below that. */
 const [RING, SWING] = [26, 0.06];
 
+/** The place that lines in tunnels are measured from, in metres east and north. */
+const BORES_FROM: LonLat = [-8.6102, 41.1457];
+const fromHere = ([lon, lat]: LonLat): [number, number] => [(lon - BORES_FROM[0]) * 111_320 * Math.cos((BORES_FROM[1] * Math.PI) / 180), (lat - BORES_FROM[1]) * 111_200];
+
+/** Gives a line its width. */
+function spread(mesh: Ribbon['mesh'], pts: [number, number][], half: number, up: (i: number) => number): void {
+  const position = mesh.geometry.getAttribute('position');
+  pts.forEach(([x, y], i) => {
+    const [a, b] = [pts[Math.max(0, i - 1)], pts[Math.min(pts.length - 1, i + 1)]];
+    const long = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    const [u, v] = [(-(b[1] - a[1]) / long) * half, ((b[0] - a[0]) / long) * half];
+    position.setXYZ(2 * i, x + u, y + v, up(i));
+    position.setXYZ(2 * i + 1, x - u, y - v, up(i));
+  });
+  position.needsUpdate = true;
+}
+
 /** Models of landmarks, which stand among the buildings of the map. */
 export class Landmarks {
   /** The bridges whose line is among those shown. They have its colour. */
@@ -55,6 +83,8 @@ export class Landmarks {
   private scene = new THREE.Scene();
   private all: Standing[];
   private ribbons: Ribbon[] = [];
+  /** Lines in tunnels, seen through the hill over them. */
+  private bores = new THREE.Group();
   private tourists: Tourists | null = null;
   private skaters: Skaters | null = null;
   private calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -68,7 +98,7 @@ export class Landmarks {
   ) {
     this.all = LANDMARKS.map((l) => ({ ...l, body: new THREE.Group(), asked: false, there: false, lines: {} }));
     for (const { body, turned } of this.all) body.rotation.z = (turned * Math.PI) / 180;
-    this.scene.add(...lights, ...this.all.map((l) => l.body));
+    this.scene.add(...lights, ...this.all.map((l) => l.body), this.bores);
   }
 
   /** Paints routes on the decks of the bridges, in place of those before. */
@@ -93,22 +123,45 @@ export class Landmarks {
     this.widened = NaN;
   }
 
+  /** Draws the railways where they run in tunnels, as straight as they are there. The map would lay them over the hill. */
+  bore(railways: Railway[]): void {
+    for (const mesh of this.bores.children as Ribbon['mesh'][]) {
+      mesh.geometry.dispose();
+      mesh.material.dispose();
+    }
+    this.bores.clear();
+    const seen = new Set<string>();
+    for (const { path, color, wide, pale } of railways) for (const [a, b] of dug(path)) {
+      // Many routes use the same tunnel.
+      const key = [a, (a + b) / 2, b].map((m) => path.at(m).map((x) => x.toFixed(5))).sort().join();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const n = Math.max(1, Math.ceil((b - a) / 12));
+      const at = Array.from({ length: n + 1 }, (_, i) => a + ((b - a) * i) / n);
+      const pts = at.map((m) => fromHere(path.at(m)));
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pts.length * 6), 3));
+      geometry.setIndex(pts.slice(1).flatMap((_, i) => [2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 2, 2 * i + 1, 2 * i + 3]));
+      const shade = new THREE.Color(color);
+      if (pale) shade.lerp(new THREE.Color('#e2e0dc'), 0.4);
+      const mesh: Ribbon['mesh'] = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color: shade, side: THREE.DoubleSide, depthTest: false, depthWrite: false, transparent: true }));
+      mesh.frustumCulled = false;
+      mesh.renderOrder = 5;
+      mesh.userData = { pts, high: at.map((m) => boreAt(path, m)! + 0.15), wide };
+      this.bores.add(mesh);
+    }
+    this.widened = NaN;
+  }
+
   /** Makes them as wide as the line on the ground that they carry on. */
   private widen(zoom: number): void {
     if (zoom === this.widened) return;
     this.widened = zoom;
     const pixels = 3.5 + 3.5 * Math.min(1, Math.max(0, (zoom - 11) / 6));
-    for (const { mesh, pts, wide, up, most } of this.ribbons) {
-      const half = Math.min(most, (pixels * wide) / pixelsPerMetre(zoom)) / 2;
-      const position = mesh.geometry.getAttribute('position');
-      pts.forEach(([x, y], i) => {
-        const [a, b] = [pts[Math.max(0, i - 1)], pts[Math.min(pts.length - 1, i + 1)]];
-        const long = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-        const [u, v] = [(-(b[1] - a[1]) / long) * half, ((b[0] - a[0]) / long) * half];
-        position.setXYZ(2 * i, x + u, y + v, up(x));
-        position.setXYZ(2 * i + 1, x - u, y - v, up(x));
-      });
-      position.needsUpdate = true;
+    for (const { mesh, pts, wide, up, most } of this.ribbons) spread(mesh, pts, Math.min(most, (pixels * wide) / pixelsPerMetre(zoom)) / 2, (i) => up(pts[i][0]));
+    for (const mesh of this.bores.children as Ribbon['mesh'][]) {
+      const { pts, high, wide } = mesh.userData as { pts: [number, number][]; high: number[]; wide: number };
+      spread(mesh, pts, Math.max(1.1, wide / pixelsPerMetre(zoom)) / 2, (i) => high[i]);
     }
   }
 
@@ -182,6 +235,11 @@ export class Landmarks {
       if (l.lines.far) l.lines.far.visible = this.lined.has(l.name) && zoom < LINE_NEAR;
       l.body.scale.set(l.larger, l.larger, l.larger * grown);
     }
+    const c = MercatorCoordinate.fromLngLat(BORES_FROM);
+    this.bores.position.set((c.x - centre.x) / unit, (centre.y - c.y) / unit, 0);
+    this.bores.scale.z = Math.max(0.001, risen.hill);
+    this.bores.visible = risen.ready && this.bores.children.length > 0;
+    any ||= this.bores.visible;
     if (any) renderer.render(this.scene, camera);
   }
 }

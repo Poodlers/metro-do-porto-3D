@@ -14,7 +14,7 @@ import { clockText } from './clock.ts';
 import { CONSISTS, DOORS, lengthOf, OPENINGS } from './consist.ts';
 import { h, icon } from './dom.ts';
 import { standOn, type Vehicle } from './fleet.ts';
-import { deckAt, ground, risen, standing } from './ground.ts';
+import { deckAt, dig, ground, risen, standing } from './ground.ts';
 import { t } from './i18n.ts';
 import { ASIDE, type Star } from './layer.ts';
 import { pixelRatio } from './map.ts';
@@ -238,7 +238,7 @@ export class Playback {
 
   private rideOf(leg: RideLeg, index: number, model: Model): Ride {
     const { pattern, trip, shape, shift } = leg;
-    const path = new Path(shape.pts);
+    const path = dig(new Path(shape.pts), pattern.network === 'cp' ? shape.tunnels : []);
     const vehicle: Vehicle = {
       key: `playback-${index}`, network: pattern.network, pattern, model, path, trip, clock: 0, now: 0, live: false,
       motion: motionAt(trip, pattern, leg.start - shift), at: path.at(pattern.at[leg.on]),

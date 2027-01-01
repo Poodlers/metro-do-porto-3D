@@ -4,6 +4,7 @@ import BRIDGE from './bridge.json';
 import ARRABIDA from './arrabida.json';
 import HILL from './hill.json';
 import HEIGHTS_OF_ARRABIDA from './hill-arrabida.json';
+import HEIGHT_OF_BATALHA from './hill-batalha.json';
 import HEIGHTS_UP_THE_RIVER from './hill-east.json';
 import UP_THE_RIVER from './spans.json';
 
@@ -16,7 +17,7 @@ const RAD = Math.PI / 180;
 const NORTH = 111_200;
 const EAST = 111_320 * Math.cos(BRIDGE.at[1] * RAD);
 type Hill = typeof HILL;
-const HILLS: Hill[] = [HILL, HEIGHTS_OF_ARRABIDA, HEIGHTS_UP_THE_RIVER];
+const HILLS: Hill[] = [HILL, HEIGHTS_OF_ARRABIDA, HEIGHTS_UP_THE_RIVER, HEIGHT_OF_BATALHA];
 
 /** A bridge whose deck is high over the river, other than the Ponte Luís I. */
 interface Span {
@@ -120,8 +121,8 @@ export const overSpan = (path: Path, name: string): [number, number] | null => c
 export const overWater = (path: Path): [number, number][] =>
   [...crossed(path).filter((c) => !c.span.rail).map((c) => c.on), across(path, BRIDGE.at as LonLat, LOWER.aside, [-LOWER.along, LOWER.along])].filter((r) => r !== null);
 
-/** The stretches of a railway on bridges. */
-export const overOnRails = (path: Path): [number, number][] => [overDeck(path), ...crossed(path).filter((c) => c.span.rail).map((c) => c.on)].filter((r) => r !== null);
+/** The stretches of a railway that do not lie on the ground: on bridges, and in tunnels that `dig` made. */
+export const overOnRails = (path: Path): [number, number][] => [...dug(path), overDeck(path), ...crossed(path).filter((c) => c.span.rail).map((c) => c.on)].filter((r) => r !== null);
 
 /** How high a deck is, from 0 at one of its ends to 1 at the other. */
 const rise = ({ high, crest = 0 }: Span, f: number) => high + crest * (1 - (2 * f - 1) ** 2);
@@ -137,8 +138,25 @@ export function deckUnder({ network, path }: { network: Network; path?: Path }, 
   return c ? rise(c.span, (m - c.on[0]) / (c.on[1] - c.on[0])) : null;
 }
 
+const bores = new WeakMap<Path, [number, number][]>();
+/** Makes a railway run straight through its tunnels, whatever hill is over them. */
+export const dig = (path: Path, tunnels: [number, number][]): Path => (bores.set(path, tunnels), path);
+/** The stretches of a path in tunnels that `dig` made, in metres along it. */
+export const dug = (path: Path): [number, number][] => bores.get(path) ?? [];
+
+/** How high the rails are in a tunnel under a hill, at its full height: even between the two ends. Null outside. */
+export function boreAt(path: Path, m: number): number | null {
+  const bore = dug(path).find(([a, b]) => m >= a && m <= b);
+  if (!bore) return null;
+  const [a, b] = bore;
+  const [from, to] = bore.map((m) => hillAt(path.at(m)));
+  return b > a ? from + ((to - from) * (m - a)) / (b - a) : from;
+}
+
 /** How high a Vehicle stands at a place, `m` metres along its path. */
 export function standing(v: { network: Network; path?: Path }, p: LonLat, m?: number): number {
+  const bore = risen.hill && v.path && m !== undefined ? boreAt(v.path, m) : null;
+  if (bore !== null) return bore * risen.hill;
   const deck = deckUnder(v, p, m);
   return deck === null ? ground(p) : Math.max(deck * risen.bridge, ground(p));
 }

@@ -3,6 +3,7 @@ import { tripName } from '../planner/journey.ts';
 import { inTunnel, Path } from '../shared/geo.ts';
 import { LiveBus, locate } from '../shared/live.ts';
 import { motionAt, timeAt, type Motion } from '../shared/motion.ts';
+import { dig } from './ground.ts';
 import { LINGER, stays, type Stay } from './termini.ts';
 import { isBus, type BusReport, type Day, type Live, type LonLat, type Model, type Network, type Pattern, type TrainReport, type Trip } from '../shared/types.ts';
 
@@ -146,6 +147,7 @@ export class Fleet {
 
   constructor(readonly day: Day) {
     this.paths = day.shapes.map((s) => new Path(s.pts));
+    for (const p of day.patterns) if (p.network === 'cp') dig(this.paths[p.shape], day.shapes[p.shape].tunnels);
     this.stays = stays(day, this.paths);
     this.byPattern = day.patterns.map(() => []);
     day.patterns.forEach((p, i) => {

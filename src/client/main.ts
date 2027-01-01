@@ -188,6 +188,7 @@ function showStands(): void {
   // Does what is shown of line D, and of CP, cross its bridge?
   const shows = (is: (p: Pattern) => boolean) => !!day?.patterns.some((p) => on.has(p.network) && is(p) && filter.route(p));
   const [metro, trains] = planning() ? [planner!.overBridge(), false] : [shows((p) => p.network === 'metro' && p.line === 'D'), shows((p) => p.network === 'cp')];
+  layer.landmarks.bore(planning() ? planner!.onRails() : !fleet || !day ? [] : [...new Set(day.patterns.filter((p) => p.network === 'cp' && on.has('cp') && filter.route(p)).map((p) => p.shape))].map((shape) => ({ path: fleet!.paths[shape], color: COLORS.cp, wide: 2.5, pale: true })));
   layer.landmarks.lined = new Set([...(metro ? [PONTE] : []), ...(trains ? [RAILWAY] : [])]);
 }
 const shownStands = () => planning() ? planner!.stops().flatMap((id) => stands.get(id) ?? []) : [...stands.values()].filter((s) => on.has(s.network) && served.has(s.id));

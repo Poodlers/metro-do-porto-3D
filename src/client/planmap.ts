@@ -3,6 +3,7 @@ import type { Journey } from '../planner/journey.ts';
 import { Path } from '../shared/geo.ts';
 import type { LonLat } from '../shared/types.ts';
 import { h } from './dom.ts';
+import { dig } from './ground.ts';
 import { stretches } from './lines.ts';
 import { besideSign, decksFor, labelled } from './map.ts';
 
@@ -24,6 +25,13 @@ export const pinCursor = (end: End) => `url("${pinImage(end)}") 17 43, crosshair
 
 /** Metres of a ride between where one gets on and off. */
 export const ridden = (l: Extract<Journey['legs'][number], { kind: 'ride' }>) => new Path(l.shape.pts).slice(l.pattern.at[l.on], l.pattern.at[l.off]);
+
+/** The same as a path of its own, which goes straight through the tunnels of trains. */
+export function riddenPath(l: Parameters<typeof ridden>[0]): Path {
+  const from = l.pattern.at[l.on];
+  const path = new Path(ridden(l));
+  return dig(path, l.pattern.network !== 'cp' ? [] : l.shape.tunnels.map(([a, b]): [number, number] => [Math.max(0, a - from), Math.min(path.length, b - from)]).filter(([a, b]) => b > a));
+}
 
 /** What the Trip Planner draws on the map: the chosen Journey, and the pins at its ends. */
 export class PlanMap {
@@ -63,7 +71,7 @@ export class PlanMap {
     const rides = legs.filter((l) => l.kind === 'ride');
     this.set('plan-walks', legs.flatMap((l) => (l.kind === 'walk' && l.pts.length > 1 ? [line(l.pts)] : [])));
     this.set('plan-rides', rides.flatMap((l) => {
-      const path = new Path(ridden(l));
+      const path = riddenPath(l);
       return stretches(path, [], 0, path.length, decksFor(l.pattern.network)(path)).map((s) => line(s.pts, { color: l.pattern.color, bridge: s.bridge }));
     }));
     const stops = (at: (s: { id: string; at: LonLat }) => LonLat) => rides.flatMap((l) => l.stops.slice(l.on, l.off + 1).map((s, i, all) => ({

@@ -6,6 +6,7 @@ Our own model. Outlines, platforms and tracks come from OpenStreetMap, the rest 
 41.1457, -8.6102, +X runs along the tracks, 5.55 degrees south of east, and +Y to their left. The front looks down -X.
 The object `glass` is drawn see-through, so that the trains can be seen, see src/client/landmarks.ts.
 """
+import math
 import os
 import sys
 
@@ -174,12 +175,80 @@ def glass(s):
     slope(95.1, 144.5, -25.4, 7.2, -30.2, 7.6, SHED)
 
 
+# The mouths of the tunnels: where the middle is, half the width, how high the sides stand and the arch rises over them.
+MOUTHS = ((2.1, 4.3, 1.8, 4.3), (-18.0, 9.5, 0.9, 8.4), (-37.4, 4.1, 1.8, 4.1))
+FACE, TOP = 150.0, 12.0
+
+
+def portal(s):
+    """The wall at the end of the tracks, with the tunnels under Batalha."""
+    dark = "#3d3a36"
+    wall = Side(s, (FACE, -18, 0), (-1, 0, 0))
+    across = lambda y: (Vector((FACE, y, 0)) - wall(0, 0)).dot(wall.along)
+    edges = []
+    for mid, half, stand, rise in MOUTHS:
+        n = 18
+        curve = [(mid + half * math.cos(math.pi * i / n), stand + rise * math.sin(math.pi * i / n)) for i in range(n + 1)]
+        line = [(mid + half, -1)] + curve + [(mid - half, -1)]
+        for (y0, z0), (y1, z1) in zip(curve, curve[1:]):
+            # Stone from the arch up to the top, in courses.
+            for k in range(4):
+                a = [(FACE, y, z + (TOP - z) * t) for y, z, t in ((y0, z0, k / 4), (y1, z1, k / 4), (y1, z1, (k + 1) / 4), (y0, z0, (k + 1) / 4))]
+                s.hue = GRANITE
+                s.face(a, 1 + rng.uniform(-0.06, 0.06))
+        # Long wedges around it.
+        m = 31 if half > 6 else 17
+        long = 1.25 if half > 6 else 0.8
+        for i in range(m):
+            t0, t1 = math.pi * (i + 0.04) / m, math.pi * (i + 0.96) / m
+            far = long * (1.25 if i % 2 else 0.95)
+            p = [(half * math.cos(t0), rise * math.sin(t0)), (half * math.cos(t1), rise * math.sin(t1)), ((half + far) * math.cos(t1), (rise + far) * math.sin(t1)), ((half + far) * math.cos(t0), (rise + far) * math.sin(t0))]
+            wall.slab([(across(mid + y), stand + z) for y, z in p], 0, 0.16, GRANITE, rng.uniform(0.84, 1.02))
+        # Inside it grows dark.
+        for k in range(6):
+            x0, x1 = FACE + 0.7 * k, FACE + 0.7 * (k + 1)
+            tone = (0.9, 0.6, 0.38, 0.22, 0.12, 0.06)[k]
+            s.hue = "#8c8377"
+            for (y0, z0), (y1, z1) in zip(line, line[1:]):
+                s.face([(x0, y0, z0), (x1, y0, z0), (x1, y1, z1), (x0, y1, z1)], tone * rng.uniform(0.93, 1.05))
+            s.hue = "#6f675c"
+            s.face([(x0, mid - half, 0.03), (x1, mid - half, 0.03), (x1, mid + half, 0.03), (x0, mid + half, 0.03)], tone)
+        s.hue = "#0d0c0b"
+        s.face([(FACE + 4.2, y, z) for y, z in line])
+        edges += [mid + half, mid - half]
+    ends = [10.5] + edges + [-47.5]
+    for a, b in zip(ends[::2], ends[1::2]):
+        for k in range(11):
+            s.hue = GRANITE
+            s.face([(FACE, a, TOP * k / 11), (FACE, b, TOP * k / 11), (FACE, b, TOP * (k + 1) / 11), (FACE, a, TOP * (k + 1) / 11)], 1 + rng.uniform(-0.07, 0.07))
+    for a in (10.5, -47.5):
+        s.face([(FACE, a, 0), (FACE + 24, a, 0), (FACE + 24, a, TOP), (FACE, a, TOP)], 0.9)
+    s.hue = "#98a67c"
+    s.face([(FACE, 10.5, TOP), (FACE, -47.5, TOP), (FACE + 24, -47.5, TOP), (FACE + 24, 10.5, TOP)])
+    # A cornice, a parapet, and a stone with the date over the middle one.
+    u = across(-18.5)
+    wall.box(u, TOP - 0.5, 58, 0.3, 0, 0.35, GRANITE, 1.05)
+    wall.box(u, TOP, 58, 0.35, -0.5, 0.5, GRANITE, 1.08)
+    wall.box(u, TOP + 0.35, 58, 0.9, -0.4, 0.1, GRANITE, 0.97)
+    wall.box(u, TOP + 1.25, 58, 0.2, -0.5, 0.2, GRANITE, 1.08)
+    u = across(-18)
+    wall.box(u, TOP - 1.75, 3.0, 1.1, 0, 0.3, GRANITE, 1.06)
+    wall.box(u, TOP - 1.55, 2.2, 0.65, 0.3, 0.36, "#a8864e")
+    # Signals on the platform between the two tracks.
+    for y in (-17.7, -18.5):
+        rod(s, (FACE - 2.5, y, 0.5), (FACE - 2.5, y, 4.3), 0.09, "#d8d8d4", 6)
+        s.hue = dark
+        s.box((FACE - 2.5, y, 3.3), (0.25, 0.5, 1.5))
+        s.hue = "#e0342c"
+        s.box((FACE - 2.66, y, 3.7), (0.08, 0.26, 0.26))
+
+
 def station(s):
     hall(s)
     pavilion(s, *NORTH, 1)
     pavilion(s, *SOUTH, -1)
 
 
-model("sao-bento", {"station": station, "wings": wings, "iron": columns, "glass": glass}, {
-    "front": ((-95, -18, 9), (-20, -18, 9), 62, (1200, 560)), "corner": ((-85, -95, 14), (-15, -35, 10), 40, (1100, 700)), "air": ((-70, 95, 75), (45, -15, 0), 52, (1200, 760)), "in": ((20, -18, 3), (-16, -18, 7), 75, (900, 600)),
+model("sao-bento", {"station": station, "wings": wings, "iron": columns, "glass": glass, "portal": portal}, {
+    "front": ((-95, -18, 9), (-20, -18, 9), 62, (1200, 560)), "corner": ((-85, -95, 14), (-15, -35, 10), 40, (1100, 700)), "air": ((-70, 95, 75), (45, -15, 0), 52, (1200, 760)), "mouth": ((112, -18.3, 4), (150, -18, 6), 72, (1200, 700)), "mouths": ((96, -75, 30), (152, -18, 4), 50, (1200, 700)), "in": ((20, -18, 3), (-16, -18, 7), 75, (900, 600)),
 }, soft=0.42)
