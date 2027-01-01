@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { at, ballInto, barInto, meshes, person, type Bar, type Figure, type Look, type Point } from './figures.ts';
+import { AROUND, tuna } from './tuna.ts';
 
 /** From this zoom up they can be made out. */
 const FROM = 16.6;
@@ -29,11 +30,15 @@ export interface Loop {
   groups: number;
   /** Metres above the ground, for those upstairs. */
   up?: number;
+  /** Do they pull suitcases? */
+  cases?: boolean;
 }
 export interface Band {
   at: Spot;
   /** Where they play to. */
   towards: Spot;
+  /** All of a tuna instead of a guitar and a singer. */
+  tuna?: boolean;
 }
 export interface Scene {
   loops: Loop[];
@@ -153,6 +158,8 @@ const NONE: Bar = { a: at(0, 0, 0.5), b: at(0, 0, 0.5), wide: 0, deep: 0, side: 
 export interface Walker extends Look {
   pack?: string;
   camera?: boolean;
+  /** The colour of a suitcase behind them. */
+  suitcase?: string;
 }
 
 /** Somebody on his feet who looks along x. */
@@ -183,6 +190,12 @@ export function walker(who: Walker, { step, pace, snap, wave, point, clap }: Doi
     who.pack ? { a: hips.clone().add(at(-0.19, 0, 0.1)), b: neck.clone().add(at(-0.2, 0, -0.04)), wide: 0.3, deep: 0.17, side: across, color: who.pack } : NONE,
     snap > 0.25 ? { a: neck.clone().add(at(0.38, 0, 0.1)), b: neck.clone().add(at(0.38, 0, 0.25)), wide: who.camera ? 0.17 : 0.08, deep: who.camera ? 0.1 : 0.015, side: across, color: who.camera ? '#26282c' : '#9fd8ff' } : { ...NONE, color: who.camera ? '#26282c' : '#9fd8ff' },
   );
+  // It rolls where the right hand hangs when it does not swing.
+  const grip = at(-0.3, -0.26, 0.62);
+  figure.bars.push(
+    who.suitcase ? { a: at(-0.52, -0.26, 0.08), b: at(-0.4, -0.26, 0.58), wide: 0.36, deep: 0.22, side: across, color: who.suitcase } : NONE,
+    who.suitcase ? { a: grip, b: hips.clone().add(at(-0.04, -0.27, -0.02)), wide: 0.12, deep: 0.03, side: across, color: '#8d9096' } : NONE,
+  );
   figure.balls[1].color = who.cap ?? who.hair;
   return figure;
 }
@@ -193,6 +206,7 @@ const LEGS = ['#3f5575', '#c9b48a', '#4a4a4f', '#7d8f5a', '#26282c', '#8fb0d6'];
 const HAIR = ['#2a1d16', '#d9b25f', '#8a4b2a', '#15110f', '#b9b4ac', '#3a2a1e'];
 const HATS = ['#f3e3b3', '#ffffff', '#d8433a', '#2d5fa8'];
 const PACKS = ['#d9542b', '#2b8a8a', '#54407d', '#394b2f'];
+const SUITCASES = ['#d8433a', '#2b8a8a', '#26282c', '#e0b23c', '#5b6fae', '#d98fb0'];
 
 /** Somebody made up by the dice. */
 function anyone(roll: () => number): Walker {
@@ -223,7 +237,7 @@ export function people({ loops, bands, high }: Scene, seed = 1896): Somebody[] {
       for (const side of two ? [0.36, -0.36] : [0]) {
         const beat = roll() * 0.3;
         all.push({
-          who: anyone(roll), high: floor,
+          who: loop.cases && roll() < 0.6 ? { ...anyone(roll), suitcase: SUITCASES[Math.floor(roll() * SUITCASES.length)] } : anyone(roll), high: floor,
           now: (seconds) => {
             const { at: [x, y], m, way, facing, pace, act, into } = round.when(seconds + late);
             const shown = held(Math.min(into, 1 - into) * 6);
@@ -244,13 +258,14 @@ export function people({ loops, bands, high }: Scene, seed = 1896): Somebody[] {
       }
     }
   }
-  for (const { at: [x, y], towards } of bands) {
+  for (const { at: [x, y], towards, tuna: many } of bands) {
     const to = Math.atan2(towards[1] - y, towards[0] - x);
-    for (let i = 0; i < 6; i++) {
-      const angle = to + (i - 2.5) * 0.4;
-      const far = 2.7 + 0.5 * roll();
+    const count = many ? 13 : 6;
+    for (let i = 0; i < count; i++) {
+      const angle = to + (i - (count - 1) / 2) * (many ? 0.19 : 0.4);
+      const far = (many ? AROUND : 2.7) + 0.5 * roll();
       const spot: Spot = [x + Math.cos(angle) * far, y + Math.sin(angle) * far];
-      const [late, films, claps] = [roll() * 9, i === 1, i % 2 === 0];
+      const [late, films, claps] = [roll() * 9, i % 6 === 1, i % 2 === 0];
       all.push({
         who: anyone(roll), high,
         now: (seconds) => ({
@@ -318,7 +333,7 @@ const poses = new Map<string, { bars: THREE.Matrix4[]; balls: THREE.Matrix4[] }>
 function posed(who: Walker, d: Doing): { bars: THREE.Matrix4[]; balls: THREE.Matrix4[] } {
   const fine = (x: number, n: number) => Math.round(x * n) / n;
   const near: Doing = { pace: fine(d.pace, 4), step: d.pace < 0.125 ? 0 : (fine(d.step, 32) % 1), snap: fine(d.snap, 8), wave: fine(d.wave, 8), point: fine(d.point, 8), clap: d.clap === null ? null : fine(d.clap, 6) };
-  const key = `${near.pace} ${near.step} ${near.snap} ${near.wave} ${near.point} ${near.clap} ${who.cap ? 1 : 0}${who.longHair ? 1 : 0}${who.pack ? 1 : 0}${who.camera ? 1 : 0}`;
+  const key = `${near.pace} ${near.step} ${near.snap} ${near.wave} ${near.point} ${near.clap} ${who.cap ? 1 : 0}${who.longHair ? 1 : 0}${who.pack ? 1 : 0}${who.camera ? 1 : 0}${who.suitcase ? 1 : 0}`;
   let found = poses.get(key);
   if (!found) {
     const figure = walker(who, near);
@@ -337,7 +352,7 @@ const paint = new THREE.Color();
 export class Strollers {
   readonly group = new THREE.Group();
   private all: Somebody[];
-  private bands: { at: Spot; facing: number; z: number }[];
+  private bands: { at: Spot; facing: number; z: number; tuna?: boolean }[];
   private crowd: ReturnType<typeof meshes>;
   private music: ReturnType<typeof meshes> | null = null;
   private still = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -347,7 +362,7 @@ export class Strollers {
     this.all = people(scene);
     const one = walker(this.all[0].who, { step: 0, pace: 0, snap: 0, wave: 0, point: 0, clap: null });
     this.crowd = meshes(this.all.length * one.bars.length, this.all.length * one.balls.length);
-    this.bands = scene.bands.map(({ at: [x, y], towards }) => ({ at: [x, y], facing: Math.atan2(towards[1] - y, towards[0] - x), z: scene.high(x, y) }));
+    this.bands = scene.bands.map(({ at: [x, y], towards, tuna }) => ({ tuna, at: [x, y], facing: Math.atan2(towards[1] - y, towards[0] - x), z: scene.high(x, y) }));
     this.group.add(this.crowd.bars, this.crowd.balls);
     if (this.bands.length) {
       const all = this.playing(0);
@@ -359,9 +374,14 @@ export class Strollers {
 
   /** The musicians and their notes. */
   private playing(seconds: number): { figure: Figure; stand: THREE.Matrix4 }[] {
-    return this.bands.flatMap(({ at: [x, y], facing, z }, i) => {
-      const beside = (d: number) => new THREE.Matrix4().makeRotationZ(facing).scale(grow).setPosition(x - Math.sin(facing) * d, y + Math.cos(facing) * d, z);
+    return this.bands.flatMap(({ at: [x, y], facing, z, tuna: many }, i) => {
+      const stands = (on: number, d: number, turned = 0, up = 0) => new THREE.Matrix4().makeRotationZ(facing + turned).scale(grow).setPosition(x + Math.cos(facing) * on - Math.sin(facing) * d, y + Math.sin(facing) * on + Math.cos(facing) * d, z + up);
+      const beside = (d: number) => stands(0, d);
       const t = seconds + i * 1.7;
+      if (many) return [
+        ...tuna(t).map((one) => ({ figure: one.figure, stand: stands(one.at[0], one.at[1], one.turned, one.up) })),
+        ...[-1.9, 0, 1.9].flatMap((d, j) => NOTES.map((color, k) => ({ figure: note((t / 3.3 + k / NOTES.length + j * 0.37) % 1, color), stand: beside(d) }))),
+      ];
       return [
         { figure: guitarist(t), stand: beside(0.55) }, { figure: singer(t), stand: beside(-0.55) },
         ...NOTES.map((color, k) => ({ figure: note((t / 3.3 + k / NOTES.length) % 1, color), stand: beside(0) })),

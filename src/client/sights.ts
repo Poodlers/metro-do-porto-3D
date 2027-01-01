@@ -9,6 +9,7 @@ import GAIA from './gaia.json';
 import JOAO from './joao.json';
 import RIBEIRA from './ribeira.json';
 import TRINDADE from './trindade.json';
+import CAMPANHA from './campanha.json';
 import UP_THE_RIVER from './spans.json';
 
 export interface Landmark {
@@ -162,6 +163,12 @@ export const LANDMARKS: Landmark[] = [
     name: 'trindade', at: ring(TRINDADE.at as LonLat, 0, [TRINDADE.start as [number, number]])[0], turned: 0, larger: 1, wide: 220, hilly: true,
     // And the kiosks beside the cutting.
     ground: [TRINDADE.station, square(-232, 490, -218, 502)].map((pts) => ring(TRINDADE.at as LonLat, 0, pts as [number, number][])),
+  },
+  {
+    // The old station with its platforms, the tower and the terminal Minho e Douro, on ground that models/hill_east.py makes level.
+    name: 'campanha', at: CAMPANHA.at as LonLat, turned: CAMPANHA.turned, larger: 1, wide: 420,
+    ground: [square(-70, -80, 106, 20), square(106, -80, 250, 20), square(0, 20, 86, 48), square(86, 20, 146, 72), square(170, 62, 202, 84), CAMPANHA.deck, CAMPANHA.stop, CAMPANHA.office.front, CAMPANHA.office.back, CAMPANHA.office.link]
+      .map((pts) => ring(CAMPANHA.at as LonLat, CAMPANHA.turned, pts as [number, number][])),
   },
   {
     // The station with its train shed, on ground that models/hill.py makes level.

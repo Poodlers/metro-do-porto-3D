@@ -161,20 +161,20 @@ function clerigos(): Scene {
   };
 }
 
-/** Around the square before the rectory, with a band of students. */
+/** Around the square before the rectory. A tuna plays there, with the fountain behind it. */
 function lions(): Scene {
   const here = ([x, y]: Spot): Spot => [x - LEOES.start[0], y - LEOES.start[1]];
   const [x, y] = LEOES.fountain;
   const loop: Loop = {
-    corners: ([[-798, -60.5], [-759, -67], [-757.5, -54], [-797, -49]] as Spot[]).map(here),
-    stops: [{ at: here([-772, -52.1]), act: 'photo', towards: here([x, y]), seconds: 8 }, { at: here([-790, -50]), act: 'photo', towards: here([-828, -10]), seconds: 8 }, { at: here([-778, -63.8]), act: 'photo', towards: here([x, y]), seconds: 8 }],
+    corners: ([[-798, -61], [-761, -67.2], [-760, -61.6], [-774, -59.4], [-779, -51], [-797, -50]] as Spot[]).map(here),
+    stops: [{ at: here([-777, -55]), act: 'photo', towards: here([x, y]), seconds: 8 }, { at: here([-790, -50]), act: 'photo', towards: here([-828, -10]), seconds: 8 }, { at: here([-778, -63.8]), act: 'photo', towards: here([x, y]), seconds: 8 }],
     groups: 8,
   };
   const church: Loop = {
     corners: ([[-850, -26.5], [-822, -23.5], [-821.5, -25], [-850, -28]] as Spot[]).map(here),
     stops: [{ at: here([-834, -26.3]), act: 'photo', towards: here([-834.4, -20]), seconds: 8 }], groups: 3,
   };
-  return { loops: [loop, church], bands: [{ at: here([-790, -43.5]), towards: here([-788, -55]) }], high: slope(from(LEOES), 0.07) };
+  return { loops: [loop, church], bands: [{ at: here([-766.5, -53.2]), towards: here([-756, -54.6]), tuna: true }], high: slope(from(LEOES), 0.07) };
 }
 
 /** A place so far east on a line that runs to the east, and so far to the left of it. */
@@ -240,4 +240,21 @@ function trindade(): Scene {
   };
 }
 
-export const SCENES: Record<string, () => Scene> = { catarina: street, bolhao: market, batalha: square, joao: horses, ladeira: clerigos, leoes: lions, trindade, ribeira, gaia };
+/** Travellers at Campanhã: along the three platforms with roofs all the way, and before the station. In metres along and beside the tracks. */
+function campanha(): Scene {
+  // Round the columns in the middle, and off the yellow lines.
+  const platform = (from: number, to: number, near: number, far: number, groups: number): Loop => ({
+    corners: [[from, near], [to, near], [to, far], [from, far]],
+    stops: [{ at: [from + (to - from) * 0.3, near], act: 'look', towards: [from + (to - from) * 0.3 + 8, near + 3], seconds: 11 }, { at: [from + (to - from) * 0.7, far], act: 'look', towards: [from + (to - from) * 0.7 - 9, far - 2], seconds: 13 }],
+    groups, up: 0.6, cases: true,
+  });
+  const loops: Loop[] = [
+    platform(4, 62, -1.6, -6.3, 5), platform(66, 116, -1.6, -6.3, 5), platform(14, 104, -17.1, -22.6, 7), platform(112, 206, -17.1, -22.6, 6), platform(16, 104, -34.2, -39.4, 6), platform(110, 205, -34.2, -39.4, 5),
+    // Along the front, with pictures of the clock.
+    { corners: [[2, 14], [34, 14], [36, 17], [68, 17], [70, 14.2], [99, 14.2], [99, 18], [2, 18]], stops: [{ at: [51, 18], act: 'photo', towards: [51, 15], seconds: 8 }, { at: [20, 14], act: 'look', towards: [20, 11], seconds: 6 }], groups: 7, up: 0.07, cases: true },
+    { corners: [[106, 18], [143, 18], [143, 30], [106, 30]], stops: [{ at: [143, 24], act: 'look', towards: [147, 24], seconds: 6 }, { at: [110, 18], act: 'photo', towards: [60, 18], seconds: 8 }], groups: 6, up: 0.07, cases: true },
+  ];
+  return { loops, bands: [], high: () => 0 };
+}
+
+export const SCENES: Record<string, () => Scene> = { campanha, catarina: street, bolhao: market, batalha: square, joao: horses, ladeira: clerigos, leoes: lions, trindade, ribeira, gaia };

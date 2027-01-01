@@ -1,6 +1,8 @@
 import { expect, test } from 'vitest';
 import JOAO from '../src/client/joao.json';
+import CAMPANHA from '../src/client/campanha.json';
 import LADEIRA from '../src/client/ladeira.json';
+import { tuna } from '../src/client/tuna.ts';
 import LEOES from '../src/client/leoes.json';
 import GAIA from '../src/client/gaia.json';
 import { hanging, ROUND } from '../src/client/gondolas.ts';
@@ -104,6 +106,35 @@ test('People on the quay of Gaia keep between the river and the houses', () => {
   }
 });
 
+test('The tuna plays between the fountain and its audience, and walkers go round all of it', () => {
+  const scene = SCENES.leoes();
+  const [band] = scene.bands;
+  const to = Math.atan2(band.towards[1] - band.at[1], band.towards[0] - band.at[0]);
+  const parts = new Set<string>();
+  const spots: Spot[] = [];
+  for (let t = 0; t < 12; t += 0.1) {
+    const players = tuna(t);
+    parts.add(players.map(({ figure }) => `${figure.bars.length} ${figure.balls.length}`).join());
+    for (const { figure, at: [x, y] } of players) {
+      spots.push([band.at[0] + Math.cos(to) * x - Math.sin(to) * y, band.at[1] + Math.sin(to) * x + Math.cos(to) * y]);
+      for (const { a, b } of figure.bars) expect([...a.toArray(), ...b.toArray()].every(Number.isFinite)).toBe(true);
+    }
+  }
+  // As many parts all the time, since each has its place in one mesh.
+  expect(parts.size).toBe(1);
+  const fountain: Spot = [LEOES.fountain[0] - LEOES.start[0], LEOES.fountain[1] - LEOES.start[1]];
+  for (const [x, y] of spots) expect(Math.hypot(x - fountain[0], y - fountain[1])).toBeGreaterThan(7.5);
+  const everybody = people(scene);
+  const still = everybody.filter(({ now }) => now(0).at.every((v, i) => v === now(31).at[i])).map(({ now }) => now(0).at);
+  expect(still).toHaveLength(13);
+  for (const one of everybody) for (let t = 0; t < 120; t += 0.7) {
+    const { at: [x, y] } = one.now(t);
+    for (const [u, v] of spots.slice(0, 10)) expect(Math.hypot(x - u, y - v), `${x} ${y}`).toBeGreaterThan(0.9);
+    if (one.now(0).at.every((c, i) => c === one.now(31).at[i])) continue;
+    for (const [u, v] of still) expect(Math.hypot(x - u, y - v), `${x} ${y}`).toBeGreaterThan(0.6);
+  }
+});
+
 test('The cabins of the cable car go round without a jump, over the roofs and out of the hill', () => {
   let before = hanging(0);
   const highest = [0, 0];
@@ -114,11 +145,28 @@ test('The cabins of the cable car go round without a jump, over the roofs and ou
     expect(Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn))), String(m)).toBeLessThan(0.25);
     const [x, y, z] = now.at;
     const ground = hillAt([GAIA.at[0] + x / (111_320 * Math.cos((GAIA.at[1] * Math.PI) / 180)), GAIA.at[1] + y / 111_200]);
-    if (x < -285) expect(z - 4 - ground, String(now.at)).toBeGreaterThan(3);
+    if (x < -285) expect(z - 5.7 - ground, String(now.at)).toBeGreaterThan(3);
     highest[0] = Math.max(highest[0], z);
     before = now;
   }
   expect(highest[0]).toBeLessThan(45);
+});
+
+test('Travellers at Campanhã stay on the platforms and out of the walls', () => {
+  const within = ([x, y]: Spot, pts: number[][]) => pts.reduce((odd, [a, b], i) => {
+    const [c, d] = pts[(i + 1) % pts.length];
+    return b > y !== d > y && x < a + ((y - b) * (c - a)) / (d - b) ? !odd : odd;
+  }, false);
+  const walls = [[[0, 0], [13.8, 0], [13.8, 12.2], [0, 12.2]], [[13.8, 0], [36.1, 0], [36.1, 11.8], [13.8, 11.8]], [[36.1, 0], [66.8, 0], [66.8, 15.5], [36.1, 15.5]], [[66.8, 0], [88.8, 0], [88.8, 11.9], [66.8, 11.9]], [[88.8, 0], [102.8, 0], [102.8, 12.7], [88.8, 12.7]], CAMPANHA.tower, CAMPANHA.deck];
+  const everybody = people(SCENES.campanha());
+  expect(everybody.length).toBeGreaterThan(50);
+  expect(everybody.filter(({ who }) => who.suitcase).length).toBeGreaterThan(15);
+  for (const { now, high } of everybody) for (let t = 0; t < 200; t += 1.3) {
+    const { at } = now(t);
+    for (const wall of walls) expect(within(at, wall), String(at)).toBe(false);
+    if (high(...at) > 0.5) expect(CAMPANHA.platforms.some((p) => within(at, p)), String(at)).toBe(true);
+    for (const line of CAMPANHA.rails) for (let i = 1; i < line.length; i++) if ((line[i - 1][0] - at[0]) * (line[i][0] - at[0]) <= 0) expect(Math.abs((line[i - 1][1] + line[i][1]) / 2 - at[1]), String(at)).toBeGreaterThan(2);
+  }
 });
 
 test('People at Trindade stay on the square and the platforms, off the tracks', () => {

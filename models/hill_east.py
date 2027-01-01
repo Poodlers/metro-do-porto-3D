@@ -26,6 +26,8 @@ CAMPANHA = [(1530, 217), (1591, 268), (1830, 490), (1868, 520), (1907, 563), (19
 BENTO = [(1991, 770), (1969, 698), (1944, 642), (1917, 599), (1885, 561), (1822, 507), (1777, 463), (1652, 349), (1608, 313), (1569, 284), (1489, 238), (1446, 218), (1341, 176), (1270, 153), (1191, 137), (1121, 141), (1052, 162), (730, 303), (694, 321), (600, 372)]
 # The platforms of Campanhã lie level.
 STATION = [(2012, 760), (2057, 862), (2080, 983), (2085, 1100), (2073, 1260)]
+# And so does the square before it, with the metro.
+SQUARE = [(1961, 926), (2027, 1320)]
 # Line D in Gaia, which crosses it.
 LINE_D = [(80, -330), (129, -534), (176, -725), (292, -1210), (317, -1318)]
 # The avenue from the Ponte do Infante into Gaia, and the motorway over the Ponte do Freixo.
@@ -109,6 +111,7 @@ def main():
     shores = blur(np.where(shore < 1e3, smooth((shore - 9) / 26), 1), 2) * np.where(shore < 1e3, shore > 5, 1)
     for _ in range(2):
         high = onto(high, x, y, STATION, level, 60, 110)
+        high = onto(high, x, y, SQUARE, lambda m, *_: 0 * m, 42, 90)
         high = onto(high, x, y, BENTO, level, 10, 50) * shores
         for line in ROADS:
             high = smoothed(high, x, y, line)
