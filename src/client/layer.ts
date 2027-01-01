@@ -108,6 +108,19 @@ export class VehicleLayer implements CustomLayerInterface {
   /** What the Vehicle of a Playback is painted with. */
   private paints: THREE.Material[] = [];
 
+  /** The landmarks, drawn by themselves so that lines can go in between. Added after the Vehicles, which they share a renderer with. */
+  readonly city: CustomLayerInterface = {
+    id: 'landmarks',
+    type: 'custom',
+    renderingMode: '3d',
+    render: (_gl, args) => {
+      if (!this.fleet) return;
+      const { centre, unit } = this.aim(args);
+      this.renderer.resetState();
+      this.landmarks.draw(this.renderer, this.camera, centre, unit, this.map.getZoom(), this.reach());
+    },
+  };
+
   onAdd(map: MapLibre, gl: WebGLRenderingContext | WebGL2RenderingContext): void {
     this.map = map;
     this.renderer = new THREE.WebGLRenderer({ canvas: map.getCanvas(), context: gl as WebGL2RenderingContext, antialias: true });
@@ -262,21 +275,25 @@ export class VehicleLayer implements CustomLayerInterface {
     return new THREE.Vector4(0, 0, 0, 1).applyMatrix4(this.camera.projectionMatrix).w / depth;
   }
 
-  render(_gl: WebGLRenderingContext | WebGL2RenderingContext, args: CustomRenderMethodInput): void {
-    if (!this.fleet) return;
-    // Work in metres around the middle of the view, which keeps the numbers small enough to be exact.
+  /** Points the camera as the map's. Works in metres around the middle of the view, which keeps the numbers small enough to be exact. */
+  private aim(args: CustomRenderMethodInput): { centre: MercatorCoordinate; unit: number } {
     const centre = MercatorCoordinate.fromLngLat(this.map.getCenter());
     const unit = centre.meterInMercatorCoordinateUnits();
-    const local = (p: LonLat): [number, number] => {
-      const c = MercatorCoordinate.fromLngLat(p);
-      return [(c.x - centre.x) / unit, (centre.y - c.y) / unit];
-    };
     this.camera.projectionMatrix = new THREE.Matrix4()
       .fromArray(args.defaultProjectionData.mainMatrix as unknown as number[])
       .multiply(new THREE.Matrix4().makeTranslation(centre.x, centre.y, 0))
       .multiply(new THREE.Matrix4().makeScale(unit, -unit, unit));
     this.camera.projectionMatrixInverse.copy(this.camera.projectionMatrix).invert();
+    return { centre, unit };
+  }
 
+  render(_gl: WebGLRenderingContext | WebGL2RenderingContext, args: CustomRenderMethodInput): void {
+    if (!this.fleet) return;
+    const { centre, unit } = this.aim(args);
+    const local = (p: LonLat): [number, number] => {
+      const c = MercatorCoordinate.fromLngLat(p);
+      return [(c.x - centre.x) / unit, (centre.y - c.y) / unit];
+    };
     const zoom = this.map.getZoom();
     const reach = this.reach();
     for (const b of this.batches.values()) b.solids = b.ghosts = 0;
@@ -302,8 +319,7 @@ export class VehicleLayer implements CustomLayerInterface {
     }
     this.placeStands(zoom, centre, unit, reach);
     this.renderer.resetState();
-    // Part of the city, so like the buildings it is behind everything when `clear`.
-    this.landmarks.draw(this.renderer, this.camera, centre, unit, zoom, reach);
+    // The city is behind everything when `clear`.
     if (this.clear) this.renderer.clearDepth();
     // Nothing is hidden when `clear`, or before the buildings rise.
     const hiding = !this.clear && zoom >= BUILDINGS_FROM;

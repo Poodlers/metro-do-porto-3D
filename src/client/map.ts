@@ -52,20 +52,20 @@ const stripe = (sharing: number, both: boolean, scale = 1): ExpressionSpecificat
 };
 /** A layer for each place a stripe can have. In one layer for all, their sizes would be worked out tile by tile, and jump from one tile to the next. */
 const STRIPES = [
-  { id: 'stripes-other', sharing: 0, both: false, slot: 0, width: stripe(1, false, 0.75) },
+  ...[false, true].map((cp) => ({ id: cp ? 'stripes-cp' : 'stripes-other', cp, sharing: 0, both: false, slot: 0, width: stripe(1, false, 0.75) })),
   ...[false, true].flatMap((both) =>
     Array.from({ length: MOST_SHARING }, (_, i) => i + 1).filter((sharing) => sharing > 1 || !both).flatMap((sharing) =>
-      Array.from({ length: sharing }, (_, i) => ({ id: `stripes-${both ? 'both' : 'each'}-${sharing}-${i}`, sharing, both, slot: i - (sharing - 1) / 2, width: stripe(sharing, both) })),
+      Array.from({ length: sharing }, (_, i) => ({ id: `stripes-${both ? 'both' : 'each'}-${sharing}-${i}`, cp: false, sharing, both, slot: i - (sharing - 1) / 2, width: stripe(sharing, both) })),
     ),
   ),
 ];
-const inPlace = (s: { sharing: number; both: boolean; slot: number }): ExpressionSpecification =>
-  ['all', ['==', ['get', 'sharing'], s.sharing], ['==', ['get', 'both'], s.both], ['==', ['get', 'slot'], s.slot]];
+const inPlace = (s: { cp: boolean; sharing: number; both: boolean; slot: number }): ExpressionSpecification =>
+  ['all', ['==', ['==', ['get', 'network'], 'cp'], s.cp], ['==', ['get', 'sharing'], s.sharing], ['==', ['get', 'both'], s.both], ['==', ['get', 'slot'], s.slot]];
 
-/** The metro's rails are drawn over the buildings with its stripes; the others stay on the ground. */
-const RAILS: Record<'rails' | 'rails-metro', ExpressionSpecification> = {
-  rails: ['!', ['in', ['get', 'network'], ['literal', ['metro', 'metrobus']]]],
-  'rails-metro': ['==', ['get', 'network'], 'metro'],
+/** The rails of trains are drawn over the buildings with their stripes; those of trams stay on the ground. */
+const RAILS: Record<'rails' | 'rails-trains', ExpressionSpecification> = {
+  rails: ['==', ['get', 'network'], 'tram'],
+  'rails-trains': ['in', ['get', 'network'], ['literal', ['metro', 'cp']]],
 };
 
 /** Thin and readable from afar, true to size from street level. */
@@ -182,7 +182,7 @@ export function addLayers(map: MapLibre, vehicles: VehicleLayer): void {
       id: s.id, type: 'line', source: 'stripes', filter: inPlace(s), layout: { 'line-join': 'round' },
       paint: { 'line-color': pale, 'line-width': s.width, 'line-offset': s.slot ? stripe(s.sharing, s.both, s.slot) : 0 },
     }));
-  addStripes(STRIPES.filter((s) => !s.sharing));
+  addStripes(STRIPES.filter((s) => !s.sharing && !s.cp));
   // Two rails, drawn as the edges of a gauge-wide line.
   const addRails = (id: keyof typeof RAILS) => add({
     id, type: 'line', source: 'beds', minzoom: 17, filter: RAILS[id],
@@ -217,9 +217,10 @@ export function addLayers(map: MapLibre, vehicles: VehicleLayer): void {
     paint: { ...solid(['coalesce', ['get', 'render_height'], 6]), 'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0] },
   });
   add({ id: 'buildings-apart', type: 'fill-extrusion', source: 'apart', minzoom: BUILDINGS_FROM, filter: ['!', ['get', 'roof']], paint: solid(['get', 'height']) });
-  // Over the buildings, which would hide most of the metro in the centre. Stations and rails belong on top of the stripes.
-  addStripes(STRIPES.filter((s) => s.sharing));
-  addRails('rails-metro');
+  // Trains go over the buildings and the landmarks, which would hide most of them in the centre. Stations and rails belong on top of the stripes.
+  const trains = STRIPES.filter((s) => s.sharing || s.cp);
+  addStripes(trains);
+  addRails('rails-trains');
   add({
     id: 'stops-rail', type: 'circle', source: 'stops', filter: ['!', STREET],
     paint: {
@@ -239,6 +240,7 @@ export function addLayers(map: MapLibre, vehicles: VehicleLayer): void {
     },
   });
   map.addLayer(vehicles);
+  map.addLayer(vehicles.city, trains[0].id);
   // Station roofs and covered terminals: a canopy to see through, with nothing underneath.
   map.addLayer({
     id: 'roofs', type: 'fill-extrusion', source: 'apart', minzoom: 14.5, filter: ['get', 'roof'],
