@@ -27,6 +27,15 @@ WALLS = [(110, -152), (59, -172), (70, -223), (81, -231), (90, -265), (103, -358
 # The road at the foot of the cliff in Porto: metres to the left of the bridge, and along it.
 FOOT = [(-300, -262), (-238, -250), (-130, -199), (-79, -175), (-59, -165), (-48, -154), (-28, -127), (-16, -117), (10, -104), (105, -106), (185, -111), (335, -122), (400, -125)]
 
+# What stands level: the place its model starts from, how far that is turned, a ring around it in metres from there, how high it
+# is and within how many metres the ground comes back to what it was.
+LEVEL = [
+    # São Bento station.
+    ((-8.6102, 41.1457), -5.55, [(-40, -59), (154, -59), (154, 23), (-40, 23)], 17.5, 24),
+    # The square of the Sé. Towards the river the ground drops sooner, so that its walls show.
+    ((-8.61115, 41.14285), 0, [(-76, -25), (-64, -74), (-48, -118), (-14, -112), (14, -66), (32, -46), (40, -14), (40, 10), (24, 26), (8, 36), (-22, 37), (-40, 26), (-52, 8), (-54, -12)], 40, 16),
+]
+
 
 def smooth(t):
     t = np.clip(t, 0, 1)
@@ -51,13 +60,19 @@ def measured(lon, lat):
     return sum(all_[np.clip(y + p, 0, h - 1), np.clip(x + q, 0, w - 1)] for p in (-1, 0, 1) for q in (-1, 0, 1)) / 9
 
 
-def inside(x, y, ring):
-    """Metres from the edge of a ring, and 0 outside."""
+def edge(x, y, ring):
+    """Is it in a ring, and how many metres from its edge?"""
     within, near = np.zeros(x.shape, bool), np.full(x.shape, 1e9)
     for (ax, ay), (bx, by) in zip(ring, ring[1:] + ring[:1]):
         within ^= ((ay > y) != (by > y)) & (x < (bx - ax) * (y - ay) / (by - ay + 1e-12) + ax)
         f = np.clip(((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2), 0, 1)
         near = np.minimum(near, np.hypot(x - ax - f * (bx - ax), y - ay - f * (by - ay)))
+    return within, near
+
+
+def inside(x, y, ring):
+    """Metres from the edge of a ring, and 0 outside."""
+    within, near = edge(x, y, ring)
     return np.where(within, near, 0)
 
 
@@ -75,6 +90,16 @@ def porto(high, along, across):
     rail = (1 - smooth((np.abs(across - middle) - 7) / 16)) * smooth((PORTO + 14 - along) / 14)
     high = high * (1 - rail) + HIGH * down * rail
     return np.where(along < -90, high, 0)
+
+
+def levelled(high, x, y):
+    for (lon, lat), turn, ring, level, soft in LEVEL:
+        turn, e, n = math.radians(turn), (lon - AT[0]) * KX, (lat - AT[1]) * KY
+        ring = [(e + u * math.cos(turn) - v * math.sin(turn), n + u * math.sin(turn) + v * math.cos(turn)) for u, v in ring]
+        within, near = edge(x, y, ring)
+        near = np.where(within, 1, 1 - smooth(near / soft))
+        high = high * (1 - near) + level * near
+    return high
 
 
 def main():
@@ -96,7 +121,7 @@ def main():
     high = high * (1 - rail) + HIGH * down * rail
     high[along < 0] = 0
     high[(y > -60) & (x < 230)] = 0
-    high = np.maximum(high, porto(measured_, along, across))
+    high = levelled(np.maximum(high, porto(measured_, along, across)), x, y)
     high *= smooth(np.minimum.reduce([x - x.min(), x.max() - x, y - y.min(), y.max() - y]) / 60)
     grid = np.round(high * 10).astype(int)
     assert grid.max() < 1000

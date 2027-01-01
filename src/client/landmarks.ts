@@ -4,6 +4,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { LonLat } from '../shared/types.ts';
 import { ground, onLowerDeck, risen } from './ground.ts';
 import { grownAt, pixelsPerMetre } from './map.ts';
+import { Skaters } from './skaters.ts';
 import { Tourists } from './tourists.ts';
 import { LANDMARKS, PONTE, type Landmark } from './sights.ts';
 
@@ -32,7 +33,14 @@ interface Standing extends Landmark {
   asked: boolean;
   /** The colour of a line that crosses it: up close, and from afar. */
   lines: { near?: THREE.Object3D; far?: THREE.Object3D };
+  /** What the wind moves. */
+  net?: THREE.Object3D;
 }
+
+/** Parts to look through, and how much of them one sees: the roof of a station, and a net over a roundabout. */
+const SHEER: Record<string, number> = { glass: 0.38, net: 0.62 };
+/** Metres above the ground at which the net hangs from its ring, and how far its foot swings for each metre below that. */
+const [RING, SWING] = [26, 0.06];
 
 /** Models of landmarks, which stand among the buildings of the map. */
 export class Landmarks {
@@ -42,6 +50,8 @@ export class Landmarks {
   private all: Standing[];
   private ribbons: Ribbon[] = [];
   private tourists: Tourists | null = null;
+  private skaters: Skaters | null = null;
+  private calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   /** The zoom they are as wide as they should be for. */
   private widened = NaN;
 
@@ -97,6 +107,14 @@ export class Landmarks {
     }
   }
 
+  /** The net leans with the wind, and more the lower it hangs. In the axes of its file, where Y is up. */
+  private sway(net: THREE.Object3D, seconds: number): void {
+    const x = SWING * (0.5 + 0.35 * Math.sin(seconds * 0.9) + 0.15 * Math.sin(seconds * 2.3));
+    const z = SWING * 0.6 * Math.sin(seconds * 0.7 + 1);
+    net.matrix.set(1, -x, 0, x * RING, 0, 1, 0, 0, 0, -z, 1, z * RING, 0, 0, 0, 1);
+    net.matrixWorldNeedsUpdate = true;
+  }
+
   /** Fetched only once somebody comes near. */
   private async load(l: Standing): Promise<void> {
     l.asked = true;
@@ -109,13 +127,22 @@ export class Landmarks {
         for (let i = 0; i < paint.count; i++) paint.setXYZ(i, paint.getX(i) ** 2, paint.getY(i) ** 2, paint.getZ(i) ** 2);
         o.material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
         o.frustumCulled = false;
+        const sheer = SHEER[o.name];
+        if (sheer) Object.assign(o.material, { transparent: true, opacity: sheer, depthWrite: false });
       });
       // glTF is Y-up.
       scene.rotation.x = Math.PI / 2;
       l.lines = { near: scene.getObjectByName('line-near'), far: scene.getObjectByName('line-far') };
+      const net = scene.getObjectByName('net');
+      if (net) {
+        l.net = new THREE.Group().add(net);
+        l.net.matrixAutoUpdate = false;
+        scene.add(l.net);
+      }
       l.body.add(scene);
       if (l.name === PONTE) l.body.add((this.tourists = new Tourists()).group);
       if (l.name === PONTE) risen.ready = true;
+      if (l.name === 'casa-da-musica') l.body.add((this.skaters = new Skaters()).group);
       this.loaded(l.name);
     } catch (e) {
       console.warn('No landmark', l.name, e);
@@ -138,6 +165,8 @@ export class Landmarks {
       any = true;
       if (!l.asked) void this.load(l);
       if (l.name === PONTE) this.tourists?.wave(zoom, performance.now() / 1000);
+      if (l.name === 'casa-da-musica') this.skaters?.skate(zoom, performance.now() / 1000);
+      if (l.net && !this.calm) this.sway(l.net, performance.now() / 1000);
       if (l.lines.near) l.lines.near.visible = this.lined && zoom >= LINE_NEAR;
       if (l.lines.far) l.lines.far.visible = this.lined && zoom < LINE_NEAR;
       l.body.scale.set(l.larger, l.larger, l.larger * grown);

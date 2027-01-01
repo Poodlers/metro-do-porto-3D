@@ -395,6 +395,7 @@ const replaced: string[] = [];
 export function hideBlocks(map: MapLibre, landmark: string): void {
   replaced.push(landmark);
   map.setFilter('buildings-apart', ['all', ['!', ['get', 'roof']], ['!', ['in', ['get', 'landmark'], ['literal', replaced]]]]);
+  map.setFilter('roofs', ['all', ['get', 'roof'], ['!', ['in', ['get', 'landmark'], ['literal', replaced]]]]);
 }
 
 /** Highlights one whole route, or none. */

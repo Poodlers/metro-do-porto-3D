@@ -19,6 +19,14 @@ export const PONTE = 'ponte-luis';
 /** Metres east and north of the middle of the bridge. */
 const beside = (x: number, y: number): LonLat => [BRIDGE.at[0] + x / (111_320 * Math.cos((BRIDGE.at[1] * Math.PI) / 180)), BRIDGE.at[1] + y / 111_200];
 
+/** A ring in metres along and to the left of a model that starts at `at`. */
+const ring = ([lon, lat]: LonLat, turned: number, pts: [number, number][]): LonLat[] => {
+  const t = (turned * Math.PI) / 180;
+  return pts.map(([x, y]) => [lon + (x * Math.cos(t) - y * Math.sin(t)) / (111_320 * Math.cos((lat * Math.PI) / 180)), lat + (x * Math.sin(t) + y * Math.cos(t)) / 111_200]);
+};
+const square = (x0: number, y0: number, x1: number, y1: number): [number, number][] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+const [BENTO, SE, QUEIJO, DRAGAO, ARENA]: LonLat[] = [[-8.6102, 41.1457], [-8.61115, 41.14285], [-8.69, 41.1686], [-8.583696, 41.16177], [-8.625889, 41.146818]];
+
 export const LANDMARKS: Landmark[] = [
   {
     // The Monument to the Heroes of the Peninsular War, in the middle of the Rotunda da Boavista (way 484585764).
@@ -37,6 +45,8 @@ export const LANDMARKS: Landmark[] = [
   {
     // Its upper deck carries line D from the hill of the Sé to that of Gaia.
     name: PONTE, at: BRIDGE.at as LonLat, turned: BRIDGE.turned, larger: 1, wide: 560,
+    // Its last pier in Porto, which the map has as a building that stands up through the rails.
+    ground: [[[-61, 230], [-58, 217], [-47, 219], [-50, 233]].map(([x, y]) => beside(x, y))],
   },
   {
     // The cliff where it lands in Porto, with the Fernandine wall, its funicular and the mouth of line D's tunnel.
@@ -51,5 +61,36 @@ export const LANDMARKS: Landmark[] = [
       [[90, -207], [128, -221], [193, -197], [187, -180], [152, -166], [285, -120], [279, -99], [105, -155], [90, -172]],
       [[34, -152], [54, -164], [78, -152], [162, -92], [157, -75], [122, -86], [110, -84], [80, -110], [47, -118], [28, -140]],
     ].map((ring) => ring.map(([x, y]) => beside(x, y))),
+  },
+  {
+    // Janet Echelman's net over the roundabout by the sea in Matosinhos.
+    name: 'anemona', at: [-8.68872, 41.17332], turned: 0, larger: 1,
+  },
+  {
+    name: 'castelo-do-queijo', at: QUEIJO, turned: 0, larger: 1,
+    ground: [ring(QUEIJO, 0, square(-20, -36, 34, 26))],
+  },
+  {
+    name: 'dragao', at: DRAGAO, turned: 0, larger: 1, wide: 160,
+    ground: [ring(DRAGAO, 0, square(-112, -75, 112, 90))],
+  },
+  {
+    // In the gardens of the Palácio de Cristal (way 35341148).
+    name: 'super-bock-arena', at: ARENA, turned: 0, larger: 1,
+    ground: [ring(ARENA, 0, square(-52, -52, 52, 52))],
+  },
+  {
+    // The station with its train shed, on ground that models/hill.py makes level.
+    name: 'sao-bento', at: BENTO, turned: -5.55, larger: 1, wide: 190,
+    ground: [ring(BENTO, -5.55, square(-38, -58, 152, 21))],
+  },
+  {
+    // The cathedral, the house of its chapter, the bishop's palace and the tower of the Casa da Câmara around their square.
+    name: 'se', at: SE, turned: 0, larger: 1, wide: 150,
+    ground: [
+      ring(SE, 0, [[-42, -53], [-10, -53], [-3, -44], [30, -20], [30, 5], [14, 14], [-42, 12]]),
+      ring(SE, 0, square(-60, -115, -18, -76)),
+      ring(SE, 0, square(-50, 12, -33, 28)),
+    ],
   },
 ];

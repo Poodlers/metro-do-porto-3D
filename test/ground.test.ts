@@ -104,3 +104,11 @@ test('Tiles of heights hold the hill, in steps too small for spikes', () => {
   expect(top).toBeGreaterThan(50);
   expect(redFactor + greenFactor).toBeLessThan(0.3);
 });
+
+test('São Bento station and the square of the Sé stand on level ground', () => {
+  const places: [LonLat[], number][] = [
+    [[[-8.6102, 41.1457], [-8.6105, 41.1453], [-8.6088, 41.1455]], 17.5],
+    [[[-8.61115, 41.14285], [-8.6118, 41.1425], [-8.6109, 41.1427]], 40],
+  ];
+  for (const [spots, high] of places) for (const p of spots) expect(hillAt(p)).toBeCloseTo(high, 1);
+});
