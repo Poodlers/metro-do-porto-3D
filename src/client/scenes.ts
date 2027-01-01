@@ -1,0 +1,126 @@
+import type { LonLat } from '../shared/types.ts';
+import SQUARE from './batalha.json';
+import STREET from './catarina.json';
+import { hillAt } from './ground.ts';
+import type { Act, Band, Loop, Scene, Spot, Stop } from './strollers.ts';
+
+/** Where people stroll in the landmarks, and what they stop for. Each in the metres of its model. */
+
+/** How high the ground is beside a place, both counted from the latter. */
+function slope([lon, lat]: LonLat, pavement: number): Scene['high'] {
+  const east = 111_320 * Math.cos((lat * Math.PI) / 180);
+  const from = hillAt([lon, lat]);
+  return (x, y) => hillAt([lon + x / east, lat + y / 111_200]) - from + pavement;
+}
+
+/** So many metres up the Rua de Santa Catarina, and to the left of its middle. */
+export function upStreet(m: number, aside: number): Spot {
+  const line = STREET.line as Spot[];
+  for (let i = 1; ; i++) {
+    const [a, b] = [line[i - 1], line[i]];
+    const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (m > long && i < line.length - 1) {
+      m -= long;
+      continue;
+    }
+    const [x, y] = [(b[0] - a[0]) / long, (b[1] - a[1]) / long];
+    return [a[0] + x * m - y * aside, a[1] + y * m + x * aside];
+  }
+}
+
+/** From where to where up the street people go round, how far aside along the shops, and how far on the way back. */
+const WALKS = [
+  [100, 133, 5.2, 1.5], [124, 153, -3.6, -1.2], [166, 207, 5.3, 1.5], [164, 231, -3.7, -1.4], [221, 266, 5.2, 1.4], [253, 284, -5.5, -1.5],
+  [284, 336, 6.2, 1.4], [299, 337, -5.5, -1.5], [353, 405, -4.7, -1.4], [343, 385, 6.1, 1.3], [399, 446, 5.2, 1.3], [170, 268, 0.3, -0.4],
+];
+
+function street(): Scene {
+  const loops = WALKS.map(([from, to, shops, back], k): Loop => {
+    const corners: Spot[] = [];
+    for (let m = from; m < to; m += 8) corners.push(upStreet(m, shops));
+    corners.push(upStreet(to, shops));
+    for (let m = to; m > from; m -= 8) corners.push(upStreet(m, back));
+    corners.push(upStreet(from, back));
+    const stops: Stop[] = [];
+    const stop = (m: number, aside: number, act: Act, on: number, to: number, seconds: number) => stops.push({ at: upStreet(m, aside), act, towards: upStreet(m + on, to), seconds });
+    const long = to - from;
+    if (Math.abs(shops) > 1) for (let m = from + 7 + (k % 3); m < to - 5; m += 13) stop(m, shops, 'look', 0, shops * 3, 5 + ((m * 7) % 4));
+    // A picture of the other side, or down the street.
+    stop(from + long * 0.62, back, 'photo', k % 2 ? 9 : -12, -shops, 8);
+    return { corners, stops, groups: Math.max(3, Math.round(long / 13)) };
+  });
+  const bands = (STREET.buskers as Spot[]).map(([m, aside]): Band => ({ at: upStreet(m, aside), towards: upStreet(m, 0) }));
+  return { loops, bands, high: slope(STREET.at as LonLat, 0.2) };
+}
+
+/** The courtyard of the Bolhão, in metres from its southern end and to the right, as in models/bolhao.py. */
+const MARKET = (() => {
+  const long = Math.hypot(22.4, 58.3);
+  const [u, v] = [22.4 / long, 58.3 / long];
+  return (along: number, aside: number): Spot => [(-32.3 - 8.2) / 2 + u * along + v * aside, (-48.6 - 58.3) / 2 + v * along - u * aside];
+})();
+/** The middle of an aisle between the rows of stalls. */
+const aisle = (i: number) => -12.2 + (i + 0.5) * (24.4 / 6);
+
+function market(): Scene {
+  const round = (from: number, to: number, i: number, k: number): Loop => {
+    const [a, b] = [aisle(i), aisle(i + 1)];
+    const stops: Stop[] = [];
+    for (let u = from + 6 + 2 * k; u < to - 4; u += 12) {
+      stops.push({ at: MARKET(u, a), act: 'look', towards: MARKET(u, b), seconds: 5 });
+      stops.push({ at: MARKET(u - 3, b), act: k % 2 ? 'photo' : 'look', towards: k % 2 ? MARKET(u - 12, b) : MARKET(u - 3, a), seconds: 6 });
+    }
+    return { corners: [MARKET(from, a), MARKET(to, a), MARKET(to, b), MARKET(from, b)], stops, groups: Math.round((to - from) / 9) };
+  };
+  // At the open ends, where one sees them from above: around the fountain, and before the stairs.
+  const ends: Loop[] = [
+    { corners: [[0.9, -6.5], [6.6, -6.5], [6.6, 6.5], [0.9, 6.5]].map(([u, v]) => MARKET(u, v)), stops: [{ at: MARKET(6.6, 3.5), act: 'photo', towards: MARKET(4, 0), seconds: 7 }], groups: 4 },
+    { corners: [[97.6, -9], [101, -9], [101, 9], [97.6, 9]].map(([u, v]) => MARKET(u, v)), stops: [{ at: MARKET(101, -3), act: 'photo', towards: MARKET(80, -3), seconds: 7 }], groups: 4 },
+  ];
+  // Along the shops upstairs.
+  const upstairs = [-1, 1].map((side): Loop => ({
+    corners: [[6, 14.3], [98, 14.3], [98, 15.7], [6, 15.7]].map(([u, v]) => MARKET(u, side * v)),
+    stops: [30, 74].map((u): Stop => ({ at: MARKET(u, side * 14.3), act: 'photo', towards: MARKET(u + 9, 0), seconds: 7 })), groups: 8, up: 7.03,
+  }));
+  return { loops: [round(8, 58.6, 0, 0), round(8, 58.6, 2, 1), round(8, 58.6, 4, 2), round(63, 95.6, 1, 1), round(63, 95.6, 3, 0), ...ends, ...upstairs], bands: [], high: () => 0.06 };
+}
+
+/** The two edges of the Praça da Batalha from north to south, as in models/batalha.py. */
+const EDGES: Spot[][] = [[[-71.5, -221], [-76.5, -234], [-66, -256], [-55, -278], [-50, -291]], [[-65.5, -219.5], [-62.4, -221], [-50.5, -242], [-37, -269], [-27.5, -287.5]]];
+const KING: Spot = [-44.5, -274.6];
+
+/** So far down the square, and across it from the tram to the palace, both from 0 to 1. */
+export function onSquare(down: number, across: number): Spot {
+  const [[a, b], [c, d]] = EDGES.map((line): Spot => {
+    const long = line.slice(1).map((p, i) => Math.hypot(p[0] - line[i][0], p[1] - line[i][1]));
+    let m = down * long.reduce((x, y) => x + y);
+    const i = Math.max(0, long.findIndex((l, i) => m <= l || i === long.length - 1 || ((m -= l), false)));
+    const f = Math.min(1, m / long[i]);
+    return [line[i][0] + (line[i + 1][0] - line[i][0]) * f, line[i][1] + (line[i + 1][1] - line[i][1]) * f];
+  });
+  return [a + (c - a) * across, b + (d - b) * across];
+}
+
+function square(): Scene {
+  const [x0, y0] = SQUARE.start;
+  const here = ([x, y]: Spot): Spot => [x - x0, y - y0];
+  const at = (down: number, across: number) => here(onSquare(down, across));
+  const way = (from: number, to: number, across: number) => Array.from({ length: 13 }, (_, i) => at(from + ((to - from) * i) / 12, across));
+  const loops: Loop[] = [
+    {
+      corners: [...way(0.295, 0.45, 0.1), ...way(0.45, 0.295, 0.4)],
+      // The huts with crafts, and the theatre.
+      stops: [{ at: at(0.42, 0.4), act: 'look', towards: at(0.42, 0.8), seconds: 6 }, { at: at(0.34, 0.4), act: 'photo', towards: here([-83, -299]), seconds: 8 }],
+      groups: 3,
+    },
+    {
+      corners: [...way(0.6, 0.9, 0.1), at(0.9, 0.45), at(0.9, 0.8), at(0.75, 0.8), at(0.68, 0.55), at(0.6, 0.48)],
+      stops: [{ at: at(0.8, 0.1), act: 'photo', towards: here(KING), seconds: 8 }, { at: at(0.9, 0.5), act: 'photo', towards: here([-83, -299]), seconds: 8 }],
+      groups: 5,
+    },
+  ];
+  const [lon, lat] = SQUARE.at;
+  return { loops, bands: [], high: slope([lon + x0 / (111_320 * Math.cos((lat * Math.PI) / 180)), lat + y0 / 111_200], 0.17) };
+}
+
+export const SCENES: Record<string, () => Scene> = { catarina: street, bolhao: market, batalha: square };

@@ -172,6 +172,71 @@ def ribbon(s, path, z0, z1, d0, d1, hue, tone=1.0, rise=0.0):
         s.face(f[::-1] if flip else f, tone)
 
 
+def bent(*pts, n=5):
+    """A curve through the first and the last of three places, pulled to the middle one."""
+    a, b, c = (Vector((*p, 0)) for p in pts)
+    return [tuple((a * (1 - t) ** 2 + b * 2 * t * (1 - t) + c * t * t).xy) for t in (i / n for i in range(n + 1))]
+
+
+# The letters of the cinema, drawn after a photograph: their outline, and then the holes in them. Each is 1 high.
+LETTERS = {
+    "B": ([(0, 0.02), (0, 1), *bent((0.24, 1), (0.44, 1), (0.445, 0.83)), *bent((0.43, 0.75), (0.41, 0.66), (0.335, 0.415), n=3), *bent((0.45, 0.415), (0.6, 0.41), (0.6, 0.215)), *bent((0.6, 0.2), (0.59, 0), (0.44, 0)), (0.02, 0)],
+          [(0.13, 0.855), *bent((0.24, 0.855), (0.325, 0.85), (0.3, 0.73), n=4), (0.165, 0.44), (0.13, 0.44)], [(0.145, 0.25), *bent((0.4, 0.25), (0.47, 0.25), (0.465, 0.2), n=3), *bent((0.465, 0.2), (0.46, 0.155), (0.4, 0.155), n=3), (0.145, 0.155)]),
+    "A": ([(0, 0), (0.215, 0.975), (0.235, 1), (0.325, 1), (0.345, 0.975), (0.56, 0), (0.435, 0), (0.395, 0.15), (0.17, 0.15), (0.13, 0)], [(0.28, 0.67), (0.365, 0.285), (0.195, 0.285)]),
+    "T": ([(0, 1), (0.58, 1), (0.58, 0.865), (0.352, 0.865), (0.352, 0), (0.228, 0), (0.228, 0.865), (0, 0.865)],),
+    "L": ([(0, 0), (0, 1), (0.118, 1), (0.118, 0.135), (0.6, 0.135), (0.6, 0)],),
+    "H": ([(0, 0), (0, 1), (0.125, 1), (0.125, 0.375), (0.455, 0.375), (0.455, 1), (0.58, 1), (0.58, 0), (0.455, 0), (0.455, 0.245), (0.125, 0.245), (0.125, 0)],),
+}
+
+
+def sign(s, base, out, front, low, high):
+    """BATALHA from top to bottom: letters of bronze with white tubes of neon around their edges, held clear of the wall.
+    `front` is where they can be read from."""
+    import bpy
+    bronze, tube_, up = "#a87646", "#f6fcff", Vector((0, 0, 1))
+    size = (high - low) / 8.67
+    spot = lambda u, z, d=0.0: base + out * u + up * z + front * d
+    # The ladder on the wall, and the mast.
+    rod(s, spot(0.05, low), spot(0.05, high), 0.025, IRON, 4)
+    n = round((high - low) / 0.36)
+    for i in range(n + 1):
+        z = low + (high - low) * i / n
+        rod(s, spot(0, z), spot(0.36, z), 0.018, IRON, 4)
+    s.hue = bronze
+    p = spot(0.43, low)
+    s.box(p, (0.17, 0.14, high - low), math.atan2(out.y, out.x))
+    for k, letter in enumerate("BATALHA"):
+        foot = high - size - 1.279 * size * k
+        place = lambda x, y, d: spot(0.66 + x * size, foot + y * size, d)
+        for z in (0.12, 0.86):
+            reach = {"A": 0.05 if z < 0.5 else 0.23, "T": 0.25 if z < 0.5 else 0.05}.get(letter, 0.05)
+            rod(s, spot(0.5, foot + z * size), place(reach, z, 0), 0.022, IRON, 4)
+        curve = bpy.data.curves.new("letter", "CURVE")
+        curve.dimensions, curve.fill_mode = "2D", "BOTH"
+        for ring in LETTERS[letter]:
+            line = curve.splines.new("POLY")
+            line.points.add(len(ring) - 1)
+            for q, (x, y) in zip(line.points, ring):
+                q.co = (x, y, 0, 1)
+            line.use_cyclic_u = True
+        o = bpy.data.objects.new("letter", curve)
+        mesh = o.to_mesh()
+        for q in mesh.polygons:
+            for d in (0.07, -0.07):
+                s.hue = bronze
+                f = [place(*mesh.vertices[i].co.xy, d) for i in q.vertices]
+                n_ = (f[1] - f[0]).cross(f[2] - f[0])
+                s.face(f if n_.dot(front) * d > 0 else f[::-1])
+        o.to_mesh_clear()
+        bpy.data.objects.remove(o)
+        for ring in LETTERS[letter]:
+            for a, b in zip(ring, ring[1:] + ring[:1]):
+                s.hue = bronze
+                s.face([place(*a, 0.07), place(*b, 0.07), place(*b, -0.07), place(*a, -0.07)], 0.85)
+                for d in (0.085, -0.085):
+                    rod(s, place(*a, d), place(*b, d), 0.021, tube_, 3)
+
+
 def cinema(s, h):
     """The Cinema Batalha, by Artur Andrade, of 1947: glass and white walls that turn the corner in a curve."""
     ring, top = h["ring"], 14.6
@@ -269,9 +334,9 @@ def cinema(s, h):
         u, v = window[0] + (window[1] - window[0]) * i / n, window[0] + (window[1] - window[0]) * (i + 1) / n
         for k in range(rows):
             z = lambda m, k=k: 6.1 + (above(m) - 6.1) * k / rows
-            sheet(u, v, z, lambda m, k=k: 6.1 + (above(m) - 6.1) * (k + 1) / rows, 0.35, rng.choice(("#6f8d8b", "#7c9a93", "#89a396", "#6f8d8b", "#c4ad6e")), rng.uniform(0.9, 1.08), every=1.3)
+            sheet(u, v, z, lambda m, k=k: 6.1 + (above(m) - 6.1) * (k + 1) / rows, 0.35, rng.choice(("#4f9a97", "#5aa6a0", "#468d8c", "#62ada4", "#8fb59a")), rng.uniform(0.9, 1.08), every=1.3)
             sheet(u, v, lambda m, z=z: z(m) - 0.05, lambda m, z=z: z(m) + 0.05, 0.42, "#39443f", every=1.3)
-        post(u, 6.1, above(u), 0.35, 0.95, 0.15, "#87928c")
+        post(u, 6.1, above(u), 0.35, 1.05, 0.2, WHITE)
     sheet(*window, lambda m: above(m) - 0.28, above, 1.2, lit, every=0.7)
     for m in window:
         post(m, 6.1, above(m), 0.35, 1.34, 0.3, lit if m == window[0] else WHITE)
@@ -301,24 +366,11 @@ def cinema(s, h):
     sheet(2.5, 3.5, 10.4, 11.9, wall + 0.14, "#dcc0aa")
     for k in range(6):
         sheet(1.4, rng.uniform(3.2, 4.6), 8.1 - 0.3 * k, 8.25 - 0.3 * k, wall + 0.12, "#e9e2d8")
-    # Its name in neon, one letter over the other, on a blade at each end of the front. Both sides can be read.
-    for m in (0.25, whole - 0.25):
+    # Its name on a mast at each end of the front. It is one row of letters, so that it is the wrong way round from behind.
+    for m in (0.22, whole - 0.22):
         base, way = at(m, wall)
         out = (at(m, wall + 1)[0] - base).normalized()
-        low, high = 5.0, 13.3
-        for d in (0.12, 1.5):
-            rod(s, base + out * d + Vector((0, 0, low)), base + out * d + Vector((0, 0, high)), 0.07, "#2b3138", 4)
-        for z in (low + 0.3, high - 0.3):
-            rod(s, base - out * 0.3 + Vector((0, 0, z)), base + out * 1.5 + Vector((0, 0, z)), 0.06, "#2b3138", 4)
-        step = (high - low - 0.5) / 7
-        for face in (-1, 1):
-            right = -out if face > 0 else out
-            plane = base + out * 0.81 + way * 0.1 * face
-            s.hue = "#2c6fae"
-            s.face([plane - right * 0.62 + Vector((0, 0, low + 0.1)), plane + right * 0.62 + Vector((0, 0, low + 0.1)), plane + right * 0.62 + Vector((0, 0, high - 0.1)), plane - right * 0.62 + Vector((0, 0, high - 0.1))])
-            for k, letter in enumerate("BATALHA"):
-                foot = high - 0.3 - step * (k + 1) + 0.13
-                letters(s, letter, step - 0.24, lambda x, y: plane + way * 0.05 * face + right * x + Vector((0, 0, foot + y)), "#f4fbff", bold=0.02)
+        sign(s, base, out, -way, 4.95, 14.45)
     # The hall for the films, set back behind a rail, with round windows. Its roof climbs to the corner.
     inner = [p for p in offset(path, -4.6)[1:-1]]
     cross = [Vector((-26.5, -236.0, 0)), Vector((-33.5, -221.5, 0))]
@@ -575,11 +627,6 @@ def square(s):
             tube(s, [p + Vector((0, 0, 6.6)), p + Vector((e * 0.6, 0, 7.1)), p + Vector((e * 1.1, 0, 6.9))], 0.045, IRON, 4)
             s.hue = "#f6edcf"
             s.round([(0.1, p.z + 6.35), (0.26, p.z + 6.5), (0.24, p.z + 6.8), (0.06, p.z + 6.95)], 7, (p.x + e * 1.1, p.y), 2)
-    for _ in range(26):
-        t, u = rng.uniform(0.05, 0.95), rng.uniform(0.1, 0.5)
-        q = along(WEST, t).lerp(along(EAST_, t), u)
-        if (q - Vector((-44.5, -274.6, 0))).length > 4.5 and (q - Vector((-68.3, -227, 0))).length > 3.2:
-            shopper(s, on(q.x, q.y, 0.17), rng.uniform(0, 6.3))
     # The walls of the terrace before the church, with its beds.
     for line in DATA["walls"]:
         wall(s, line, 0.75)
@@ -681,7 +728,7 @@ def landmarks(s):
 if __name__ == "__main__":
     put = lambda build: settled(build, *HERE)
     model("batalha", {"houses": put(houses), "landmarks": put(landmarks), "square": put(square), "lane": put(lane)}, seen({
-        "theatre": ((-62, -262, 5), (-84, -302, 9.5), 62, (1000, 850)), "cinema": ((-88, -218, 4.5), (-54, -226, 8), 62, (1100, 850)), "neon": ((-84, -196, 6), (-54, -216, 8.5), 62, (1200, 850)), "blade": ((-62, -256, 6), (-48, -240, 8.5), 62, (800, 850)), "palace": ((-84, -284, 8), (-36, -268, 9), 62, (1100, 800)),
+        "theatre": ((-62, -262, 5), (-84, -302, 9.5), 62, (1000, 850)), "cinema": ((-88, -218, 4.5), (-54, -226, 8), 62, (1100, 850)), "neon": ((-84, -196, 6), (-54, -216, 8.5), 62, (1200, 850)), "blade": ((-37.5, -195.5, 6.5), (-46.5, -203.5, 10.0), 52, (620, 1000)), "behind": ((-60, -207, 4), (-47, -205, 10), 62, (620, 1000)), "palace": ((-84, -284, 8), (-36, -268, 9), 62, (1100, 800)),
         "moov": ((-52, -186, 6), (-32, -196, 7.5), 74, (900, 850)), "king": ((-52, -284, 4), (-44.5, -274.6, 5), 60, (800, 850)), "lane": ((-196, -176, 12), (-160, -197, 4), 55, (1100, 800)),
         "stairs": ((-178, -182, 5), (-160, -199, 4), 62, (1000, 850)), "up": ((-330, -190, 30), (-150, -205, 5), 50, (1200, 800)), "side": ((-52, -345, 9), (-86, -328, 9), 72, (1000, 850)),
         "air": ((-70, -130, 75), (-66, -255, 0), 58, (1200, 950)), "west": ((-115, -215, 30), (-45, -255, 2), 62, (1200, 900)),

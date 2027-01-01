@@ -385,9 +385,6 @@ def hall(s, start, end):
     for k in range(int((end - start) / 7) + 1):
         u = start + 0.4 + (end - start - 0.8) * k / int((end - start) / 7)
         rod(s, place(u, half), place(u, half, low), 0.08, WHITE, 5)
-    for _ in range(round((end - start) * 0.55)):
-        i = rng.randrange(n)
-        shopper(s, place(rng.uniform(start - 1.5, end), -half + (i + 0.5) * step + rng.uniform(-0.7, 0.7)), rng.uniform(0, 6.3))
 
 
 def market(s):

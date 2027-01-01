@@ -5,7 +5,9 @@ import type { Path } from '../shared/geo.ts';
 import type { LonLat } from '../shared/types.ts';
 import { boreAt, dug, ground, levelOf, onLowerDeck, onSpan, risen, SPANS } from './ground.ts';
 import { grownAt, pixelsPerMetre } from './map.ts';
+import { SCENES } from './scenes.ts';
 import { Skaters } from './skaters.ts';
+import { Strollers } from './strollers.ts';
 import { Tourists } from './tourists.ts';
 import { BRIDGES, LANDMARKS, PONTE, type Landmark } from './sights.ts';
 
@@ -87,6 +89,7 @@ export class Landmarks {
   private bores = new THREE.Group();
   private tourists: Tourists | null = null;
   private skaters: Skaters | null = null;
+  private strollers = new Map<string, Strollers>();
   private calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   /** The zoom they are as wide as they should be for. */
   private widened = NaN;
@@ -202,6 +205,12 @@ export class Landmarks {
       l.there = true;
       risen.ready = this.all.every((b) => b.there || !BRIDGES.includes(b.name));
       if (l.name === 'casa-da-musica') l.body.add((this.skaters = new Skaters()).group);
+      const crowd = SCENES[l.name];
+      if (crowd) {
+        const people = new Strollers(crowd());
+        this.strollers.set(l.name, people);
+        l.body.add(people.group);
+      }
       this.loaded(l.name);
     } catch (e) {
       console.warn('No landmark', l.name, e);
@@ -230,6 +239,7 @@ export class Landmarks {
       if (!l.asked) void this.load(l);
       if (l.name === PONTE) this.tourists?.wave(zoom, performance.now() / 1000);
       if (l.name === 'casa-da-musica') this.skaters?.skate(zoom, performance.now() / 1000);
+      this.strollers.get(l.name)?.walk(zoom, performance.now() / 1000);
       if (l.net && !this.calm) this.sway(l.net, performance.now() / 1000);
       if (l.lines.near) l.lines.near.visible = this.lined.has(l.name) && zoom >= LINE_NEAR;
       if (l.lines.far) l.lines.far.visible = this.lined.has(l.name) && zoom < LINE_NEAR;

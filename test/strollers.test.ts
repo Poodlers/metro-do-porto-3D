@@ -1,0 +1,80 @@
+import { expect, test } from 'vitest';
+import SQUARE from '../src/client/batalha.json';
+import STREET from '../src/client/catarina.json';
+import { hillAt } from '../src/client/ground.ts';
+import { SCENES, upStreet } from '../src/client/scenes.ts';
+import { guitarist, people, Round, singer, SPEED, walker, type Spot } from '../src/client/strollers.ts';
+import type { LonLat } from '../src/shared/types.ts';
+
+const apart = ([a, b]: Spot, [c, d]: Spot) => Math.hypot(a - c, b - d);
+const inside = ([x, y]: Spot, ring: number[][]) => ring.reduce((odd, [x0, y0], i) => {
+  const [x1, y1] = ring[(i + 1) % ring.length];
+  return y0 > y !== y1 > y && x < x0 + ((y - y0) * (x1 - x0)) / (y1 - y0) ? !odd : odd;
+}, false);
+const nobody = { skin: '#fff', top: '#fff', trousers: '#fff', shoes: '#fff', hair: '#fff' };
+
+test('Walks end where they begin, and nobody jumps or spins on the way', () => {
+  for (const scene of Object.values(SCENES)) for (const loop of scene().loops) {
+    const round = new Round(loop);
+    const step = 0.1;
+    for (let t = 0; t < round.lasts + 1; t += step) {
+      const [a, b] = [round.when(t), round.when(t + step)];
+      expect(apart(a.at, b.at)).toBeLessThan(SPEED * step * 1.05 + 1e-6);
+      expect(Math.abs(Math.atan2(Math.sin(a.facing - b.facing), Math.cos(a.facing - b.facing)))).toBeLessThan(0.75);
+    }
+    // Whoever stops has gone on before the next ones come.
+    for (const s of loop.stops) expect(s.seconds).toBeLessThan(round.lasts / loop.groups);
+  }
+});
+
+test('People in the Rua de Santa Catarina keep clear of the houses, the carts, the lamps, the benches and the musicians', () => {
+  const houses = [...STREET.houses, ...SQUARE.houses].map((h) => h.ring);
+  const things: [Spot, number][] = [
+    ...(STREET.carts as Spot[]).map(([m, v]): [Spot, number] => [upStreet(m, v), 1.3]),
+    ...(STREET.lamps as Spot[]).map(([m, v]): [Spot, number] => [upStreet(m, v), 0.3]),
+    ...(STREET.benches as Spot[]).map(([m, v]): [Spot, number] => [upStreet(m, v), 0.45]),
+    ...(STREET.buskers as Spot[]).map(([m, v]): [Spot, number] => [upStreet(m, v), 0.9]),
+  ];
+  const all = people(SCENES.catarina());
+  expect(all.length).toBeGreaterThan(50);
+  const bumps: string[] = [];
+  for (const one of all) for (let t = 0; t < 200; t += 1.3) {
+    const { at } = one.now(t);
+    houses.forEach((ring, i) => inside(at, ring) && bumps.push(`house ${i} at ${at.map(Math.round)}`));
+    things.forEach(([p, room], i) => apart(at, p) < room && bumps.push(`thing ${i}, ${apart(at, p).toFixed(2)} m`));
+  }
+  expect([...new Set(bumps)]).toEqual([]);
+});
+
+test('People on the Praça da Batalha keep clear of the trees, the benches, the fountain and the king', () => {
+  const things: [Spot, number][] = [...(SQUARE.trees as Spot[]).map((p): [Spot, number] => [p, 0.4]), ...(SQUARE.benches as Spot[]).map((p): [Spot, number] => [p, 1]), [[-44.5, -274.6], 3.3], [[-68.3, -227], 2.5]];
+  const bumps: string[] = [];
+  for (const one of people(SCENES.batalha())) for (let t = 0; t < 160; t += 0.7) {
+    const { at: [x, y] } = one.now(t);
+    const at: Spot = [x + SQUARE.start[0], y + SQUARE.start[1]];
+    SQUARE.houses.forEach(({ ring }, i) => inside(at, ring) && bumps.push(`house ${i}`));
+    for (const [p, room] of things) if (apart(at, p) < room) bumps.push(`${p}, ${apart(at, p).toFixed(2)} m`);
+  }
+  expect([...new Set(bumps)]).toEqual([]);
+});
+
+test('They stand on the slope of the street', () => {
+  const { high } = SCENES.catarina();
+  const [lon, lat] = STREET.at as LonLat;
+  const [x, y] = upStreet(150, 1);
+  const there = hillAt([lon + x / (111_320 * Math.cos((lat * Math.PI) / 180)), lat + y / 111_200]);
+  expect(high(x, y)).toBeCloseTo(there - hillAt([lon, lat]) + 0.2, 6);
+  expect(high(...upStreet(100, 0))).toBeGreaterThan(high(...upStreet(400, 0)) + 5);
+});
+
+test('Feet stay on the ground and do not slide', () => {
+  for (let step = 0; step < 1; step += 0.05) for (const pace of [0, 0.5, 1]) {
+    const figure = walker(nobody, { step, pace, snap: 0, wave: 0, point: 0, clap: null });
+    for (const { a, b, wide } of figure.bars) if (wide) expect(Math.min(a.z, b.z)).toBeGreaterThanOrEqual(0.04);
+    // One foot at least is down.
+    expect(Math.min(...figure.bars.slice(0, 12).filter((b) => b.wide === 0.1).map((b) => b.a.z))).toBeCloseTo(0.05, 1);
+  }
+  const parts = (d: Partial<Parameters<typeof walker>[1]>, who = {}) => walker({ ...nobody, ...who }, { step: 0, pace: 0, snap: 0, wave: 0, point: 0, clap: null, ...d }).bars.length;
+  expect(new Set([parts({}), parts({ snap: 1 }), parts({ clap: 1 }), parts({ wave: 1 }, { cap: '#fff', longHair: true, pack: '#fff' })]).size).toBe(1);
+  for (let t = 0; t < 6; t += 0.1) for (const f of [guitarist(t), singer(t)]) for (const { a, b } of f.bars) expect(Math.min(a.z, b.z)).toBeGreaterThanOrEqual(0);
+});
