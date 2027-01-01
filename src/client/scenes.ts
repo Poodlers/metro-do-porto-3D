@@ -1,5 +1,7 @@
 import type { LonLat } from '../shared/types.ts';
 import SQUARE from './batalha.json';
+import LADEIRA from './ladeira.json';
+import LEOES from './leoes.json';
 import JOAO from './joao.json';
 import STREET from './catarina.json';
 import { hillAt } from './ground.ts';
@@ -86,6 +88,9 @@ function market(): Scene {
   return { loops: [round(8, 58.6, 0, 0), round(8, 58.6, 2, 1), round(8, 58.6, 4, 2), round(63, 95.6, 1, 1), round(63, 95.6, 3, 0), ...ends, ...upstairs], bands: [], high: () => 0.06 };
 }
 
+/** Where a model starts, if it has its houses in metres from `at`. */
+const from = ({ at: [lon, lat], start: [x, y] }: { at: number[]; start: number[] }): LonLat => [lon + x / (111_320 * Math.cos((lat * Math.PI) / 180)), lat + y / 111_200];
+
 /** The two edges of the Praça da Batalha from north to south, as in models/batalha.py. */
 const EDGES: Spot[][] = [[[-71.5, -221], [-76.5, -234], [-66, -256], [-55, -278], [-50, -291]], [[-65.5, -219.5], [-62.4, -221], [-50.5, -242], [-37, -269], [-27.5, -287.5]]];
 const KING: Spot = [-44.5, -274.6];
@@ -120,8 +125,7 @@ function square(): Scene {
       groups: 5,
     },
   ];
-  const [lon, lat] = SQUARE.at;
-  return { loops, bands: [], high: slope([lon + x0 / (111_320 * Math.cos((lat * Math.PI) / 180)), lat + y0 / 111_200], 0.17) };
+  return { loops, bands: [], high: slope(from(SQUARE), 0.17) };
 }
 
 /** Around the mirror of water on the Praça de Dom João I, which is level. */
@@ -134,4 +138,40 @@ function horses(): Scene {
   return { loops: [loop], bands: [], high: () => 1.64 };
 }
 
-export const SCENES: Record<string, () => Scene> = { catarina: street, bolhao: market, batalha: square, joao: horses };
+/** Up and down the pavements of the Rua dos Clérigos, and before the Livraria Lello, where people queue. */
+function clerigos(): Scene {
+  const here = ([x, y]: Spot): Spot => [x - LADEIRA.start[0], y - LADEIRA.start[1]];
+  const line: Spot[] = [[-498, -169], [-510, -170], [-585, -180], [-598, -180]];
+  const beside = (by: number) => line.map(([x, y]): Spot => here([x + by * 0.13, y + by * 0.99]));
+  const pavement = (a: number, b: number, stops: Stop[]): Loop => ({ corners: [...beside(a), ...beside(b).reverse()], stops, groups: 7 });
+  const lello: Loop = {
+    corners: ([[-704, -84], [-722, -69.5], [-723.2, -71], [-705.2, -85.5]] as Spot[]).map(here),
+    stops: [{ at: here([-711.5, -79.4]), act: 'photo', towards: here([-711.3, -77.4]), seconds: 8 }, { at: here([-716, -76.8]), act: 'look', towards: here([-711.3, -77.4]), seconds: 8 }], groups: 4,
+  };
+  return {
+    loops: [
+      pavement(9.6, 6.9, [{ at: here([-540, -164.4]), act: 'look', towards: here([-540, -160]), seconds: 7 }, { at: here([-560, -169.8]), act: 'photo', towards: here([-640, -186]), seconds: 8 }]),
+      pavement(-3.4, -5.6, [{ at: here([-550, -180.9]), act: 'look', towards: here([-550, -186]), seconds: 7 }]),
+      lello,
+    ],
+    bands: [], high: slope(from(LADEIRA), 0.05),
+  };
+}
+
+/** Around the square before the rectory, with a band of students. */
+function lions(): Scene {
+  const here = ([x, y]: Spot): Spot => [x - LEOES.start[0], y - LEOES.start[1]];
+  const [x, y] = LEOES.fountain;
+  const loop: Loop = {
+    corners: ([[-798, -60.5], [-759, -67], [-757.5, -54], [-797, -49]] as Spot[]).map(here),
+    stops: [{ at: here([-772, -52.1]), act: 'photo', towards: here([x, y]), seconds: 8 }, { at: here([-790, -50]), act: 'photo', towards: here([-828, -10]), seconds: 8 }, { at: here([-778, -63.8]), act: 'photo', towards: here([x, y]), seconds: 8 }],
+    groups: 8,
+  };
+  const church: Loop = {
+    corners: ([[-850, -26.5], [-822, -23.5], [-821.5, -25], [-850, -28]] as Spot[]).map(here),
+    stops: [{ at: here([-834, -26.3]), act: 'photo', towards: here([-834.4, -20]), seconds: 8 }], groups: 3,
+  };
+  return { loops: [loop, church], bands: [{ at: here([-790, -43.5]), towards: here([-788, -55]) }], high: slope(from(LEOES), 0.07) };
+}
+
+export const SCENES: Record<string, () => Scene> = { catarina: street, bolhao: market, batalha: square, joao: horses, ladeira: clerigos, leoes: lions };

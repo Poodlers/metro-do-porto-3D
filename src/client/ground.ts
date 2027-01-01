@@ -2,6 +2,7 @@ import { Path } from '../shared/geo.ts';
 import type { LonLat, Network } from '../shared/types.ts';
 import BRIDGE from './bridge.json';
 import ARRABIDA from './arrabida.json';
+import HEIGHT_OF_CLERIGOS from './hill-clerigos.json';
 import HILL from './hill.json';
 import HEIGHTS_OF_ARRABIDA from './hill-arrabida.json';
 import HEIGHT_OF_BATALHA from './hill-batalha.json';
@@ -17,7 +18,7 @@ const RAD = Math.PI / 180;
 const NORTH = 111_200;
 const EAST = 111_320 * Math.cos(BRIDGE.at[1] * RAD);
 type Hill = typeof HILL;
-const HILLS: Hill[] = [HILL, HEIGHTS_OF_ARRABIDA, HEIGHTS_UP_THE_RIVER, HEIGHT_OF_BATALHA];
+const HILLS: Hill[] = [HILL, HEIGHTS_OF_ARRABIDA, HEIGHTS_UP_THE_RIVER, HEIGHT_OF_BATALHA, HEIGHT_OF_CLERIGOS];
 
 /** A bridge whose deck is high over the river, other than the Ponte Luís I. */
 interface Span {

@@ -40,8 +40,10 @@ test('Line D rides down to São Bento without a jump, and Aliados and the quays 
     expect(step).toBeGreaterThan(-0.4);
     expect(step / 5).toBeLessThan(0.13);
   }
-  // Aliados, Clérigos, the quay at the foot of the bridge, and far away.
-  for (const p of [[-8.61109, 41.1487], [-8.6146, 41.1457], [-8.6126, 41.1405], [-8.6, 41.5]] as LonLat[]) expect(hillAt(p)).toBeLessThan(0.3);
+  // The Clérigos stand higher, as the street before them climbs.
+  expect(hillAt([-8.6146, 41.1457])).toBeCloseTo(11.3, 1);
+  // Aliados, the quay at the foot of the bridge, and far away.
+  for (const p of [[-8.61109, 41.1487], [-8.6126, 41.1405], [-8.6, 41.5]] as LonLat[]) expect(hillAt(p)).toBeLessThan(0.3);
 });
 
 test('Trains go over the top once the bridge is there, and buses below', () => {

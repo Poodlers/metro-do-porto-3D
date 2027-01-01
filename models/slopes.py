@@ -6,7 +6,7 @@ from mathutils import Vector
 
 AT = (-8.6064, 41.1475)
 HILLS = []
-for name in ("hill.json", "hill-east.json", "hill-batalha.json"):
+for name in ("hill.json", "hill-east.json", "hill-batalha.json", "hill-clerigos.json"):
     terrain.use(name)
     hill = terrain.HILL
     HILLS.append((hill, (AT[0] - hill["at"][0]) * 111320 * math.cos(math.radians(41.1398791)), (AT[1] - hill["at"][1]) * 111200))

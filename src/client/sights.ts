@@ -3,6 +3,8 @@ import ARCH from './arrabida.json';
 import SQUARE from './batalha.json';
 import BRIDGE from './bridge.json';
 import STREET from './catarina.json';
+import LADEIRA from './ladeira.json';
+import LEOES from './leoes.json';
 import JOAO from './joao.json';
 import UP_THE_RIVER from './spans.json';
 
@@ -51,7 +53,7 @@ export const LANDMARKS: Landmark[] = [
   },
   {
     // The church, its house and the tower.
-    name: 'clerigos', at: [-8.6143868, 41.145722], turned: 19.6, larger: 1,
+    name: 'clerigos', at: [-8.6143868, 41.145722], turned: 19.6, larger: 1, hilly: true,
     ground: [[[-8.614646, 41.145547], [-8.613781, 41.145780], [-8.613869, 41.145966], [-8.614734, 41.145734]]],
   },
   {
@@ -130,6 +132,16 @@ export const LANDMARKS: Landmark[] = [
     name: 'joao', at: ring(JOAO.at as LonLat, 0, [JOAO.start as [number, number]])[0], turned: 0, larger: 1, wide: 170, hilly: true,
     // And the plinths of the horses, which are houses on the map.
     ground: [...JOAO.houses.map((h) => h.ring as [number, number][]), square(-238.5, 38.5, -230.5, 46.5), square(-196.5, 17, -188.5, 25)].map((pts) => ring(JOAO.at as LonLat, 0, pts)),
+  },
+  {
+    // The Rua dos Clérigos with the houses on both sides, the Livraria Lello, and the garden of olive trees before the tower.
+    name: 'ladeira', at: ring(LADEIRA.at as LonLat, 0, [LADEIRA.start as [number, number]])[0], turned: 0, larger: 1, wide: 260, hilly: true,
+    ground: [...LADEIRA.houses.map((h) => h.ring), LADEIRA.garden, square(-675, -160, -651, -134)].map((pts) => ring(LADEIRA.at as LonLat, 0, pts as [number, number][])),
+  },
+  {
+    // The fountain of the lions, the rectory, and the churches of the Carmo and the Carmelitas with the narrow house between them.
+    name: 'leoes', at: ring(LEOES.at as LonLat, 0, [LEOES.start as [number, number]])[0], turned: 0, larger: 1, wide: 180, hilly: true,
+    ground: [...LEOES.houses.map((h) => h.ring), square(-747, -27, -741, -12)].map((pts) => ring(LEOES.at as LonLat, 0, pts as [number, number][])),
   },
   {
     // The station with its train shed, on ground that models/hill.py makes level.

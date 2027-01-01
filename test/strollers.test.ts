@@ -1,4 +1,7 @@
 import { expect, test } from 'vitest';
+import JOAO from '../src/client/joao.json';
+import LADEIRA from '../src/client/ladeira.json';
+import LEOES from '../src/client/leoes.json';
 import SQUARE from '../src/client/batalha.json';
 import STREET from '../src/client/catarina.json';
 import { hillAt } from '../src/client/ground.ts';
@@ -55,6 +58,18 @@ test('People on the Praça da Batalha keep clear of the trees, the benches, the 
     SQUARE.houses.forEach(({ ring }, i) => inside(at, ring) && bumps.push(`house ${i}`));
     for (const [p, room] of things) if (apart(at, p) < room) bumps.push(`${p}, ${apart(at, p).toFixed(2)} m`);
   }
+  expect([...new Set(bumps)]).toEqual([]);
+});
+
+test('People at the Clérigos and on the Praça dos Leões keep out of houses, trees and the fountain', () => {
+  const bumps: string[] = [];
+  for (const [name, place, things] of [['ladeira', LADEIRA, []], ['leoes', LEOES, [[LEOES.fountain, 6.6]]], ['joao', JOAO, [[JOAO.tent, 2]]]] as [string, { start: number[]; houses: { ring: number[][] }[]; trees?: number[][] }, [Spot, number][]][])
+    for (const one of people(SCENES[name]())) for (let t = 0; t < 160; t += 0.9) {
+      const { at: [x, y] } = one.now(t);
+      const at: Spot = [x + place.start[0], y + place.start[1]];
+      place.houses.forEach(({ ring }, i) => inside(at, ring) && bumps.push(`${name}, house ${i}`));
+      for (const [p, room] of [...things, ...(place.trees ?? []).map((p): [Spot, number] => [p as Spot, 0.4])]) if (apart(at, p) < room) bumps.push(`${name}, ${p}`);
+    }
   expect([...new Set(bumps)]).toEqual([]);
 });
 
