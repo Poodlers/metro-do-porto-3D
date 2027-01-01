@@ -1,16 +1,17 @@
 """What the models of landmarks share: stone, colours, a compact GLB and pictures to check them by."""
-import gzip
-import json
 import math
 import os
 import random
-import struct
+import sys
 
 import bmesh
 import bpy
 import numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from layers import ROW, write  # noqa: E402
 
 rng = random.Random(1809)
 
@@ -163,18 +164,8 @@ def join(objects, name):
 
 
 def export(objects, path):
-    """Writes the model as a GLB with short numbers (KHR_mesh_quantization), a third the size of Blender's own."""
-    blob, views, accessors, meshes, nodes = bytearray(), [], [], [], []
-
-    def add(data, target, kind, component, **more):
-        while len(blob) % 4:
-            blob.append(0)
-        stride = {"byteStride": data.strides[0]} if target == 34962 else {}
-        views.append({"buffer": 0, "byteOffset": len(blob), "byteLength": data.nbytes, "target": target, **stride})
-        blob.extend(data.tobytes())
-        accessors.append({"bufferView": len(views) - 1, "componentType": component, "count": len(data), "type": kind, **more})
-        return len(accessors) - 1
-
+    """Writes the model as a GLB a third the size of Blender's own."""
+    parts = []
     for o in objects:
         mesh = o.data
         mesh.calc_loop_triangles()
@@ -190,39 +181,13 @@ def export(objects, path):
         up = lambda v: np.stack([v[:, 0], v[:, 2], -v[:, 1]], 1)
         co, normal = up(co.reshape(-1, 3))[vertex], up(normal.reshape(-1, 3))
         low, size = co.min(0), float((co.max(0) - co.min(0)).max())
-        row = np.zeros(n, [("p", "<u2", 4), ("n", "i1", 4), ("c", "u1", 4)])
+        row = np.zeros(n, ROW)
         row["p"][:, :3] = np.round((co - low) / size * 65535)
         row["n"][:, :3] = np.round(normal * 127)
-        # Square roots keep the dark tones apart in one byte; src/client/monument.ts squares them again.
+        # Square roots keep the dark tones apart in one byte; src/client/landmarks.ts squares them again.
         row["c"][:, :3] = np.round(np.sqrt(np.clip(color.reshape(-1, 4)[:, :3], 0, 1)) * 255)
-        row["c"][:, 3] = 255
-        rows, index = np.unique(row, return_inverse=True)
-        # In the order they are drawn, which also packs better.
-        order, first = np.unique(index[corners], return_index=True)
-        rank = np.empty(len(rows), np.int64)
-        rank[order[np.argsort(first)]] = np.arange(len(order))
-        rows, faces = rows[order[np.argsort(first)]], rank[index[corners]]
-        short = len(rows) < 65536
-        at = {
-            "POSITION": add(rows["p"].copy(), 34962, "VEC3", 5123, normalized=True, min=[int(x) for x in rows["p"][:, :3].min(0)], max=[int(x) for x in rows["p"][:, :3].max(0)]),
-            "NORMAL": add(rows["n"].copy(), 34962, "VEC3", 5120, normalized=True),
-            "COLOR_0": add(rows["c"].copy(), 34962, "VEC4", 5121, normalized=True),
-        }
-        meshes.append({"name": o.name, "primitives": [{"attributes": at, "indices": add(faces.astype("<u2" if short else "<u4"), 34963, "SCALAR", 5123 if short else 5125)}]})
-        nodes.append({"name": o.name, "mesh": len(meshes) - 1, "translation": [float(x) for x in low], "scale": [size] * 3})
-        print("BUILT", o.name, len(corners) // 3, "triangles", len(rows), "vertices")
-    while len(blob) % 4:
-        blob.append(0)
-    head = json.dumps({
-        "asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": list(range(len(nodes)))}], "nodes": nodes, "meshes": meshes,
-        "extensionsUsed": ["KHR_mesh_quantization"], "extensionsRequired": ["KHR_mesh_quantization"],
-        "accessors": accessors, "bufferViews": views, "buffers": [{"byteLength": len(blob)}],
-    }, separators=(",", ":")).encode()
-    head += b" " * (-len(head) % 4)
-    with open(path, "wb") as f:
-        f.write(struct.pack("<4sII", b"glTF", 2, 28 + len(head) + len(blob)))
-        f.write(struct.pack("<I4s", len(head), b"JSON") + head + struct.pack("<I4s", len(blob), b"BIN\0") + blob)
-    print("SIZE", os.path.getsize(path), "gzip", len(gzip.compress(open(path, "rb").read())))
+        parts.append((o.name, row, corners.reshape(-1, 3), low, size))
+    write(path, parts)
 
 
 def preview(folder, views, only=()):

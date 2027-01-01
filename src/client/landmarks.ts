@@ -48,6 +48,12 @@ interface Standing extends Landmark {
   net?: THREE.Object3D;
 }
 
+/** Draws faces that lie on others a little nearer, which would flicker otherwise. How many they lie on is in their alpha: see models/layers.py. */
+function byLayer(shader: { vertexShader: string }): void {
+  shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+    gl_Position.z -= (1.0 - color.a) * 255.0 * 1.5e-6 * gl_Position.w;`);
+}
+
 /** Parts to look through, and how much of them one sees: the roof of a station, and a net over a roundabout. */
 const SHEER: Record<string, number> = { glass: 0.38, net: 0.62 };
 /** Metres above the ground at which the net hangs from its ring, and how far its foot swings for each metre below that. */
@@ -199,6 +205,7 @@ export class Landmarks {
         const paint = o.geometry.getAttribute('color');
         for (let i = 0; i < paint.count; i++) paint.setXYZ(i, paint.getX(i) ** 2, paint.getY(i) ** 2, paint.getZ(i) ** 2);
         o.material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+        o.material.onBeforeCompile = byLayer;
         // What the wind moves is not where its file has it. All else need not be drawn out of view.
         o.frustumCulled = o.name !== 'net';
         const sheer = SHEER[o.name];
