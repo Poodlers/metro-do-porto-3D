@@ -29,6 +29,8 @@ HOUSES = [{**h, "ring": [tuple(p) for p in h["ring"]]} for h in DATA["houses"]]
 BY = {h.get("id", h.get("name")): h for h in HOUSES}
 EDGE = [tuple(p) for p in DATA["edge"]]
 ROPE = DATA["rope"]
+# How far each rope is from the middle between them, as in src/client/gondolas.ts, and how much larger than life the cabins are.
+ASIDE, CABIN = 4.2, 1.65
 HERE = DATA["start"]
 SANDEMAN, PINTO, CRUZ = 30398, 89839, 30875
 ROOFS = ("#a3583c", "#96503a", "#b0623f", "#8d5440", "#a86548")
@@ -457,7 +459,7 @@ def rope_at(t, side):
     (x0, y0, z0, sag), (x1, y1, z1, _) = ROPE[i], ROPE[i + 1]
     f = t - i
     way = Vector((ROPE[-1][0] - ROPE[0][0], ROPE[-1][1] - ROPE[0][1], 0)).normalized()
-    return Vector((x0 + (x1 - x0) * f, y0 + (y1 - y0) * f, z0 + (z1 - z0) * f - sag * 4 * f * (1 - f))) + Vector((-way.y, way.x, 0)) * 2.7 * side
+    return Vector((x0 + (x1 - x0) * f, y0 + (y1 - y0) * f, z0 + (z1 - z0) * f - sag * 4 * f * (1 - f))) + Vector((-way.y, way.x, 0)) * ASIDE * side
 
 
 def cable(s):
@@ -466,24 +468,30 @@ def cable(s):
         for i in range(len(ROPE) - 1):
             n = 20 if ROPE[i][3] > 5 else 6
             for k in range(n):
-                rod(s, rope_at(i + k / n, side), rope_at(min(len(ROPE) - 1.0001, i + (k + 1) / n), side), 0.05, "#3c4043", 4)
+                rod(s, rope_at(i + k / n, side), rope_at(min(len(ROPE) - 1.0001, i + (k + 1) / n), side), 0.1, "#2b2d2f", 5)
     turn = math.atan2(ROPE[-1][1] - ROPE[0][1], ROPE[-1][0] - ROPE[0][0])
     for x, y, z, _ in ROPE[1:-1]:
         foot = ground(x, y)
-        rod(s, (x, y, foot - 0.5), (x, y, z + 0.8), 0.75 if z > 20 else 0.5, "#eef0f0", 10, tip=0.45)
+        rod(s, (x, y, foot - 0.5), (x, y, z + 1.8), 1.15 if z > 20 else 0.8, "#eef0f0", 12, tip=0.6)
         across = Vector((-math.sin(turn), math.cos(turn), 0))
-        rod(s, Vector((x, y, z + 0.9)) - across * 3.4, Vector((x, y, z + 0.9)) + across * 3.4, 0.28, "#eef0f0", 6)
+        for ahead in (-1.3, 1.3):
+            p = Vector((x + math.cos(turn) * ahead, y + math.sin(turn) * ahead, z + 1.5))
+            rod(s, p - across * (ASIDE + 0.3), p + across * (ASIDE + 0.3), 0.3, "#eef0f0", 6)
+        # The wheels carry the rope from below and hang from the beams on the inner side: the arms of the cabins pass outside.
         for e in (-1, 1):
-            p = Vector((x, y, z)) + across * 2.7 * e
+            p = Vector((x, y, z)) + across * ASIDE * e
             s.hue = "#dfe2e2"
-            s.box((p.x, p.y, z + 0.1), (4.6, 0.5, 0.45), turn)
+            s.box((*(p - across * 0.42 * e).xy, z - 0.75), (5.6, 0.22, 0.5), turn)
+            for ahead in (-1.3, 1.3):
+                q = p + Vector((math.cos(turn), math.sin(turn), 0)) * ahead - across * 0.42 * e
+                rod(s, (q.x, q.y, z - 0.5), (q.x, q.y, z + 1.5), 0.15, "#eef0f0", 6)
             for k in range(6):
-                q = p + Vector((math.cos(turn), math.sin(turn), 0)) * (k - 2.5) * 0.75
+                q = p + Vector((math.cos(turn), math.sin(turn), 0)) * (k - 2.5) * 0.9
                 s.hue = "#2b2d2f"
-                s.box((q.x, q.y, z - 0.05), (0.5, 0.2, 0.35), turn)
+                rod(s, q - across * 0.24 * e + Vector((0, 0, -0.5)), q + across * 0.14 * e + Vector((0, 0, -0.5)), 0.38, "#2b2d2f", 8)
         if z > 20:
             for k in range(round((z - foot) / 1.2)):
-                p = Vector((x, y, foot + k * 1.2)) + across * 0.85
+                p = Vector((x, y, foot + k * 1.2)) + across * 1.1
                 s.hue = "#c9cccd"
                 s.box(tuple(p), (0.5, 0.06, 0.08), turn)
     # Below: a glass box on a base of concrete, under a thin roof.
@@ -498,10 +506,10 @@ def cable(s):
         for k in range(7):
             p = w((k - 3) * (long - 0.8) / 6, 0, -0.4)
             if not open_ or k in (0, 6):
-                rod(s, (p.x, p.y, 4.9), (p.x, p.y, 10.6), 0.1, "#dfe2e2", 5)
+                rod(s, (p.x, p.y, 4.9), (p.x, p.y, 13.6), 0.14, "#dfe2e2", 5)
         if not open_:
             w.box(0, 4.9, long - 1, 1.1, -0.45, -0.4, "#a9bcc4")
-    prism(s, wider(ring, 1.4), 10.6, 11.0, "#3a3d40")
+    prism(s, wider(ring, 1.4), 13.6, 14.0, "#3a3d40")
     # Above: rough concrete in the slope, open towards the river.
     ring = BY["alta"]["ring"]
     low = min(feet(ring))
@@ -513,7 +521,6 @@ def cable(s):
             w.box(-long / 2 + 0.7, 34.9, 1.4, 8.4, -1.2, 0.3, grey, 0.95)
             w.box(long / 2 - 0.7, 34.9, 1.4, 8.4, -1.2, 0.3, grey, 0.95)
             w.box(0, 42.2, long, 1.4, -1.2, 0.3, grey)
-            w.box(0, 34.9, long, 1.0, -0.2, 0, "#a9bcc4")
             for k in range(3):
                 pane(w, (k - 1) * long / 3.4, 30.3, 2.2, 2.2, grey, bars=False)
         else:
@@ -523,30 +530,41 @@ def cable(s):
     prism(s, wider(ring, 0.2), 43.3, 43.9, "#b4b1a9")
     for p in (ROPE[0], ROPE[-1]):
         z = p[2]
-        rod(s, (p[0], p[1], z + 0.2), (p[0], p[1], z + 0.5), 2.7, "#eef0f0", 18)
-        rod(s, (p[0], p[1], z + 0.3), (p[0], p[1], z + (3.5 if z > 20 else 1.4)), 0.5, "#dfe2e2", 8)
+        rod(s, (p[0], p[1], z + 0.2), (p[0], p[1], z + 0.5), ASIDE, "#eef0f0", 24)
+        rod(s, (p[0], p[1], z + 0.3), (p[0], p[1], z + 2.3), 0.5, "#dfe2e2", 8)
 
 
 def cabin(s):
-    """One cabin for eight, hanging from the rope at 0. The map puts more of them on it, and moves them."""
-    rod(s, (0, 0, 0), (0, 0, -1.5), 0.07, "#dfe2e2", 5)
-    s.hue = "#dfe2e2"
-    s.box((0, 0, -0.14), (0.9, 0.24, 0.24))
+    """One cabin for eight, hanging from the rope at 0, which its grip holds from both sides. The arm goes down on the outer side, clear of
+    the wheels. Larger than life, like people on the map. The map puts more of them on the rope, and moves them."""
+    steel, k = "#dfe2e2", CABIN
+    for z, h in ((-0.3, 0.2), (0.1, 0.2)):
+        s.hue = "#2b2d2f"
+        s.box((0, 0, z), (1.5, 0.5, h))
+    for e in (-1, 1):
+        s.hue = "#d8433a"
+        s.box((e * 0.55, 0, -0.34), (0.3, 0.62, 0.68))
+    rod(s, (0, 0, 0), (0, -0.75, -0.1), 0.16, steel, 6)
+    rod(s, (0, -0.75, 0.02), (0, -0.75, -1.25), 0.14, steel, 6)
+    rod(s, (0, -0.75, -1.2), (0, 0, -1.6), 0.14, steel, 6)
+    for e in (-1, 1):
+        rod(s, (0, 0, -1.55), (e * 1.05, 0, -2.0), 0.11, steel, 5)
+    top = -1.9
     n = 12
-    shape = ((-3.9, 0.82), (-3.55, 1.04), (-2.7, 1.16), (-1.95, 1.0), (-1.6, 0.72))
-    ring = lambda z, r: [Vector((r * 1.06 * math.copysign(abs(math.cos(a)) ** 0.6, math.cos(a)), r * math.copysign(abs(math.sin(a)) ** 0.6, math.sin(a)), z)) for a in (2 * math.pi * (k + 0.5) / n for k in range(n))]
+    shape = [(top + z * k, r * k) for z, r in ((-2.3, 0.82), (-1.95, 1.04), (-1.1, 1.16), (-0.35, 1.0), (0, 0.72))]
+    ring = lambda z, r: [Vector((r * 1.06 * math.copysign(abs(math.cos(a)) ** 0.6, math.cos(a)), r * math.copysign(abs(math.sin(a)) ** 0.6, math.sin(a)), z)) for a in (2 * math.pi * (i + 0.5) / n for i in range(n))]
     rings = [ring(z, r) for z, r in shape]
-    for (p, q), hue in zip(zip(rings, rings[1:]), ("#1b1d20", "#26343e", "#33505f", "#1b1d20")):
-        for k in range(n):
-            s.hue = hue if k % 3 else "#1b1d20"
-            s.face([p[k], p[(k + 1) % n], q[(k + 1) % n], q[k]])
-    s.hue = "#e6e8e8"
+    for (p, q), hue in zip(zip(rings, rings[1:]), ("#1b1d20", "#2f4a5a", "#4d7488", "#eef0f0")):
+        for i in range(n):
+            s.hue = hue if i % 3 or hue == "#eef0f0" else "#1b1d20"
+            s.face([p[i], p[(i + 1) % n], q[(i + 1) % n], q[i]])
+    s.hue = "#eef0f0"
     s.face(rings[-1])
     s.hue = "#1b1d20"
     s.face(rings[0][::-1])
     for e in (-1, 1):
         s.hue = "#d9a23c"
-        s.box((0, e * 1.1, -3.45), (1.5, 0.04, 0.16))
+        s.box((0, e * 1.1 * k, top - 1.85 * k), (1.5 * k, 0.07, 0.16 * k))
 
 
 if __name__ == "__main__":

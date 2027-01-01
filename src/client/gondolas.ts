@@ -6,9 +6,9 @@ import type { LonLat } from '../shared/types.ts';
 /** The cabins of the Teleférico de Gaia, which go round on their rope between the Jardim do Morro and the quay. */
 
 /** How far each rope is from the middle between them, as in models/gaia.py. */
-const ASIDE = 2.7;
+const ASIDE = 4.2;
 const SPEED = 4.5;
-const CABINS = 12;
+const CABINS = 16;
 
 const [first, last] = [GAIA.rope[0], GAIA.rope[GAIA.rope.length - 1]];
 const spans = GAIA.rope.slice(1).map((b, i) => ({ a: GAIA.rope[i], b, long: Math.hypot(b[0] - GAIA.rope[i][0], b[1] - GAIA.rope[i][1]) }));
@@ -59,7 +59,14 @@ export class Gondolas {
 
   /** `cabin` is one of them as in the file, where Y is up. */
   constructor(cabin: THREE.Mesh) {
-    this.mesh = new THREE.InstancedMesh(cabin.geometry.rotateX(Math.PI / 2), cabin.material, CABINS);
+    // In the file its corners are whole numbers, and the mesh says how large and where they are.
+    const shape = cabin.geometry.clone();
+    const corners = shape.getAttribute('position');
+    const plain = new Float32Array(corners.count * 3);
+    for (let i = 0; i < corners.count; i++) plain.set([corners.getX(i), corners.getY(i), corners.getZ(i)], i * 3);
+    cabin.updateMatrix();
+    shape.setAttribute('position', new THREE.BufferAttribute(plain, 3)).applyMatrix4(cabin.matrix).rotateX(Math.PI / 2);
+    this.mesh = new THREE.InstancedMesh(shape, cabin.material, CABINS);
     this.mesh.frustumCulled = false;
     this.move(0);
   }
