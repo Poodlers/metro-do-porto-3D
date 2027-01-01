@@ -1,5 +1,6 @@
 import type { LonLat } from '../shared/types.ts';
 import SQUARE from './batalha.json';
+import JOAO from './joao.json';
 import STREET from './catarina.json';
 import { hillAt } from './ground.ts';
 import type { Act, Band, Loop, Scene, Spot, Stop } from './strollers.ts';
@@ -123,4 +124,14 @@ function square(): Scene {
   return { loops, bands: [], high: slope([lon + x0 / (111_320 * Math.cos((lat * Math.PI) / 180)), lat + y0 / 111_200], 0.17) };
 }
 
-export const SCENES: Record<string, () => Scene> = { catarina: street, bolhao: market, batalha: square };
+/** Around the mirror of water on the Praça de Dom João I, which is level. */
+function horses(): Scene {
+  const here = ([x, y]: Spot): Spot => [x - JOAO.start[0], y - JOAO.start[1]];
+  const loop: Loop = {
+    corners: ([[-232.3, 16.4], [-205.8, 9], [-200.4, 21], [-227.6, 29.9]] as Spot[]).map(here),
+    stops: [{ at: here([-220, 13]), act: 'photo', towards: here([-234, 42]), seconds: 8 }, { at: here([-216, 26.1]), act: 'look', towards: here(JOAO.tent as Spot), seconds: 7 }], groups: 5,
+  };
+  return { loops: [loop], bands: [], high: () => 1.64 };
+}
+
+export const SCENES: Record<string, () => Scene> = { catarina: street, bolhao: market, batalha: square, joao: horses };

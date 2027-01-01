@@ -128,6 +128,7 @@ A live bus reports about every 10 seconds, some 15 seconds after the fact. Where
 | `blender --background --factory-startup --python models/catarina.py` | Rebuilds the Rua de Santa Catarina with its houses and two tiled churches |
 | `python models/hill_batalha.py` | Bakes the heights of Batalha and the streets that climb to it |
 | `blender --background --factory-startup --python models/batalha.py` | Rebuilds the Praça da Batalha, and the stairs up to it from São Bento |
+| `blender --background --factory-startup --python models/joao.py` | Rebuilds the Praça de Dom João I with its horses and a tent |
 | `blender --background --factory-startup --python models/se.py` | Rebuilds the Sé and its square |
 
 ## Credits

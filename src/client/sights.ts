@@ -3,6 +3,7 @@ import ARCH from './arrabida.json';
 import SQUARE from './batalha.json';
 import BRIDGE from './bridge.json';
 import STREET from './catarina.json';
+import JOAO from './joao.json';
 import UP_THE_RIVER from './spans.json';
 
 export interface Landmark {
@@ -123,6 +124,12 @@ export const LANDMARKS: Landmark[] = [
     // The theatre of São João, the cinema and the palace around the Praça da Batalha, and the stairs up to it from the station.
     name: 'batalha', at: ring(SQUARE.at as LonLat, 0, [SQUARE.start as [number, number]])[0], turned: 0, larger: 1, wide: 280, hilly: true,
     ground: SQUARE.houses.map((h) => ring(SQUARE.at as LonLat, 0, h.ring as [number, number][])),
+  },
+  {
+    // The raised square with its horses and a tent, between the theatre Rivoli and the banks.
+    name: 'joao', at: ring(JOAO.at as LonLat, 0, [JOAO.start as [number, number]])[0], turned: 0, larger: 1, wide: 170, hilly: true,
+    // And the plinths of the horses, which are houses on the map.
+    ground: [...JOAO.houses.map((h) => h.ring as [number, number][]), square(-238.5, 38.5, -230.5, 46.5), square(-196.5, 17, -188.5, 25)].map((pts) => ring(JOAO.at as LonLat, 0, pts)),
   },
   {
     // The station with its train shed, on ground that models/hill.py makes level.
