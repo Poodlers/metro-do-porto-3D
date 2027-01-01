@@ -54,3 +54,16 @@ it('does not read a building again that it has looked at in the same tile', asyn
   await roofs.scan(map);
   expect(reads).toBe(2);
 });
+
+it('takes away the strip that the edge of a tile cuts off the palace beside the Sé, but not the houses below it', async () => {
+  const roofs = new Roofs({ shapes: [] } as unknown as Day, []);
+  await roofs.prepare();
+  const part = (id: number, pts: number[][]) => ({ id, properties: { render_height: 26 }, geometry: { type: 'Polygon', coordinates: [pts.map(([x, y]) => [-8.61115 + x / 83_836, 41.14285 + y / 111_200])] } });
+  const map = { querySourceFeatures: () => [
+    part(1, [[-60, -110], [-68, -80], [-60, -78], [-60, -110]]), part(2, [[-60, -110], [-63, -100], [-60, -100], [-60, -110]]),
+    part(3, [[-67, -117], [-62, -124], [-56, -143], [-33, -145], [-35, -159], [-67, -157], [-67, -117]]),
+  ] } as never;
+  await roofs.scan(map);
+  expect(roofs.take().map((b) => b.properties.landmark)).toEqual(['se', 'se']);
+  expect([...roofs.ids]).toEqual([1, 2]);
+});

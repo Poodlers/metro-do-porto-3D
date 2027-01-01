@@ -180,7 +180,8 @@ export const LANDMARKS: Landmark[] = [
     name: 'se', at: SE, turned: 0, larger: 1, wide: 150,
     ground: [
       ring(SE, 0, [[-42, -53], [-10, -53], [-3, -44], [30, -20], [30, 5], [14, 14], [-42, 12]]),
-      ring(SE, 0, square(-60, -115, -18, -76)),
+      // To the west wall of the palace, where the edge of a tile of the map cuts a strip off it.
+      ring(SE, 0, square(-67, -115, -18, -76)),
       ring(SE, 0, square(-50, 12, -33, 28)),
     ],
   },
