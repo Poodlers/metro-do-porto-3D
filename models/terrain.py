@@ -9,8 +9,16 @@ from mathutils import Vector
 from sculpt import rng
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-with open(os.path.join(ROOT, "src", "client", "hill.json"), encoding="utf8") as f:
-    HILL = json.load(f)
+
+
+def use(name):
+    """Stands everything on the hills of that file from now on."""
+    global HILL
+    with open(os.path.join(ROOT, "src", "client", name), encoding="utf8") as f:
+        HILL = json.load(f)
+
+
+use("hill.json")
 LEAF, LEAF2, BARK = "#7d9a5c", "#94ab69", "#8a7660"
 
 

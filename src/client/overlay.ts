@@ -3,7 +3,7 @@ import { lengthOf } from './consist.ts';
 import { badgeText, type Vehicle } from './fleet.ts';
 import { isBus, type LonLat } from '../shared/types.ts';
 import { clarity } from './fog.ts';
-import { deckAt, risen, standing } from './ground.ts';
+import { deckUnder, standing } from './ground.ts';
 import { enlarge, MODELS_FROM } from './layer.ts';
 import { pixelRatio, pixelsPerMetre } from './map.ts';
 
@@ -97,8 +97,8 @@ export class Overlay {
       const clear = v.key === followed ? 1 : clarity(distance, zoom);
       if (!clear) continue;
       const place = (at: LonLat) => {
-        const deck = models && v.network === 'metro' && risen.bridge ? deckAt(at) : null;
-        return deck === null ? map.project(at) : this.above(at, standing(v, at));
+        const deck = models ? deckUnder(v, at, v.motion.m) : null;
+        return deck === null ? map.project(at) : this.above(at, standing(v, at, v.motion.m));
       };
       const p = place(v.at);
       if (p.x < -60 || p.y < -60 || p.x > w + 60 || p.y > h + 60) continue;

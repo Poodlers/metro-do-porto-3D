@@ -130,4 +130,5 @@ def main():
     print("HIGHEST", grid.max() / 10)
 
 
-main()
+if __name__ == "__main__":
+    main()

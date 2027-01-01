@@ -8,7 +8,7 @@ import { Cabin, cutPlanes, type RoomState } from './cabin.ts';
 import type { LookName } from './dots.ts';
 import { deckAt, ground, risen, standing } from './ground.ts';
 import { BUILDINGS_FROM, hideBlocks, liftLine, pixelsPerMetre } from './map.ts';
-import { PONTE } from './sights.ts';
+import { BRIDGES } from './sights.ts';
 import { Landmarks } from './landmarks.ts';
 import { sight } from './fog.ts';
 import { standOn, type Fleet, type Vehicle } from './fleet.ts';
@@ -134,7 +134,7 @@ export class VehicleLayer implements CustomLayerInterface {
     sky.position.set(0, 0, 1);
     this.scene.add(sun, fill, sky, this.cabin.group);
     this.landmarks = new Landmarks([sun, fill, sky].map((light) => light.clone()), (name) => {
-      if (name === PONTE) liftLine(map);
+      if (BRIDGES.includes(name) && risen.ready) liftLine(map);
       hideBlocks(map, name);
       map.triggerRepaint();
     });
@@ -381,7 +381,7 @@ export class VehicleLayer implements CustomLayerInterface {
       const [fx, fy] = local(front);
       const [bx, by] = local(back);
       const angle = Math.atan2(fy - by, fx - bx);
-      const [fz, bz] = [standing(v, front), standing(v, back)];
+      const [fz, bz] = [standing(v, front, m + s.length * 0.36 * k), standing(v, back, m - s.length * 0.36 * k)];
       const up = (fz + bz) / 2 + 0.12;
       // Level while somebody is seen inside, who would otherwise stand askew.
       const slope = star?.room ? 0 : Math.atan2(fz - bz, Math.hypot(fx - bx, fy - by));

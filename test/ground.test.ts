@@ -1,6 +1,8 @@
 import { expect, test } from 'vitest';
+import ARRABIDA from '../src/client/arrabida.json';
 import BRIDGE from '../src/client/bridge.json';
-import { deckAt, DEM, facesHill, ground, HEIGHTS, heights, hillAt, onLowerDeck, overDeck, risen, standing } from '../src/client/ground.ts';
+import { deckAt, DEM, facesHill, ground, HEIGHTS, heights, hillAt, onArrabida, onLowerDeck, overArrabida, overDeck, overWater, risen, standing } from '../src/client/ground.ts';
+import HEIGHTS_OF_ARRABIDA from '../src/client/hill-arrabida.json';
 import { stretches } from '../src/client/lines.ts';
 import { Path } from '../src/shared/geo.ts';
 import type { LonLat } from '../src/shared/types.ts';
@@ -81,7 +83,9 @@ test('The hill is raised only when the camera may see it', () => {
   expect(facesHill([-8.6079, 41.1376], 0, 60, 800)).toBe(true);
   // From the Ribeira towards the east, with the horizon in view.
   expect(facesHill([-8.6125, 41.1392], 105, 74, 800)).toBe(true);
-  expect(facesHill([-8.629, 41.158], 0, 60, 800)).toBe(false);
+  // Over the river at the Ponte da Arrábida, and north of both bridges.
+  expect(facesHill([-8.6403, 41.1475], 90, 60, 800)).toBe(true);
+  expect(facesHill([-8.629, 41.178], 0, 60, 800)).toBe(false);
   // From Marquês, looking away from it.
   expect(facesHill([-8.6043, 41.1610], 0, 60, 500)).toBe(false);
 });
@@ -102,6 +106,8 @@ test('Tiles of heights hold the hill, in steps too small for spikes', () => {
     expect(off).toBeLessThan(0.001);
   }
   expect(top).toBeGreaterThan(50);
+  // No place is higher than a tile can say.
+  expect(Math.max(...HEIGHTS_OF_ARRABIDA.high) / 10).toBeLessThan(255 * redFactor);
   expect(redFactor + greenFactor).toBeLessThan(0.3);
 });
 
@@ -111,4 +117,50 @@ test('São Bento station and the square of the Sé stand on level ground', () =>
     [[[-8.61115, 41.14285], [-8.6118, 41.1425], [-8.6109, 41.1427]], 40],
   ];
   for (const [spots, high] of places) for (const p of spots) expect(hillAt(p)).toBeCloseTo(high, 1);
+});
+
+/** A place in metres from the middle of the Ponte da Arrábida: towards Gaia, and to the left of that. */
+const arch = (x: number, y = 0): LonLat => {
+  const turn = (ARRABIDA.turned * Math.PI) / 180;
+  const [east, north] = [x * Math.cos(turn) - y * Math.sin(turn), x * Math.sin(turn) + y * Math.cos(turn)];
+  return [ARRABIDA.at[0] + east / (111320 * Math.cos((BRIDGE.at[1] * Math.PI) / 180)), ARRABIDA.at[1] + north / 111200];
+};
+
+test('The land meets the deck of the Ponte da Arrábida, and leaves room for the roads below', () => {
+  const [from, to] = ARRABIDA.ends;
+  for (const y of [-6, 0, 6]) for (const x of [from - 30, from, to, to + 30]) expect(Math.abs(hillAt(arch(x, y)) - ARRABIDA.high)).toBeLessThan(0.6);
+  for (const x of [-221, 237]) expect(hillAt(arch(x))).toBeLessThan(ARRABIDA.high - 10);
+  // The river, and the road along each quay.
+  for (const p of [arch(0), arch(-118), arch(120)]) expect(hillAt(p)).toBeLessThan(0.3);
+  // The motorway goes down gently, and is on the flat map again in the end.
+  for (let x = to; x < 1180; x += 10) expect(Math.abs(hillAt(arch(x)) - hillAt(arch(x + 10)))).toBeLessThan(1.3);
+  expect(hillAt(arch(1185))).toBeLessThan(0.3);
+});
+
+test('A bus that loops under the Ponte da Arrábida before it crosses is only on the deck as it crosses', () => {
+  const pts = [arch(-221, 90), arch(-221, -60), arch(-330, -120), arch(-420, -40), arch(-300, -6), arch(300, -6)];
+  const path = new Path(pts);
+  const on = overArrabida(path)!;
+  expect(on[1] - on[0]).toBeCloseTo(ARRABIDA.ends[1] - ARRABIDA.ends[0], 0);
+  Object.assign(risen, { hill: 1, bridge: 1 });
+  const bus = { network: 'stcp', path } as const;
+  const up = (m: number) => standing(bus, path.at(m), m);
+  expect(up(90)).toBeLessThan(ARRABIDA.high - 10);
+  expect(up((on[0] + on[1]) / 2)).toBe(ARRABIDA.high);
+  // No step where the deck starts and ends.
+  for (const m of on) expect(Math.abs(up(m + 1) - up(m - 1))).toBeLessThan(0.7);
+  Object.assign(risen, { hill: 0, bridge: 0 });
+  expect(up((on[0] + on[1]) / 2)).toBe(0);
+  const painted = onArrabida(pts);
+  expect(painted[0][0]).toBeCloseTo(ARRABIDA.ends[0], 0);
+  expect(painted.at(-1)![1]).toBeCloseTo(-6, 0);
+  expect(stretches(path, [], 0, path.length, overWater(path)).map((s) => s.bridge)).toEqual([false, true, false]);
+});
+
+test('Buses and trams along the quay pass below the Ponte da Arrábida', () => {
+  const quay = new Path([arch(-118, 300), arch(-118, -300)]);
+  expect(overArrabida(quay)).toBeNull();
+  Object.assign(risen, { hill: 1, bridge: 1 });
+  expect(standing({ network: 'tram', path: quay }, quay.at(300), 300)).toBeLessThan(0.3);
+  Object.assign(risen, { hill: 0, bridge: 0 });
 });

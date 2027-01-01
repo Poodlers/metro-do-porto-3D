@@ -3,6 +3,7 @@ import type { Journey } from '../planner/journey.ts';
 import { Path } from '../shared/geo.ts';
 import type { LonLat } from '../shared/types.ts';
 import { h } from './dom.ts';
+import { overWater } from './ground.ts';
 import { stretches } from './lines.ts';
 import { besideSign, labelled } from './map.ts';
 
@@ -30,9 +31,8 @@ export class PlanMap {
   private pins = new Map<End, Marker>();
 
   constructor(private map: MapLibre, private moved: (end: End, at: LonLat) => void, private signAt: (stop: string) => LonLat | undefined) {
-    const labels = map.getStyle().layers.find((l) => l.type === 'symbol')?.id;
     for (const id of SOURCES) map.addSource(id, { type: 'geojson', data: empty });
-    const add = (layer: LayerSpecification) => map.addLayer(layer, labels);
+    const add = (layer: LayerSpecification) => map.addLayer(layer, 'picked-ring');
     const width = (k: number) => ['interpolate', ['linear'], ['zoom'], 11, 4 * k, 17, 9 * k] as never;
     add({ id: 'plan-rides-edge', type: 'line', source: 'plan-rides', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': width(1.7) } });
     add({ id: 'plan-rides', type: 'line', source: 'plan-rides', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': width(1) } });
@@ -65,7 +65,7 @@ export class PlanMap {
     this.set('plan-walks', legs.flatMap((l) => (l.kind === 'walk' && l.pts.length > 1 ? [line(l.pts)] : [])));
     this.set('plan-rides', rides.flatMap((l) => {
       const path = new Path(ridden(l));
-      return stretches(path, [], 0, path.length).map((s) => line(s.pts, { color: l.pattern.color, bridge: s.bridge && l.pattern.network === 'metro' }));
+      return stretches(path, [], 0, path.length, l.pattern.network === 'metro' ? undefined : overWater(path)).map((s) => line(s.pts, { color: l.pattern.color, bridge: s.bridge }));
     }));
     const stops = (at: (s: { id: string; at: LonLat }) => LonLat) => rides.flatMap((l) => l.stops.slice(l.on, l.off + 1).map((s, i, all) => ({
       type: 'Feature', geometry: { type: 'Point', coordinates: at(s) },

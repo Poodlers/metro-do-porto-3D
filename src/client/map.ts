@@ -3,11 +3,11 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import { COLORS } from '../shared/names.ts';
 import type { Day, LonLat, Network, Stop } from '../shared/types.ts';
-import type { Path } from '../shared/geo.ts';
+import { Path } from '../shared/geo.ts';
 import type { Stand } from '../shared/stands.ts';
-import { stopPoints, stripes, trackBeds, type Shown } from './lines.ts';
+import { stopPoints, stretches, stripes, trackBeds, type Shown } from './lines.ts';
 import { addLogos, LOGO_HIGH, logoImage, logoRatio } from './logos.ts';
-import { DEM, facesHill, HEIGHTS, heights, HILL_BOX, risen } from './ground.ts';
+import { arrabidaRing, DEM, facesHill, HEIGHTS, heights, HILL_BOX, overWater, risen } from './ground.ts';
 import type { Roofs } from './roofs.ts';
 import type { VehicleLayer } from './layer.ts';
 
@@ -27,6 +27,9 @@ export const BUILDINGS_RISE = 0.6;
 /** How far they have risen, from 0 to 1. */
 export const grownAt = (zoom: number): number => Math.min(1, Math.max(0, (zoom - BUILDINGS_FROM) / BUILDINGS_RISE));
 const EMPTY = { type: 'FeatureCollection' as const, features: [] };
+
+/** How solid the route of a bus is. */
+const ROUTE = 0.75;
 
 /** Is this a stop in the street, of buses or historic trams? */
 const STREET: ExpressionSpecification = ['in', ['get', 'network'], ['literal', ['stcp', 'unir', 'tram']]];
@@ -159,7 +162,7 @@ export const besideSign = { 'text-translate': CLEAR, 'icon-translate': CLEAR, 't
 export function addLayers(map: MapLibre, vehicles: VehicleLayer): void {
   const labels = map.getStyle().layers.find((l) => l.type === 'symbol')?.id;
   for (const id of ['beds', 'stripes', 'construction', 'route', 'stops', 'picked', 'apart']) map.addSource(id, { type: 'geojson', data: EMPTY });
-  const add = (layer: LayerSpecification) => map.addLayer(layer, labels);
+  const add = (layer: LayerSpecification, before = labels) => map.addLayer(layer, before);
   const tunnel = (under: string, over: string): ExpressionSpecification => ['case', ['get', 'tunnel'], under, over];
 
   add({
@@ -173,21 +176,21 @@ export function addLayers(map: MapLibre, vehicles: VehicleLayer): void {
   });
   add({
     id: 'route', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' },
-    paint: { 'line-color': ['get', 'color'], 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 3.5, 17, 7], 'line-opacity': 0.75 },
+    paint: { 'line-color': ['get', 'color'], 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 3.5, 17, 7], 'line-opacity': ROUTE },
   });
   // Paler in tunnels. Not see-through, or it would darken where the stripes of two tracks meet.
   const pale: ExpressionSpecification = ['interpolate', ['linear'], ['case', ['get', 'tunnel'], 0.4, 0], 0, ['to-color', ['get', 'color']], 1, '#e2e0dc'];
-  const addStripes = (which: typeof STRIPES) => which.forEach((s) =>
+  const addStripes = (which: typeof STRIPES, before = labels) => which.forEach((s) =>
     add({
       id: s.id, type: 'line', source: 'stripes', filter: inPlace(s), layout: { 'line-join': 'round' },
       paint: { 'line-color': pale, 'line-width': s.width, 'line-offset': s.slot ? stripe(s.sharing, s.both, s.slot) : 0 },
-    }));
+    }, before));
   addStripes(STRIPES.filter((s) => !s.sharing && !s.cp));
   // Two rails, drawn as the edges of a gauge-wide line.
-  const addRails = (id: keyof typeof RAILS) => add({
+  const addRails = (id: keyof typeof RAILS, before = labels) => add({
     id, type: 'line', source: 'beds', minzoom: 17, filter: RAILS[id],
     paint: { 'line-color': ['case', ['==', ['get', 'network'], 'tram'], '#6b6f75', tunnel('#bdbbb6', '#a9adb3')], 'line-gap-width': metres(1.435), 'line-width': metres(0.13, 0.7), 'line-opacity': ['interpolate', ['linear'], ['zoom'], 17, 0, 18, 1] },
-  });
+  }, before);
   addRails('rails');
   add({
     id: 'construction', type: 'line', source: 'construction',
@@ -217,10 +220,12 @@ export function addLayers(map: MapLibre, vehicles: VehicleLayer): void {
     paint: { ...solid(['coalesce', ['get', 'render_height'], 6]), 'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0] },
   });
   add({ id: 'buildings-apart', type: 'fill-extrusion', source: 'apart', minzoom: BUILDINGS_FROM, filter: ['!', ['get', 'roof']], paint: solid(['get', 'height']) });
+  map.addLayer(vehicles);
+  // The landmarks cover the names of streets, as they are not see-through.
+  map.addLayer(vehicles.city, vehicles.id);
   // Trains go over the buildings and the landmarks, which would hide most of them in the centre. Stations and rails belong on top of the stripes.
-  const trains = STRIPES.filter((s) => s.sharing || s.cp);
-  addStripes(trains);
-  addRails('rails-trains');
+  addStripes(STRIPES.filter((s) => s.sharing || s.cp), vehicles.id);
+  addRails('rails-trains', vehicles.id);
   add({
     id: 'stops-rail', type: 'circle', source: 'stops', filter: ['!', STREET],
     paint: {
@@ -228,7 +233,7 @@ export function addLayers(map: MapLibre, vehicles: VehicleLayer): void {
       'circle-color': '#ffffff', 'circle-stroke-color': ['get', 'color'],
       'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 10, 1.3, 14, 2.6],
     },
-  });
+  }, vehicles.id);
   // The stop whose arrivals are open, over all the others and seen from any distance.
   map.addLayer({
     id: 'picked-ring', type: 'circle', source: 'picked',
@@ -238,9 +243,7 @@ export function addLayers(map: MapLibre, vehicles: VehicleLayer): void {
       'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 11, 2.5, 16, 4.5],
       'circle-pitch-alignment': 'map',
     },
-  });
-  map.addLayer(vehicles);
-  map.addLayer(vehicles.city, trains[0].id);
+  }, vehicles.id);
   // Station roofs and covered terminals: a canopy to see through, with nothing underneath.
   map.addLayer({
     id: 'roofs', type: 'fill-extrusion', source: 'apart', minzoom: 14.5, filter: ['get', 'roof'],
@@ -318,11 +321,18 @@ export async function showRoofs(map: MapLibre, roofs: Roofs): Promise<void> {
 
 /** Takes line D off the ground where the bridge carries it, as that rises. */
 export function liftLine(map: MapLibre): void {
-  const left: ExpressionSpecification = ['case', ['boolean', ['get', 'bridge'], false], 0, 1];
-  const over = (from: number, to: number, before: number): ExpressionSpecification => ['interpolate', ['linear'], ['zoom'], from, before, to, left];
+  const over = (from: number, to: number, before: number, after = 1, on: ExpressionSpecification = ['boolean', ['get', 'bridge'], false]): ExpressionSpecification =>
+    ['interpolate', ['linear'], ['zoom'], from, before, to, ['case', on, 0, after]];
+  const risen = [BUILDINGS_FROM, BUILDINGS_FROM + BUILDINGS_RISE] as const;
+  // The road over the Ponte da Arrábida, which would lie on the river.
+  const road: ExpressionSpecification = ['within', { type: 'Polygon', coordinates: [arrabidaRing()] }];
   for (const l of map.getStyle().layers) {
-    if (l.type !== 'line' || !['beds', 'stripes', 'plan-rides'].includes(l.source)) continue;
-    map.setPaintProperty(l.id, 'line-opacity', l.id === 'beds' ? over(14, 14.8, 0) : l.source === 'beds' ? over(17, 18, 0) : over(BUILDINGS_FROM, BUILDINGS_FROM + BUILDINGS_RISE, 1));
+    if ((l.type === 'line' || l.type === 'symbol') && /^transportation/.test(l['source-layer'] ?? '')) {
+      if (l.type === 'line') map.setPaintProperty(l.id, 'line-opacity', over(...risen, 1, 1, road));
+      else map.setPaintProperty(l.id, 'text-opacity', over(...risen, 1, 1, road));
+    }
+    if (l.type !== 'line' || !['beds', 'stripes', 'plan-rides', 'route'].includes(l.source)) continue;
+    map.setPaintProperty(l.id, 'line-opacity', l.id === 'beds' ? over(14, 14.8, 0) : l.source === 'beds' ? over(17, 18, 0) : l.source === 'route' ? over(...risen, ROUTE, ROUTE) : over(...risen, 1));
   }
 }
 
@@ -361,10 +371,9 @@ export function raiseHill(map: MapLibre): void {
     // Not by way of a canvas: browsers that guard against fingerprinting change its colours a little.
     return { data: await createImageBitmap(new ImageData(heights(z, x, y), DEM, DEM)) };
   });
-  const bounds = [...HILL_BOX] as [number, number, number, number];
   map.addSource('hill', { type: 'raster-dem', tiles: ['hill://{z}/{x}/{y}'], tileSize: DEM, minzoom: 12, maxzoom: 14, ...HEIGHTS });
   const first = map.getStyle().layers.find((l) => l.type === 'line')?.id;
-  map.addSource('hill-shade', { type: 'raster-dem', tiles: ['hill://{z}/{x}/{y}'], tileSize: DEM, minzoom: 12, maxzoom: 14, ...HEIGHTS, bounds });
+  map.addSource('hill-shade', { type: 'raster-dem', tiles: ['hill://{z}/{x}/{y}'], tileSize: DEM, minzoom: 12, maxzoom: 14, ...HEIGHTS, bounds: HILL_BOX });
   map.addLayer({ id: 'hill-shade', type: 'hillshade', source: 'hill-shade', minzoom: BUILDINGS_FROM, layout: { visibility: 'none' }, paint: { 'hillshade-exaggeration': ['interpolate', ['linear'], ['zoom'], BUILDINGS_FROM, 0, BUILDINGS_FROM + BUILDINGS_RISE, 0.45], 'hillshade-shadow-color': '#6d7466', 'hillshade-accent-color': '#8d9484', 'hillshade-highlight-color': '#ffffff' } }, first);
   const check = () => {
     const { clientWidth, clientHeight } = map.getCanvas();
@@ -402,9 +411,9 @@ export function hideBlocks(map: MapLibre, landmark: string): void {
 
 /** Highlights one whole route, or none. */
 export function showRoute(map: MapLibre, pts: LonLat[] | null, color = ''): void {
-  (map.getSource('route') as unknown as Setter).setData(
-    pts ? { type: 'Feature', properties: { color }, geometry: { type: 'LineString', coordinates: pts } } : EMPTY,
-  );
+  const path = pts && new Path(pts);
+  const parts = path ? stretches(path, [], 0, path.length, overWater(path)) : [];
+  set(map, 'route', { type: 'FeatureCollection', features: parts.map((s) => ({ type: 'Feature', properties: { color, bridge: s.bridge }, geometry: { type: 'LineString', coordinates: s.pts } })) });
 }
 
 /** Buildings one can look through, or solid ones. */

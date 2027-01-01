@@ -2,16 +2,17 @@ import { MercatorCoordinate } from 'maplibre-gl';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { LonLat } from '../shared/types.ts';
-import { ground, onLowerDeck, risen } from './ground.ts';
+import { ground, onArrabida, onLowerDeck, risen } from './ground.ts';
 import { grownAt, pixelsPerMetre } from './map.ts';
+import ARCH from './arrabida.json';
 import { Skaters } from './skaters.ts';
 import { Tourists } from './tourists.ts';
-import { LANDMARKS, PONTE, type Landmark } from './sights.ts';
+import { ARRABIDA, BRIDGES, LANDMARKS, PONTE, type Landmark } from './sights.ts';
 
 /** From this zoom up a line's colour lies on each of its two tracks. */
 const LINE_NEAR = 16.6;
 
-/** A route shown on the map, which the lower deck of the bridge would hide. */
+/** A route shown on the map, which a bridge carries over the river. */
 export interface Shown {
   pts: LonLat[];
   color: string;
@@ -19,18 +20,24 @@ export interface Shown {
   wide?: number;
 }
 
-/** Just over the road of the lower deck, and under the wheels. */
-const PAINT = 0.1;
+/** The roads on bridges: which part of a route is on them, how high the paint is, just over the road and under the wheels, and how wide it can be. */
+const DECKS = [
+  { name: PONTE, on: onLowerDeck, up: 0.1, most: 5 },
+  { name: ARRABIDA, on: onArrabida, up: ARCH.high + 0.1, most: 9 },
+];
 
 interface Ribbon {
   mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   pts: [number, number][];
   wide: number;
+  up: number;
+  most: number;
 }
 
 interface Standing extends Landmark {
   body: THREE.Group;
   asked: boolean;
+  there: boolean;
   /** The colour of a line that crosses it: up close, and from afar. */
   lines: { near?: THREE.Object3D; far?: THREE.Object3D };
   /** What the wind moves. */
@@ -60,21 +67,20 @@ export class Landmarks {
     lights: THREE.Light[],
     private loaded: (name: string) => void,
   ) {
-    this.all = LANDMARKS.map((l) => ({ ...l, body: new THREE.Group(), asked: false, lines: {} }));
+    this.all = LANDMARKS.map((l) => ({ ...l, body: new THREE.Group(), asked: false, there: false, lines: {} }));
     for (const { body, turned } of this.all) body.rotation.z = (turned * Math.PI) / 180;
     this.scene.add(...lights, ...this.all.map((l) => l.body));
   }
 
-  /** Paints routes on the lower deck of the bridge, in place of those before. */
+  /** Paints routes on the decks of the bridges, in place of those before. */
   paint(routes: Shown[]): void {
-    const { body } = this.all.find((l) => l.name === PONTE)!;
     for (const { mesh } of this.ribbons) {
-      body.remove(mesh);
+      mesh.removeFromParent();
       mesh.geometry.dispose();
       mesh.material.dispose();
     }
-    this.ribbons = routes.flatMap(({ pts, color, wide = 1 }) => {
-      const on = onLowerDeck(pts);
+    this.ribbons = routes.flatMap(({ pts, color, wide = 1 }) => DECKS.flatMap(({ name, on: part, up, most }) => {
+      const on = part(pts);
       if (!on.length) return [];
       const geometry = new THREE.BufferGeometry();
       geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(on.length * 6), 3));
@@ -82,9 +88,9 @@ export class Landmarks {
       // From afar the road is as good as in the same place.
       const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }));
       mesh.frustumCulled = false;
-      body.add(mesh);
-      return [{ mesh, pts: on, wide }];
-    });
+      this.all.find((l) => l.name === name)!.body.add(mesh);
+      return [{ mesh, pts: on, wide, up, most }];
+    }));
     this.widened = NaN;
   }
 
@@ -93,15 +99,15 @@ export class Landmarks {
     if (zoom === this.widened) return;
     this.widened = zoom;
     const pixels = 3.5 + 3.5 * Math.min(1, Math.max(0, (zoom - 11) / 6));
-    for (const { mesh, pts, wide } of this.ribbons) {
-      const half = Math.min(5, (pixels * wide) / pixelsPerMetre(zoom)) / 2;
+    for (const { mesh, pts, wide, up, most } of this.ribbons) {
+      const half = Math.min(most, (pixels * wide) / pixelsPerMetre(zoom)) / 2;
       const position = mesh.geometry.getAttribute('position');
       pts.forEach(([x, y], i) => {
         const [a, b] = [pts[Math.max(0, i - 1)], pts[Math.min(pts.length - 1, i + 1)]];
         const long = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
         const [u, v] = [(-(b[1] - a[1]) / long) * half, ((b[0] - a[0]) / long) * half];
-        position.setXYZ(2 * i, x + u, y + v, PAINT);
-        position.setXYZ(2 * i + 1, x - u, y - v, PAINT);
+        position.setXYZ(2 * i, x + u, y + v, up);
+        position.setXYZ(2 * i + 1, x - u, y - v, up);
       });
       position.needsUpdate = true;
     }
@@ -141,7 +147,8 @@ export class Landmarks {
       }
       l.body.add(scene);
       if (l.name === PONTE) l.body.add((this.tourists = new Tourists()).group);
-      if (l.name === PONTE) risen.ready = true;
+      l.there = true;
+      risen.ready = this.all.every((b) => b.there || !BRIDGES.includes(b.name));
       if (l.name === 'casa-da-musica') l.body.add((this.skaters = new Skaters()).group);
       this.loaded(l.name);
     } catch (e) {
@@ -162,9 +169,8 @@ export class Landmarks {
       l.body.position.set((c.x - centre.x) / unit, (centre.y - c.y) / unit, ground(l.at as LonLat));
       l.body.visible = Math.hypot(l.body.position.x, l.body.position.y) <= reach + (l.wide ?? 100);
       if (!l.body.visible) continue;
-      if (l.hilly && !risen.ready) {
-        const bridge = this.all.find((b) => b.name === PONTE)!;
-        if (!bridge.asked) void this.load(bridge);
+      if ((l.hilly || BRIDGES.includes(l.name)) && !risen.ready) {
+        for (const b of this.all) if (!b.asked && BRIDGES.includes(b.name)) void this.load(b);
         l.body.visible = false;
         continue;
       }

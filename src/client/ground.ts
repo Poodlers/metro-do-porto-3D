@@ -1,47 +1,58 @@
 import { Path } from '../shared/geo.ts';
 import type { LonLat, Network } from '../shared/types.ts';
 import BRIDGE from './bridge.json';
+import ARRABIDA from './arrabida.json';
 import HILL from './hill.json';
+import HEIGHTS_OF_ARRABIDA from './hill-arrabida.json';
 
-/** The map is flat, but for the hills at both ends of the Ponte Luís I. This is how high things stand, in metres. */
+/** The map is flat, but for the hills at both ends of the Ponte Luís I and the Ponte da Arrábida. This is how high things stand, in metres. */
 
-/** How far have the hills and the bridge risen, from 0 to 1? And is its model there? Until then everything stays flat, as neither looks right without the other. */
+/** How far have the hills and the bridges risen, from 0 to 1? And are their models there? Until then everything stays flat, as neither looks right without the other. */
 export const risen = { hill: 0, bridge: 0, ready: false };
 
 const RAD = Math.PI / 180;
 const NORTH = 111_200;
 const EAST = 111_320 * Math.cos(BRIDGE.at[1] * RAD);
-const [WIDE, TALL] = HILL.size;
+type Hill = typeof HILL;
+const HILLS: Hill[] = [HILL, HEIGHTS_OF_ARRABIDA];
 
-const metres = ([lon, lat]: LonLat): [number, number] => [(lon - HILL.at[0]) * EAST, (lat - HILL.at[1]) * NORTH];
+/** Metres east and north of a place. */
+const metres = ([lon, lat]: LonLat, at: number[] = BRIDGE.at): [number, number] => [(lon - at[0]) * EAST, (lat - at[1]) * NORTH];
 
-/** West, south, east and north of the hills. */
-export const HILL_BOX = [
-  HILL.at[0] + HILL.from[0] / EAST, HILL.at[1] + HILL.from[1] / NORTH,
-  HILL.at[0] + (HILL.from[0] + (WIDE - 1) * HILL.step) / EAST, HILL.at[1] + (HILL.from[1] + (TALL - 1) * HILL.step) / NORTH,
-] as const;
+const boxes = HILLS.map(({ at, from, size, step }) => [
+  at[0] + from[0] / EAST, at[1] + from[1] / NORTH,
+  at[0] + (from[0] + (size[0] - 1) * step) / EAST, at[1] + (from[1] + (size[1] - 1) * step) / NORTH,
+]);
+/** West, south, east and north of all hills. */
+export const HILL_BOX = [Math.min, Math.min, Math.max, Math.max].map((most, i) => most(...boxes.map((b) => b[i]))) as [number, number, number, number];
 
-/** May the hill be in view? `size` is how many metres of ground the screen spans where the camera looks.
+/** May a hill be in view? `size` is how many metres of ground the screen spans where the camera looks.
  * The map's own bounds are of no use for this once the horizon is in view. */
 export function facesHill(center: LonLat, bearing: number, pitch: number, size: number): boolean {
-  const [x, y] = metres(center);
-  const [east, north] = [HILL.from[0] + ((WIDE - 1) * HILL.step) / 2 - x, HILL.from[1] + ((TALL - 1) * HILL.step) / 2 - y];
+  return HILLS.some((hill) => faces(hill, center, bearing, pitch, size));
+}
+
+function faces({ at, from, size: [wide, tall], step }: Hill, center: LonLat, bearing: number, pitch: number, size: number): boolean {
+  const [x, y] = metres(center, at);
+  const [east, north] = [from[0] + ((wide - 1) * step) / 2 - x, from[1] + ((tall - 1) * step) / 2 - y];
   const [sin, cos] = [Math.sin(bearing * RAD), Math.cos(bearing * RAD)];
   const [ahead, aside] = [east * sin + north * cos, Math.abs(east * cos - north * sin)];
-  const [across, up] = [(WIDE * HILL.step) / 2, (TALL * HILL.step) / 2];
+  const [across, up] = [(wide * step) / 2, (tall * step) / 2];
   const deep = Math.abs(sin) * across + Math.abs(cos) * up;
   const broad = Math.abs(cos) * across + Math.abs(sin) * up;
   return ahead > -size - deep && ahead < (pitch > 60 ? 5000 : size * 3) + deep && aside < size + Math.max(0, ahead) + broad;
 }
 
-/** How high the hill is at a place. 0 beside it. */
-export function hillAt(p: LonLat): number {
-  const [x, y] = metres(p);
-  const [a, b] = [(x - HILL.from[0]) / HILL.step, (y - HILL.from[1]) / HILL.step];
-  if (!(a >= 0 && b >= 0 && a < WIDE - 1 && b < TALL - 1)) return 0;
+/** How high the hills are at a place. 0 beside them. */
+export const hillAt = (p: LonLat): number => heightOn(HILLS[0], p) || heightOn(HILLS[1], p);
+
+function heightOn({ at: middle, from, size: [wide, tall], step, high }: Hill, p: LonLat): number {
+  const [x, y] = metres(p, middle);
+  const [a, b] = [(x - from[0]) / step, (y - from[1]) / step];
+  if (!(a >= 0 && b >= 0 && a < wide - 1 && b < tall - 1)) return 0;
   const [i, j] = [Math.floor(a), Math.floor(b)];
   const [u, v] = [a - i, b - j];
-  const at = (i: number, j: number) => HILL.high[j * WIDE + i] / 10;
+  const at = (i: number, j: number) => high[j * wide + i] / 10;
   return (at(i, j) * (1 - u) + at(i + 1, j) * u) * (1 - v) + (at(i, j + 1) * (1 - u) + at(i + 1, j + 1) * u) * v;
 }
 
@@ -66,9 +77,30 @@ export function deckAt(p: LonLat): number | null {
   return Math.abs(y * cos - x * sin - middle) > 6 ? null : high;
 }
 
-/** How high a Vehicle stands at a place. Buses cross the river on the lower deck, which is level with the quays. */
-export function standing({ network }: { network: Network }, p: LonLat): number {
-  const deck = network === 'metro' && risen.bridge ? deckAt(p) : null;
+const crossings = new WeakMap<Path, [number, number] | null>();
+
+/** The stretch of a road's path over the Ponte da Arrábida, in metres along it. Roads pass under its deck too, even those that then lead up to it, so a place alone does not tell. */
+export function overArrabida(path: Path): [number, number] | null {
+  let on = crossings.get(path);
+  if (on === undefined) crossings.set(path, (on = across(path, ARRABIDA.at as LonLat, ARRABIDA.half, ARRABIDA.ends)));
+  return on;
+}
+
+/** The stretches of a road's path on the bridges that carry roads. */
+export const overWater = (path: Path): [number, number][] =>
+  [overArrabida(path), across(path, BRIDGE.at as LonLat, LOWER.aside, [-LOWER.along, LOWER.along])].filter((r) => r !== null);
+
+/** How high the deck is that a Vehicle is on, being `m` metres along its path, or null if it is on the ground. Buses cross the Ponte Luís I on its lower deck, which is level with the quays. */
+export function deckUnder({ network, path }: { network: Network; path?: Path }, p: LonLat, m?: number): number | null {
+  if (!risen.bridge) return null;
+  if (network === 'metro') return deckAt(p);
+  const on = path && m !== undefined ? overArrabida(path) : null;
+  return on && m! >= on[0] && m! <= on[1] ? ARRABIDA.high : null;
+}
+
+/** How high a Vehicle stands at a place, `m` metres along its path. */
+export function standing(v: { network: Network; path?: Path }, p: LonLat, m?: number): number {
+  const deck = deckUnder(v, p, m);
   return deck === null ? ground(p) : Math.max(deck * risen.bridge, ground(p));
 }
 
@@ -106,12 +138,31 @@ export function onLowerDeck(pts: LonLat[]): [number, number][] {
   return out.length && Math.abs(out[out.length - 1][0] - out[0][0]) > LOWER.along ? out : [];
 }
 
+/** A route over the Ponte da Arrábida, in metres towards Gaia and to the left of the middle of the bridge. Empty if it does not cross there. */
+export function onArrabida(pts: LonLat[]): [number, number][] {
+  const path = new Path(pts);
+  const on = overArrabida(path);
+  const [cos, sin] = [Math.cos(ARRABIDA.turned * RAD), Math.sin(ARRABIDA.turned * RAD)];
+  return (on ? path.slice(...on) : []).map((p) => {
+    const [x, y] = metres(p, ARRABIDA.at);
+    return [x * cos + y * sin, y * cos - x * sin];
+  });
+}
+
+/** The outline of the Ponte da Arrábida on the ground, with some room around it. */
+export function arrabidaRing(): LonLat[] {
+  const [cos, sin] = [Math.cos(ARRABIDA.turned * RAD), Math.sin(ARRABIDA.turned * RAD)];
+  const [from, to, side] = [ARRABIDA.ends[0] - 6, ARRABIDA.ends[1] + 6, ARRABIDA.half + 5];
+  return [[from, -side], [to, -side], [to, side], [from, side], [from, -side]].map(([x, y]) => [ARRABIDA.at[0] + (x * cos - y * sin) / EAST, ARRABIDA.at[1] + (x * sin + y * cos) / NORTH]);
+}
+
 /** The stretch of a line that runs over the upper deck, in metres along it. */
-export function overDeck(path: Path): [number, number] | null {
-  const middle = BRIDGE.at as LonLat;
-  if (!path.near(middle, 6)) return null;
+export const overDeck = (path: Path): [number, number] | null => across(path, BRIDGE.at as LonLat, 6, BRIDGE.ends);
+
+/** The stretch of a path over a bridge, in metres along it, if it comes within `reach` metres of the middle of that. */
+function across(path: Path, middle: LonLat, reach: number, [from, to]: number[]): [number, number] | null {
+  if (!path.near(middle, reach)) return null;
   const { m } = path.project(middle);
-  const [from, to] = BRIDGE.ends;
   const south = path.at(m + 40)[1] < path.at(m - 40)[1];
   const [a, b] = south ? [m + from, m + to] : [m - to, m - from];
   return [Math.max(0, a), Math.min(path.length, b)];
@@ -119,8 +170,8 @@ export function overDeck(path: Path): [number, number] | null {
 
 /** Pixels along a side of a tile of heights. */
 export const DEM = 256;
-/** What its colours stand for, in metres. In small steps, so that no spikes appear if a browser changes them a little. */
-export const HEIGHTS = { encoding: 'custom', redFactor: 1 / 4, greenFactor: 1 / 1024, blueFactor: 0, baseShift: 0 } as const;
+/** What its colours stand for, in metres. In small steps, so that no spikes appear if a browser changes them a little. Up to 74 m. */
+export const HEIGHTS = { encoding: 'custom', redFactor: 0.29, greenFactor: 0.29 / 256, blueFactor: 0, baseShift: 0 } as const;
 /** The colours of a tile of heights. */
 export function heights(z: number, x: number, y: number): Uint8ClampedArray<ArrayBuffer> {
   const out = new Uint8ClampedArray(DEM * DEM * 4);
@@ -128,7 +179,7 @@ export function heights(z: number, x: number, y: number): Uint8ClampedArray<Arra
   for (let j = 0; j < DEM; j++) {
     const lat = (Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + (j + 0.5) / DEM)) / all))) * 180) / Math.PI;
     for (let i = 0; i < DEM; i++) {
-      const up = Math.round(hillAt([((x + (i + 0.5) / DEM) / all) * 360 - 180, lat]) * 1024);
+      const up = Math.round(hillAt([((x + (i + 0.5) / DEM) / all) * 360 - 180, lat]) / HEIGHTS.greenFactor);
       out.set([up >> 8, up & 255, 0, 255], (j * DEM + i) * 4);
     }
   }

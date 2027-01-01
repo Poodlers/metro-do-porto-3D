@@ -21,6 +21,8 @@ import { recall, remember, words } from './storage.ts';
 import { metresText, Ui } from './ui.ts';
 import { dayText, TimePicker } from './timepicker.ts';
 import { TripPlanner } from './planner.ts';
+import { USUAL } from './camera.ts';
+import { deckUnder, ground, standing } from './ground.ts';
 import { Playback } from './playback.ts';
 import { unzipped } from '../shared/unzip.ts';
 
@@ -270,6 +272,22 @@ function glide(v: Vehicle): void {
   map.easeTo({ center: v.at, zoom: Math.max(map.getZoom(), 17.3), pitch: Math.max(map.getPitch(), 58), padding: room(), duration: APPROACH });
 }
 
+/** Looks at the ground again once what was followed has left its bridge, from where the camera is. */
+function land(): void {
+  const [{ lng, lat }, zoom, high] = [map.getCenter(), map.getZoom(), map.getCenterElevation()];
+  const [pitch, turn] = [map.getPitch(), map.getBearing()].map((a) => (a * Math.PI) / 180);
+  // Further along the same line of sight, where that meets the ground.
+  const ahead = (down: number): LonLat => {
+    const on = down * Math.tan(pitch);
+    return [lng + (on * Math.sin(turn)) / 83_800, lat + (on * Math.cos(turn)) / 111_200];
+  };
+  let down = 0;
+  while (down < high && high - down > ground(ahead(down))) down += 0.25;
+  const far = ((0.5 / Math.tan((USUAL * Math.PI) / 360)) * map.getContainer().clientHeight) / pixelsPerMetre(zoom);
+  map.setCenterClampedToGround(true);
+  map.jumpTo({ center: ahead(down), zoom: zoom - Math.log2(1 + down / Math.cos(pitch) / far) });
+}
+
 /** Looks at where the person is, as closely as that is known, leaving any Vehicle that was being followed. */
 function goHere({ at, rough }: Whereabouts): void {
   following = false;
@@ -449,6 +467,7 @@ function frame(at: number): void {
     layer.selected = playback.star?.vehicle.key ?? null;
     return;
   }
+  if (!following && !map.getCenterClampedToGround() && !map.isMoving()) land();
   if (at - placed >= pause() && place()) {
     placed = at;
     const v = current();
@@ -564,11 +583,14 @@ async function start(): Promise<void> {
   for (const b of document.querySelectorAll<HTMLButtonElement>('#modes button')) b.addEventListener('click', () => setMode(b.value === 'plan'));
   // While following, every camera change (zoom, turn, tilt) stays centred on the vehicle,
   // and the approach glides onto it even though it keeps moving.
-  map.setTransformCameraUpdate(({ center }) => {
+  map.setTransformCameraUpdate(({ center, elevation }) => {
     const v = following ? current() : null;
+    const deck = v && deckUnder(v, v.at, v.motion.m);
     if (!v) return {};
+    map.setCenterClampedToGround(deck === null);
     const f = Math.min(1, (performance.now() - approach) / APPROACH) ** 2;
-    return { center: new LngLat(center.lng + (v.at[0] - center.lng) * f, center.lat + (v.at[1] - center.lat) * f) };
+    // On a bridge the map would look at the river far below.
+    return { ...(deck !== null && { elevation: elevation + (standing(v, v.at, v.motion.m) - elevation) * f }), center: new LngLat(center.lng + (v.at[0] - center.lng) * f, center.lat + (v.at[1] - center.lat) * f) };
   });
   map.on('dragstart', () => (following = false));
   // New map tiles bring new buildings. The map never rests while Vehicles move, so listen for the tiles themselves.

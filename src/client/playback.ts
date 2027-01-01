@@ -824,7 +824,7 @@ export class Playback {
     if (footing && !footing.aboard) return ground(footing.at);
     if (!ride) return ground(view.center);
     const { vehicle: v, aside } = ride.star;
-    return standing(v, sectionAt(v, v.motion.m, ride.on.room.section, aside).at);
+    return standing(v, sectionAt(v, v.motion.m, ride.on.room.section, aside).at, v.motion.m);
   }
 
   /** At Trindade, is he on another floor by now than the Vehicle he came with? */

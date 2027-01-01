@@ -11,15 +11,14 @@ type Lines = FeatureCollection<LineString>;
 const line = (coordinates: LonLat[], properties: object): Feature<LineString> => ({ type: 'Feature', properties, geometry: { type: 'LineString', coordinates } });
 const collect = (features: Feature<LineString>[]): Lines => ({ type: 'FeatureCollection', features });
 
-/** Splits a shape's visible part into stretches above and below ground, and on the upper deck of the bridge. */
-export function stretches(path: Path, tunnels: [number, number][], from: number, to: number): { pts: LonLat[]; tunnel: boolean; bridge: boolean }[] {
-  const deck = overDeck(path);
-  const cuts = [from, ...[...tunnels.flat(), ...(deck ?? [])].filter((m) => m > from && m < to).sort((a, b) => a - b), to];
+/** Splits a shape's visible part into stretches above and below ground, and on `decks`: those of a bridge, which are not on the ground. */
+export function stretches(path: Path, tunnels: [number, number][], from: number, to: number, decks = [overDeck(path)].filter((d) => d !== null)): { pts: LonLat[]; tunnel: boolean; bridge: boolean }[] {
+  const cuts = [from, ...[...tunnels.flat(), ...decks.flat()].filter((m) => m > from && m < to).sort((a, b) => a - b), to];
   const out: { pts: LonLat[]; tunnel: boolean; bridge: boolean }[] = [];
   for (let i = 1; i < cuts.length; i++) {
     if (cuts[i] - cuts[i - 1] < 1) continue;
     const mid = (cuts[i] + cuts[i - 1]) / 2;
-    out.push({ pts: path.slice(cuts[i - 1], cuts[i]), tunnel: inTunnel(tunnels, mid), bridge: !!deck && deck[0] <= mid && mid <= deck[1] });
+    out.push({ pts: path.slice(cuts[i - 1], cuts[i]), tunnel: inTunnel(tunnels, mid), bridge: inTunnel(decks, mid) });
   }
   return out;
 }
