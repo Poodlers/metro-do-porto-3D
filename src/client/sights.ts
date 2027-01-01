@@ -34,7 +34,7 @@ const ring = ([lon, lat]: LonLat, turned: number, pts: [number, number][]): LonL
   return pts.map(([x, y]) => [lon + (x * Math.cos(t) - y * Math.sin(t)) / (111_320 * Math.cos((lat * Math.PI) / 180)), lat + (x * Math.sin(t) + y * Math.cos(t)) / 111_200]);
 };
 const square = (x0: number, y0: number, x1: number, y1: number): [number, number][] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
-const [ALIADOS, CAMARA, BENTO, SE, QUEIJO, DRAGAO, ARENA]: LonLat[] = [[-8.611, 41.148], [-8.610714, 41.149853], [-8.6102, 41.1457], [-8.61115, 41.14285], [-8.69, 41.1686], [-8.583696, 41.16177], [-8.625889, 41.146818]];
+const [ALIADOS, CAMARA, BENTO, SE, QUEIJO, DRAGAO, ARENA, BOLHAO]: LonLat[] = [[-8.611, 41.148], [-8.610714, 41.149853], [-8.6102, 41.1457], [-8.61115, 41.14285], [-8.69, 41.1686], [-8.583696, 41.16177], [-8.625889, 41.146818], [-8.607123, 41.14934]];
 
 export const LANDMARKS: Landmark[] = [
   {
@@ -106,6 +106,11 @@ export const LANDMARKS: Landmark[] = [
       square(-104, 119, -64, 199), square(-96, -96, -76, -84), square(-102, 50, -93, 66), square(33, -124, 62, -100),
       [[-245, 78], [-216, 66], [-192, 110], [-202, 114], [-236, 124], [-246, 104]], square(-148, -150, -141, -143), square(17, 183, 25, 191), square(58, 170, 66, 177),
     ].map((pts) => ring(ARENA, 0, pts as [number, number][])),
+  },
+  {
+    // The market, with the stalls in its courtyard.
+    name: 'bolhao', at: BOLHAO, turned: 0, larger: 1, wide: 100,
+    ground: [ring(BOLHAO, 0, [[-52, -56], [-4, -75], [2, -71], [51, 58], [-2, 75]])],
   },
   {
     // The station with its train shed, on ground that models/hill.py makes level.
