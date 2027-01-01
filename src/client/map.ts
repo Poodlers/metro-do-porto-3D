@@ -427,9 +427,12 @@ export function showRoute(map: MapLibre, pts: LonLat[] | null, color = ''): void
   set(map, 'route', { type: 'FeatureCollection', features: parts.map((s) => ({ type: 'Feature', properties: { color, bridge: s.bridge }, geometry: { type: 'LineString', coordinates: s.pts } })) });
 }
 
+/** How much one sees of a building that stands before a Playback. */
+export const FAINT = 0.32;
+
 /** Buildings one can look through, or solid ones. */
 export function seeThrough(map: MapLibre, yes: boolean): void {
-  for (const id of ['buildings', 'buildings-apart']) map.setPaintProperty(id, 'fill-extrusion-opacity', yes ? 0.32 : 1);
+  for (const id of ['buildings', 'buildings-apart']) map.setPaintProperty(id, 'fill-extrusion-opacity', yes ? FAINT : 1);
   // Up close a canopy fills the view and takes longer to draw than everything else together. At 0 it is not drawn at all.
   map.setPaintProperty('roofs', 'fill-extrusion-opacity', yes ? 0 : 0.3);
 }

@@ -6,7 +6,7 @@ import type { LonLat } from '../shared/types.ts';
 import type { Bore } from './lines.ts';
 import { Gondolas } from './gondolas.ts';
 import { ground, levelOf, onLowerDeck, onSpan, risen, SPANS } from './ground.ts';
-import { grownAt, pixelsPerMetre } from './map.ts';
+import { FAINT, grownAt, pixelsPerMetre } from './map.ts';
 import { SCENES } from './scenes.ts';
 import { Skaters } from './skaters.ts';
 import { Strollers } from './strollers.ts';
@@ -83,6 +83,10 @@ export class Landmarks {
   private gondolas: Gondolas | null = null;
   private strollers = new Map<string, Strollers>();
   private calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  /** Whether one can look through those that are buildings, as through the blocks of the map. */
+  private faint = false;
+  /** Only leaves how far away things are, so that of a building to look through just the nearest walls are seen. */
+  private depth = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
   /** The zoom they are as wide as they should be for. */
   private widened = NaN;
 
@@ -162,6 +166,20 @@ export class Landmarks {
     }
   }
 
+  /** Lets one look through the buildings, or not. Bridges and hills stay as they are. */
+  seeThrough(yes: boolean): void {
+    this.faint = yes;
+    for (const l of this.all) if (l.ground && !BRIDGES.includes(l.name)) this.fade(l.body);
+  }
+
+  private fade(body: THREE.Group): void {
+    body.traverse((o) => {
+      if (!(o instanceof THREE.Mesh) || o instanceof THREE.InstancedMesh) return;
+      const sheer = SHEER[o.name] ?? 1;
+      Object.assign(o.material, { transparent: this.faint || sheer < 1, opacity: this.faint ? Math.min(sheer, FAINT) : sheer, depthWrite: !this.faint && sheer === 1, needsUpdate: true });
+    });
+  }
+
   /** The net leans with the wind, and more the lower it hangs. In the axes of its file, where Y is up. */
   private sway(net: THREE.Object3D, seconds: number): void {
     const x = SWING * (0.5 + 0.35 * Math.sin(seconds * 0.9) + 0.15 * Math.sin(seconds * 2.3));
@@ -196,6 +214,7 @@ export class Landmarks {
         scene.add(l.net);
       }
       l.body.add(scene);
+      if (this.faint && l.ground && !BRIDGES.includes(l.name)) this.fade(l.body);
       const cabin = scene.getObjectByName('cabin');
       if (cabin instanceof THREE.Mesh) {
         cabin.removeFromParent();
@@ -251,6 +270,18 @@ export class Landmarks {
     this.bores.scale.z = Math.max(0.001, risen.hill);
     this.bores.visible = risen.ready && this.bores.children.length > 0;
     any ||= this.bores.visible;
-    if (any) renderer.render(this.scene, camera);
+    if (!any) return;
+    if (this.faint) {
+      const solid = this.all.filter((l) => l.body.visible && (!l.ground || BRIDGES.includes(l.name)));
+      for (const l of solid) l.body.visible = false;
+      const bores = this.bores.visible;
+      this.bores.visible = false;
+      this.scene.overrideMaterial = this.depth;
+      renderer.render(this.scene, camera);
+      this.scene.overrideMaterial = null;
+      this.bores.visible = bores;
+      for (const l of solid) l.body.visible = true;
+    }
+    renderer.render(this.scene, camera);
   }
 }

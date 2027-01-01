@@ -464,7 +464,10 @@ function frame(at: number): void {
   if (playback?.playing) {
     playback.tick(at);
     // Buildings must not hide what is being shown.
-    if (!layer.clear) seeThrough(map, (layer.clear = true));
+    if (!layer.clear) {
+      seeThrough(map, (layer.clear = true));
+      layer.landmarks.seeThrough(true);
+    }
     layer.star = playback.star;
     vehicles = playback.star ? [playback.star.vehicle] : [];
     layer.vehicles = vehicles;
@@ -580,6 +583,7 @@ async function start(): Promise<void> {
     planner!.names(false);
     layer.star = null;
     seeThrough(map, (layer.clear = false));
+    layer.landmarks.seeThrough(false);
     placed = 0;
     planner!.frame();
   });
