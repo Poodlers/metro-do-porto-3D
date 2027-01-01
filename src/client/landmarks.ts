@@ -162,6 +162,12 @@ export class Landmarks {
       l.body.position.set((c.x - centre.x) / unit, (centre.y - c.y) / unit, ground(l.at as LonLat));
       l.body.visible = Math.hypot(l.body.position.x, l.body.position.y) <= reach + (l.wide ?? 100);
       if (!l.body.visible) continue;
+      if (l.hilly && !risen.ready) {
+        const bridge = this.all.find((b) => b.name === PONTE)!;
+        if (!bridge.asked) void this.load(bridge);
+        l.body.visible = false;
+        continue;
+      }
       any = true;
       if (!l.asked) void this.load(l);
       if (l.name === PONTE) this.tourists?.wave(zoom, performance.now() / 1000);

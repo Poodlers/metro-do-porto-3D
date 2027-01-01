@@ -13,6 +13,8 @@ export interface Landmark {
   ground?: LonLat[][];
   /** Metres it reaches from `at`, if far. */
   wide?: number;
+  /** Is it made for the slope of the hill? Then it only comes once that has risen, and brings the bridge that the hill waits for. */
+  hilly?: boolean;
 }
 
 export const PONTE = 'ponte-luis';
@@ -25,7 +27,7 @@ const ring = ([lon, lat]: LonLat, turned: number, pts: [number, number][]): LonL
   return pts.map(([x, y]) => [lon + (x * Math.cos(t) - y * Math.sin(t)) / (111_320 * Math.cos((lat * Math.PI) / 180)), lat + (x * Math.sin(t) + y * Math.cos(t)) / 111_200]);
 };
 const square = (x0: number, y0: number, x1: number, y1: number): [number, number][] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
-const [BENTO, SE, QUEIJO, DRAGAO, ARENA]: LonLat[] = [[-8.6102, 41.1457], [-8.61115, 41.14285], [-8.69, 41.1686], [-8.583696, 41.16177], [-8.625889, 41.146818]];
+const [ALIADOS, CAMARA, BENTO, SE, QUEIJO, DRAGAO, ARENA]: LonLat[] = [[-8.611, 41.148], [-8.610714, 41.149853], [-8.6102, 41.1457], [-8.61115, 41.14285], [-8.69, 41.1686], [-8.583696, 41.16177], [-8.625889, 41.146818]];
 
 export const LANDMARKS: Landmark[] = [
   {
@@ -92,5 +94,21 @@ export const LANDMARKS: Landmark[] = [
       ring(SE, 0, square(-60, -115, -18, -76)),
       ring(SE, 0, square(-50, 12, -33, 28)),
     ],
+  },
+  {
+    // The city hall at the head of the avenue, with the steps and the letters before it.
+    name: 'camara', at: CAMARA, turned: -9.3, larger: 1,
+    ground: [ring(CAMARA, -9.3, square(-34, -6, 34, 54))],
+  },
+  {
+    // The fronts on both sides of the Avenida dos Aliados and around the Praça da Liberdade.
+    name: 'aliados', at: ALIADOS, turned: 0, larger: 1, wide: 280, hilly: true,
+    ground: [
+      [[-66, -112], [-46, -112], [-32, -40], [-32, 126], [-64, 126]],
+      [[2, -124], [21, -124], [22, -85], [28, -66], [44, -62], [46, -30], [46, 10], [45, 28], [48, 36], [58, 40], [66, 62], [70, 100], [66, 114], [48, 112], [26, 20], [8, -64]],
+      square(3, -192, 24, -150), square(26, -152, 40, -138),
+      // Banco de Portugal, its neighbours and the Palácio das Cardosas.
+      square(-90, -150, -70, -120), square(-92, -205, -74, -172), square(-97, -240, 2, -228),
+    ].map((pts) => ring(ALIADOS, 0, pts as [number, number][])),
   },
 ];

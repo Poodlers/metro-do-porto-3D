@@ -207,15 +207,17 @@ def lay(s, ring, z, hue, tone=1.0):
     s.face([(*p, z) for p in ring], tone)
 
 
-def letters(s, text, high, place, hue):
-    """Writes in capitals. `place` takes metres to the right of the middle and up, and returns where that is."""
+def letters(s, text, high, place, hue, deep=0.0, bold=0.0):
+    """Writes, with capitals so high. `place` takes metres to the right of the middle and up, and out if the letters are
+    `deep`, and returns where that is."""
     curve = bpy.data.curves.new("text", "FONT")
-    curve.body, curve.align_x, curve.size, curve.resolution_u = text, "CENTER", high / 0.69, 2
+    curve.body, curve.align_x, curve.size, curve.resolution_u = text, "CENTER", high / 0.69, 5 if deep else 2
+    curve.extrude, curve.offset = deep / 2, bold
     o = bpy.data.objects.new("text", curve)
     mesh = o.to_mesh()
     s.hue = hue
     for p in mesh.polygons:
-        s.face([place(mesh.vertices[i].co.x, mesh.vertices[i].co.y) for i in p.vertices])
+        s.face([place(*(mesh.vertices[i].co if deep else mesh.vertices[i].co.xy)) for i in p.vertices])
     o.to_mesh_clear()
     bpy.data.objects.remove(o)
 
