@@ -2,6 +2,8 @@ import { expect, test } from 'vitest';
 import JOAO from '../src/client/joao.json';
 import LADEIRA from '../src/client/ladeira.json';
 import LEOES from '../src/client/leoes.json';
+import GAIA from '../src/client/gaia.json';
+import { hanging, ROUND } from '../src/client/gondolas.ts';
 import RIBEIRA from '../src/client/ribeira.json';
 import TRINDADE from '../src/client/trindade.json';
 import SQUARE from '../src/client/batalha.json';
@@ -88,6 +90,35 @@ test('People at the Ribeira keep out of the houses, the river, the fountain and 
     if (k > 0 && at[1] < Math.max(edge[k][1], edge[k - 1][1])) if (at[1] < edge[k - 1][1] + ((edge[k][1] - edge[k - 1][1]) * (at[0] - edge[k - 1][0])) / (edge[k][0] - edge[k - 1][0] || 1) + 2) bumps.push(`river at ${at.map(Math.round)}`);
   }
   expect([...new Set(bumps)]).toEqual([]);
+});
+
+test('People on the quay of Gaia keep between the river and the houses', () => {
+  const walls = GAIA.houses.map((h) => h.ring);
+  for (const one of people(SCENES.gaia())) for (let t = 0; t < 120; t += 1.1) {
+    const { at: [x, y] } = one.now(t);
+    const at: Spot = [x + GAIA.start[0], y + GAIA.start[1]];
+    expect(walls.some((ring) => inside(at, ring)), String(at)).toBe(false);
+    const k = GAIA.edge.findIndex(([m]) => m >= at[0]);
+    const [[a, b], [c, d]] = [GAIA.edge[k - 1], GAIA.edge[k]];
+    expect(at[1]).toBeLessThan(b + ((d - b) * (at[0] - a)) / (c - a) - 6);
+  }
+});
+
+test('The cabins of the cable car go round without a jump, over the roofs and out of the hill', () => {
+  let before = hanging(0);
+  const highest = [0, 0];
+  for (let m = 0.5; m <= ROUND + 1; m += 0.5) {
+    const now = hanging(m);
+    expect(Math.hypot(...now.at.map((v, i) => v - before.at[i])), String(m)).toBeLessThan(0.62);
+    const turn = now.facing - before.facing;
+    expect(Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn))), String(m)).toBeLessThan(0.25);
+    const [x, y, z] = now.at;
+    const ground = hillAt([GAIA.at[0] + x / (111_320 * Math.cos((GAIA.at[1] * Math.PI) / 180)), GAIA.at[1] + y / 111_200]);
+    if (x < -285) expect(z - 4 - ground, String(now.at)).toBeGreaterThan(3);
+    highest[0] = Math.max(highest[0], z);
+    before = now;
+  }
+  expect(highest[0]).toBeLessThan(45);
 });
 
 test('People at Trindade stay on the square and the platforms, off the tracks', () => {

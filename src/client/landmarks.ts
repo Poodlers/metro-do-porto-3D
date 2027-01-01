@@ -4,6 +4,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { Path } from '../shared/geo.ts';
 import type { LonLat } from '../shared/types.ts';
 import type { Bore } from './lines.ts';
+import { Gondolas } from './gondolas.ts';
 import { ground, levelOf, onLowerDeck, onSpan, risen, SPANS } from './ground.ts';
 import { grownAt, pixelsPerMetre } from './map.ts';
 import { SCENES } from './scenes.ts';
@@ -79,6 +80,7 @@ export class Landmarks {
   private bores = new THREE.Group();
   private tourists: Tourists | null = null;
   private skaters: Skaters | null = null;
+  private gondolas: Gondolas | null = null;
   private strollers = new Map<string, Strollers>();
   private calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   /** The zoom they are as wide as they should be for. */
@@ -179,7 +181,8 @@ export class Landmarks {
         const paint = o.geometry.getAttribute('color');
         for (let i = 0; i < paint.count; i++) paint.setXYZ(i, paint.getX(i) ** 2, paint.getY(i) ** 2, paint.getZ(i) ** 2);
         o.material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
-        o.frustumCulled = false;
+        // What the wind moves is not where its file has it. All else need not be drawn out of view.
+        o.frustumCulled = o.name !== 'net';
         const sheer = SHEER[o.name];
         if (sheer) Object.assign(o.material, { transparent: true, opacity: sheer, depthWrite: false });
       });
@@ -193,6 +196,11 @@ export class Landmarks {
         scene.add(l.net);
       }
       l.body.add(scene);
+      const cabin = scene.getObjectByName('cabin');
+      if (cabin instanceof THREE.Mesh) {
+        cabin.removeFromParent();
+        l.body.add((this.gondolas = new Gondolas(cabin)).mesh);
+      }
       if (l.name === PONTE) l.body.add((this.tourists = new Tourists()).group);
       l.there = true;
       risen.ready = this.all.every((b) => b.there || !BRIDGES.includes(b.name));
@@ -231,6 +239,7 @@ export class Landmarks {
       if (!l.asked) void this.load(l);
       if (l.name === PONTE) this.tourists?.wave(zoom, performance.now() / 1000);
       if (l.name === 'casa-da-musica') this.skaters?.skate(zoom, performance.now() / 1000);
+      if (l.name === 'gaia' && !this.calm) this.gondolas?.move(performance.now() / 1000);
       this.strollers.get(l.name)?.walk(zoom, performance.now() / 1000);
       if (l.net && !this.calm) this.sway(l.net, performance.now() / 1000);
       if (l.lines.near) l.lines.near.visible = this.lined.has(l.name) && zoom >= LINE_NEAR;

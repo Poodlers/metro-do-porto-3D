@@ -17,7 +17,7 @@ def frame(x, y, turn, z=0.0):
 def rabelo(s, x, y, turn, house="", hue="#1d1d1f", sail=True, long=19.0, casks=True):
     """A rabelo: it brought the wine down the river in casks, steered with a long oar from a platform. Now each has the name of a port house on its sail."""
     at = frame(x, y, turn)
-    n = 14
+    n = 11
     ribs = []
     for i in range(n + 1):
         t = i / n
@@ -63,7 +63,7 @@ def rabelo(s, x, y, turn, house="", hue="#1d1d1f", sail=True, long=19.0, casks=T
             s.hue = SAIL
             s.box(tuple(p), (0.35, 0.9, 0.35), turn)
         return
-    m = 6
+    m = 5
     belly = lambda u, v: at(1.3 + 0.9 * math.sin(math.pi * v) * (1 - 0.4 * (2 * u - 1) ** 2), (u - 0.5) * (6.2 - 0.7 * v), 9.0 - 6.2 * v)
     for i in range(m):
         for j in range(m):
@@ -74,13 +74,13 @@ def rabelo(s, x, y, turn, house="", hue="#1d1d1f", sail=True, long=19.0, casks=T
     if house:
         size = min(1.1, 5.6 / len(house))
         for front in (1, -1):
-            letters(s, house, size, lambda a, b: belly(0.5 + front * a / 6.0, 0.44 - b / 6.2) + (at(front * 0.06, 0, 0) - at(0, 0, 0)), hue)
+            letters(s, house, size, lambda a, b: belly(0.5 + front * a / 6.0, 0.44 - b / 6.2) + (at(front * 0.17, 0, 0) - at(0, 0, 0)), hue)
 
 
 def barrel(s, at, turn, r, long):
     along = Vector((math.cos(turn), math.sin(turn), 0))
     side, up = Vector((-along.y, along.x, 0)), Vector((0, 0, 1))
-    n = 9
+    n = 7
     ring = lambda a, q: [at + along * a + (side * math.cos(2 * math.pi * k / n) + up * math.sin(2 * math.pi * k / n)) * q for k in range(n)]
     rings = [ring(-long / 2, r * 0.82), ring(-long / 6, r), ring(long / 6, r), ring(long / 2, r * 0.82)]
     for i, (p, q) in enumerate(zip(rings, rings[1:])):

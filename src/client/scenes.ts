@@ -5,6 +5,7 @@ import LEOES from './leoes.json';
 import JOAO from './joao.json';
 import TRINDADE from './trindade.json';
 import STREET from './catarina.json';
+import GAIA from './gaia.json';
 import RIBEIRA from './ribeira.json';
 import { hillAt } from './ground.ts';
 import type { Act, Band, Loop, Scene, Spot, Stop } from './strollers.ts';
@@ -206,6 +207,24 @@ function ribeira(): Scene {
   };
 }
 
+/** Along the river in Gaia, past the boats and the signs, and before Sandeman. */
+function gaia(): Scene {
+  const here = ([x, y]: Spot): Spot => [x - GAIA.start[0], y - GAIA.start[1]];
+  // So far inland, which is to the right of the way east.
+  const at = (x: number, inland: number) => here(beside(GAIA.edge, x, -inland));
+  const walk = (from: number, to: number, near: number, far: number, groups: number): Loop => {
+    const xs = Array.from({ length: Math.ceil((to - from) / 11) + 1 }, (_, i) => Math.min(to, from + i * 11));
+    const mid = (from + to) / 2;
+    const stops: Stop[] = [-0.3, 0.05, 0.35].map((f, i): Stop => ({ at: at(mid + f * (to - from), near), act: i === 1 ? 'look' : 'photo', towards: at(mid + f * (to - from) + (i === 0 ? 14 : 0), -40), seconds: 7 }));
+    return { corners: [...xs.map((x) => at(x, near)), ...xs.reverse().map((x) => at(x, far))], stops, groups };
+  };
+  const band = (x: number): Scene['bands'][number] => ({ at: at(x, 5.2), towards: at(x, 14) });
+  return {
+    loops: [walk(-838, -742, 9.1, 11.4, 8), walk(-690, -613, 9.1, 11.8, 8), walk(-574, -470, 9.1, 11.8, 10), walk(-462, -394, 9.1, 11.8, 8)],
+    bands: [band(-512), band(-668)], high: slope(from(GAIA), 0.12),
+  };
+}
+
 /** Across the square at Trindade, and along its platforms under the roof. */
 function trindade(): Scene {
   const here = ([x, y]: Spot): Spot => [x - TRINDADE.start[0], y - TRINDADE.start[1]];
@@ -221,4 +240,4 @@ function trindade(): Scene {
   };
 }
 
-export const SCENES: Record<string, () => Scene> = { catarina: street, bolhao: market, batalha: square, joao: horses, ladeira: clerigos, leoes: lions, trindade, ribeira };
+export const SCENES: Record<string, () => Scene> = { catarina: street, bolhao: market, batalha: square, joao: horses, ladeira: clerigos, leoes: lions, trindade, ribeira, gaia };

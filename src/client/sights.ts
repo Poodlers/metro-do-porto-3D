@@ -5,6 +5,7 @@ import BRIDGE from './bridge.json';
 import STREET from './catarina.json';
 import LADEIRA from './ladeira.json';
 import LEOES from './leoes.json';
+import GAIA from './gaia.json';
 import JOAO from './joao.json';
 import RIBEIRA from './ribeira.json';
 import TRINDADE from './trindade.json';
@@ -149,6 +150,12 @@ export const LANDMARKS: Landmark[] = [
     // The houses on the old city wall, its arches, the square with the cube, and the quay with its boats.
     name: 'ribeira', at: ring(RIBEIRA.at as LonLat, 0, [RIBEIRA.start as [number, number]])[0], turned: 0, larger: 1, wide: 240,
     ground: [...RIBEIRA.houses.map((h) => h.ring), RIBEIRA.wall, square(-587, -791, -582, -787)].map((pts) => ring(RIBEIRA.at as LonLat, 0, pts as [number, number][])),
+  },
+  {
+    // The quay of Gaia, the lodges of the port houses with their names on the roofs, the boats, and the cable car.
+    name: 'gaia', at: ring(GAIA.at as LonLat, 0, [GAIA.start as [number, number]])[0], turned: 0, larger: 1, wide: 400, hilly: true,
+    // The squares are for what the edges of tiles cut off some houses, which has its middle outside of them.
+    ground: [...GAIA.houses.map((h) => h.ring), square(-722, -1142, -687, -1134), square(-350, -1021, -342, -1015), square(-575, -1123, -569, -1120)].map((pts) => ring(GAIA.at as LonLat, 0, pts as [number, number][])),
   },
   {
     // The metro station with its square, the tunnel that lines A, B, C, E and F come out of, and the cutting where they go down again.
