@@ -446,8 +446,16 @@ async function poll(): Promise<void> {
 let running: Vehicle[] = [];
 let shownTime = '';
 
+/** Asks for the next frame only after this one. The map takes no request to draw while one is waiting, so asked first, it would be drawn every other time. */
+function loop(at: number): void {
+  try {
+    frame(at);
+  } finally {
+    requestAnimationFrame(loop);
+  }
+}
+
 function frame(at: number): void {
-  requestAnimationFrame(frame);
   const now = clock.now();
   const text = clockText(now.sec);
   if (`${now.date} ${text}` !== shownTime) {
@@ -485,6 +493,9 @@ function frame(at: number): void {
     // From afar only the dots move, and the map below can be left as it is.
     if (map.getZoom() >= MODELS_FROM) map.triggerRepaint();
     else drawOverlay();
+  } else if (layer.landmarks?.lively && map.getZoom() >= MODELS_FROM) {
+    // People walk in every frame, also where no Vehicle is fast enough to ask for one.
+    map.triggerRepaint();
   }
   if (planning()) planner!.tick();
   if (!planning() || current()) ui.tick(at);
@@ -649,12 +660,12 @@ async function start(): Promise<void> {
     home();
     setPresent();
   });
-  if (import.meta.env.DEV) Object.assign(window, { debug: { map, clock, planner, playback, get vehicles() { return vehicles; }, select, openStop } });
+  if (import.meta.env.DEV) Object.assign(window, { debug: { map, layer, clock, planner, playback, get vehicles() { return vehicles; }, select, openStop } });
   const listen = () => stream.listen(!document.hidden);
   document.addEventListener('visibilitychange', listen);
   listen();
   void poll();
-  requestAnimationFrame(frame);
+  requestAnimationFrame(loop);
 }
 
 start().catch((e: Error) => {

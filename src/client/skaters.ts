@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { View } from './view.ts';
 import { at, ballInto, barInto, meshes, person, SHIN, THIGH, type Bar, type Figure, type Look, type Point } from './figures.ts';
 
 export { joint } from './figures.ts';
@@ -199,6 +200,9 @@ const place = new THREE.Matrix4();
 const basis = new THREE.Matrix4();
 const paint = new THREE.Color();
 
+/** Metres around the middle of their place in which they all are. */
+const AROUND = 32;
+
 /** Young people on skateboards before Casa da Música, and others who sit and watch. In the metres of its model. */
 export class Skaters {
   readonly group = new THREE.Group();
@@ -250,8 +254,8 @@ export class Skaters {
   }
 
   /** `seconds` is any clock that runs. */
-  skate(zoom: number, seconds: number): void {
-    this.group.visible = zoom >= FROM;
+  skate(zoom: number, seconds: number, view: View): void {
+    this.group.visible = zoom >= FROM && view.sees(MIDDLE[0] + OUT[0] * 5, MIDDLE[1] + OUT[1] * 5, 1, AROUND);
     if (!this.group.visible || (this.still && this.painted)) return;
     let [b, c] = [0, 0];
     for (const { figure, stand } of this.figures(this.still ? 1.2 : seconds)) {

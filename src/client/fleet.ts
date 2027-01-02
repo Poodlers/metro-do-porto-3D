@@ -1,9 +1,9 @@
 import { busType } from '../shared/buses.ts';
 import { tripName } from '../planner/journey.ts';
-import { inTunnel, Path } from '../shared/geo.ts';
+import { bearing, distance, inTunnel, Path } from '../shared/geo.ts';
 import { LiveBus, locate } from '../shared/live.ts';
 import { motionAt, timeAt, type Motion } from '../shared/motion.ts';
-import { dig } from './ground.ts';
+import { dig, standing } from './ground.ts';
 import { LINGER, stays, type Stay } from './termini.ts';
 import { isBus, type BusReport, type Day, type Live, type LonLat, type Model, type Network, type Pattern, type TrainReport, type Trip } from '../shared/types.ts';
 
@@ -455,11 +455,67 @@ export function progress(v: Vehicle, day: Day): Progress {
   };
 }
 
-/** Points a vehicle's front and back axles stand on, extended straight past the ends of the path. */
-export function standOn(path: Path, m: number): LonLat {
-  const end = path.length;
-  if (m >= 0 && m <= end) return path.at(m);
-  const [a, b, over] = m < 0 ? [path.at(8), path.at(0), -m] : [path.at(end - 8), path.at(end), m - end];
+const backs = new WeakMap<Path, number[]>();
+
+/** Where trains go back the way they came, in metres along a path, with its start and end. Those between São Bento and Aveiro do in Campanhã. */
+function turnsBack(path: Path): number[] {
+  let all = backs.get(path);
+  if (!all) {
+    const { cum, length } = path;
+    all = [0, ...cum.slice(1, -1).filter((m) => {
+      if (m < 15 || m > length - 15) return false;
+      const here = path.at(m);
+      return Math.abs(((bearing(here, path.at(m + 15)) - bearing(path.at(m - 15), here) + 540) % 360) - 180) > 150;
+    }), length];
+    backs.set(path, all);
+  }
+  return all;
+}
+
+/** A place on a path, extended straight past `start` and `end`. */
+function onwards(path: Path, m: number, start: number, end: number): LonLat {
+  if (m >= start && m <= end) return path.at(m);
+  const [a, b, over] = m < start ? [path.at(start + 8), path.at(start), start - m] : [path.at(end - 8), path.at(end), m - end];
   return [b[0] + ((b[0] - a[0]) * over) / 8, b[1] + ((b[1] - a[1]) * over) / 8];
+}
+
+/** Metres before and behind an axle of a bus over which it takes a corner, and how much each place counts. */
+const BEND: [number, number][] = [[-6, 1 / 9], [-3, 2 / 9], [0, 3 / 9], [3, 2 / 9], [6, 1 / 9]];
+
+/**
+ * Points a vehicle's front and back axles stand on, extended straight past the ends of the path. For one on rails `middle` is where its
+ * middle is: where the path turns back it does not bend double, but stands on beyond, and what was its rear goes first from there.
+ * Any other is a bus. Streets and roundabouts are mapped with few corners, which it rounds off.
+ */
+export function standOn(path: Path, m: number, middle?: number): LonLat {
+  if (middle === undefined) {
+    const at: LonLat = [0, 0];
+    for (const [ahead, much] of BEND) {
+      const p = onwards(path, m + ahead, 0, path.length);
+      at[0] += p[0] * much;
+      at[1] += p[1] * much;
+    }
+    return at;
+  }
+  const turns = turnsBack(path);
+  const k = Math.min(turns.length - 2, Math.max(0, turns.filter((t) => t <= middle).length - 1));
+  return onwards(path, m, turns[k], turns[k + 1]);
+}
+
+/**
+ * Where the axles of a section stand and how high: `m` is the middle of the section along the path, `reach` how far the axles are from there,
+ * and `aside` how far to the right of the path they are. Beside a climbing road the kerb may be much lower than its middle.
+ */
+export function axles(v: Vehicle, m: number, reach: number, aside: number): { front: LonLat; back: LonLat; highs: [front: number, back: number] } {
+  const middle = isBus(v.network) ? undefined : v.motion.m;
+  let [front, back] = [standOn(v.path, m + reach, middle), standOn(v.path, m - reach, middle)];
+  if (aside) {
+    const wide = Math.cos((front[1] * Math.PI) / 180);
+    const [x, y] = [(front[0] - back[0]) * wide, front[1] - back[1]];
+    const by = aside / (distance(back, front) || 1);
+    const [dx, dy] = [(y * by) / wide, -x * by];
+    [front, back] = [[front[0] + dx, front[1] + dy], [back[0] + dx, back[1] + dy]];
+  }
+  return { front, back, highs: [standing(v, front, m + reach), standing(v, back, m - reach)] };
 }
 

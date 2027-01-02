@@ -1,8 +1,8 @@
 import { expect, it } from 'vitest';
 import { motionAt } from '../src/shared/motion.ts';
-import type { Journey, Leg, RideLeg, Spot } from '../src/planner/journey.ts';
+import type { Journey, Leg, RideLeg, Spot, WalkLeg } from '../src/planner/journey.ts';
 import { isUnder, scriptOf, type Act, type Script } from '../src/planner/script.ts';
-import { FLOOR, lonLat, platformAt, progressOn, lasting as lastingOn, wayAcross, type PlatformId } from '../src/shared/trindade.ts';
+import { ENTRANCE, FLOOR, lonLat, metres, platformAt, progressOn, lasting as lastingOn, wayAcross, wayOut, type PlatformId } from '../src/shared/trindade.ts';
 
 const spot = (name: string): Spot => ({ name, at: [-8.6, 41.15] });
 const walk = (start: number, end: number): Leg => ({ kind: 'walk', start, end, from: spot('a'), to: spot('b'), metres: (end - start) * 1.3, pts: [[-8.6, 41.15], [-8.59, 41.15]] });
@@ -198,7 +198,7 @@ it('knows the platforms of Trindade', () => {
 });
 
 it('climbs two flights at Trindade from line D to each other platform, past the validators', () => {
-  const ends: Record<PlatformId, number[]> = { D1: [-28, 5], D2: [-38, 8], 1: [11.3, 18], 2: [4, 7], 3: [-9.5, 25] };
+  const ends: Record<PlatformId, number[]> = { D1: [-28, 5], D2: [-38, 8], 1: [11.3, 18], 2: [4, 7], 3: [-1.8, 7] };
   for (const from of ['D1', 'D2'] as const) for (const to of ['1', '2', '3'] as const) for (const [a, b] of [[from, to], [to, from]]) {
     const way = wayAcross(a, lonLat(ends[a]), b, lonLat(ends[b]));
     expect(way.scan).not.toBeNull();
@@ -214,6 +214,46 @@ it('climbs two flights at Trindade from line D to each other platform, past the 
   }
   // On the same platform there is nothing to climb.
   expect(wayAcross('2', lonLat([4, 7]), '2', lonLat([5, 2])).scan).toBeNull();
+  // Nor between the two sides of the platform in the middle.
+  expect(wayAcross('2', lonLat(ends[2]), '3', lonLat(ends[3])).length).toBeLessThan(8);
+});
+
+/** The ends of the flights between the hall and the street on the way, by where their tops are. */
+const flights = (way: ReturnType<typeof wayOut>) => way.pts.flatMap((p, i) => {
+  const q = way.pts[i + 1];
+  if (!q || p[2] + q[2] !== FLOOR * 3) return [];
+  const [x, y] = p[2] > q[2] ? p : q;
+  return [`${p[2] < q[2] ? 'up' : 'down'} ${x > 10 ? 'one' : y < 0 ? 'main' : 'gap'}`];
+});
+
+it('takes the stairs at Trindade that people take', () => {
+  const at: Record<PlatformId, number[]> = { D1: [-28, 0], D2: [-38, 24], 1: [12.6, 7], 2: [4, 7], 3: [-1.8, 7] };
+  const across = (a: PlatformId, b: PlatformId) => flights(wayAcross(a, lonLat(at[a]), b, lonLat(at[b])));
+  for (const d of ['D1', 'D2'] as const) {
+    for (const up of ['2', '3'] as const) expect([across(d, up), across(up, d)]).toEqual([['up main'], ['down main']]);
+    expect([across(d, '1'), across('1', d)]).toEqual([['up one'], ['down one']]);
+  }
+  for (const up of ['2', '3'] as const) expect([across('1', up), across(up, '1')]).toEqual([['down one', 'up gap'], ['down gap', 'up one']]);
+  // To the buses one always leaves by the same doors.
+  const out = (p: PlatformId) => wayOut(p, lonLat(at[p]));
+  expect((['1', '2', '3', 'D1', 'D2'] as const).map((p) => flights(out(p)))).toEqual([['down one', 'up main'], [], [], ['up main'], ['up main']]);
+  for (const p of ['1', '2', '3', 'D1', 'D2'] as const) {
+    expect(out(p).pts.at(-1)!.slice(0, 2).map(Math.round)).toEqual(ENTRANCE.map(Math.round));
+    expect(out(p).scan).toBeNull();
+  }
+});
+
+it('shows the way out of Trindade to a bus, and then the rest of the walk', () => {
+  const off = through('A', [13.5, -21], [2, 60], min(0), 'off');
+  const bus = { ...(walk(min(10), min(14)) as WalkLeg), pts: [lonLat([7, 9]), lonLat(ENTRANCE), lonLat([-26, -48])] };
+  const s = scriptOf(journey(off, bus));
+  expect(acts(s).slice(-4)).toEqual(['alight', 'leave', 'walk', 'cheer']);
+  const [leave, on] = s.beats.slice(-3);
+  expect(leave.end).toBeCloseTo(on.start);
+  expect(leave.end).toBeGreaterThan(min(10));
+  expect(metres(bus.pts[1])[0]).toBeCloseTo(ENTRANCE[0]);
+  // Another way, and he comes up at the stop as elsewhere.
+  expect(acts(scriptOf(journey(off, { ...bus, pts: [lonLat([7, 9]), lonLat([30, 5])] })))).not.toContain('leave');
 });
 
 it('takes longer to change at Trindade than elsewhere, and needs no other stairs there', () => {

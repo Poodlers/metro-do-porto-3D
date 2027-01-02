@@ -6,12 +6,13 @@ import { inStreet, isBus, type LonLat, type Model, type Network } from '../share
 import { CONSISTS, DOORS, lengthOf, SIGNS } from './consist.ts';
 import { Cabin, cutPlanes, type RoomState } from './cabin.ts';
 import type { LookName } from './dots.ts';
-import { deckAt, ground, risen, standing } from './ground.ts';
+import { send } from './figures.ts';
+import { deckAt, ground, risen } from './ground.ts';
 import { BUILDINGS_FROM, hideBlocks, liftLine, pixelsPerMetre } from './map.ts';
 import { BRIDGES } from './sights.ts';
 import { Landmarks } from './landmarks.ts';
 import { sight } from './fog.ts';
-import { standOn, type Fleet, type Vehicle } from './fleet.ts';
+import { axles, type Fleet, type Vehicle } from './fleet.ts';
 import type { Stand } from '../shared/stands.ts';
 import { facing, standMeshes, type StandMeshes } from './stands.ts';
 import type { Traveller } from './traveller.ts';
@@ -115,6 +116,8 @@ export class VehicleLayer implements CustomLayerInterface {
     renderingMode: '3d',
     render: (_gl, args) => {
       if (!this.fleet) return;
+      // Nothing of the city is seen from the halls below Trindade.
+      if (risen.ready && this.traveller?.footing?.station === 'low') return;
       const { centre, unit } = this.aim(args);
       this.renderer.resetState();
       this.landmarks.draw(this.renderer, this.camera, centre, unit, this.map.getZoom(), this.reach());
@@ -377,14 +380,12 @@ export class VehicleLayer implements CustomLayerInterface {
       const batch = this.batches.get(star ? key + BARE : key);
       if (!batch) continue;
       const m = v.motion.m + s.offset * k;
-      const [front, back] = [standOn(v.path, m + s.length * 0.36 * k), standOn(v.path, m - s.length * 0.36 * k)];
+      const { front, back, highs: [fz, bz] } = axles(v, m, s.length * 0.36 * k, aside);
       const [fx, fy] = local(front);
       const [bx, by] = local(back);
       const angle = Math.atan2(fy - by, fx - bx);
-      const [fz, bz] = [standing(v, front, m + s.length * 0.36 * k), standing(v, back, m - s.length * 0.36 * k)];
       const up = (fz + bz) / 2 + 0.12;
-      // Level while somebody is seen inside, who would otherwise stand askew.
-      const slope = star?.room ? 0 : Math.atan2(fz - bz, Math.hypot(fx - bx, fy - by));
+      const slope = Math.atan2(fz - bz, Math.hypot(fx - bx, fy - by));
       // The one in a Playback fades as a whole instead.
       const under = star ? false : this.fleet!.underground(v.pattern, m) && !(risen.bridge && deckAt(back) !== null);
       const list = under ? batch.ghost : batch.solid;
@@ -393,13 +394,13 @@ export class VehicleLayer implements CustomLayerInterface {
       if (star?.room?.room.section === i) {
         // As it travels, whichever way round the section is.
         const { matrix: own } = this.cabin.group;
-        own.makeRotationZ(angle).scale(scale.set(k, k, k)).setPosition((fx + bx) / 2 + Math.sin(angle) * aside, (fy + by) / 2 - Math.cos(angle) * aside, up);
+        own.makeRotationFromEuler(tilt.set(0, -slope, angle, 'ZYX')).scale(scale.set(k, k, k)).setPosition((fx + bx) / 2, (fy + by) / 2, up);
         this.cabin.group.matrixWorldNeedsUpdate = true;
         Cabin.cut(star.room, own);
       }
       matrix.makeRotationFromEuler(tilt.set(0, s.flipped ? slope : -slope, s.flipped ? angle + Math.PI : angle, 'ZYX'));
       matrix.scale(scale.set(k, k, k));
-      matrix.setPosition((fx + bx) / 2 + Math.sin(angle) * aside, (fy + by) / 2 - Math.cos(angle) * aside, up);
+      matrix.setPosition((fx + bx) / 2, (fy + by) / 2, up);
       for (const mesh of list) mesh.setMatrixAt(index, matrix);
       if (star) this.leaves(key, star, !!s.flipped, under);
       if (!text) continue;
@@ -483,14 +484,6 @@ const PICKED: Record<Network, number> = { stcp: 1.9, unir: 1.9, tram: 1.7, metro
 /** Has these leave a mark in the stencil wherever they can be seen. */
 function mark(meshes: THREE.InstancedMesh[]): void {
   for (const { material } of meshes) Object.assign(material, { stencilWrite: true, stencilRef: 1, stencilZPass: THREE.ReplaceStencilOp });
-}
-
-/** Sends only the copies in use to the graphics card, not all there is room for. */
-function send(a: THREE.InstancedBufferAttribute, count: number): void {
-  if (!count) return;
-  a.clearUpdateRanges();
-  a.addUpdateRange(0, count * a.itemSize);
-  a.needsUpdate = true;
 }
 
 const matrix = new THREE.Matrix4();

@@ -11,8 +11,12 @@ import { SCENES } from './scenes.ts';
 import { Skaters } from './skaters.ts';
 import { Strollers } from './strollers.ts';
 import { Tourists } from './tourists.ts';
+import { PEOPLE } from './figures.ts';
+import { inBlocks, View } from './view.ts';
 import { BRIDGES, LANDMARKS, PONTE, type Landmark } from './sights.ts';
 
+/** From this zoom up one sees the cabins of the cable car move. */
+const GONDOLAS_FROM = 15.5;
 /** From this zoom up a line's colour lies on each of its two tracks. */
 const LINE_NEAR = 16.6;
 
@@ -54,6 +58,21 @@ function byLayer(shader: { vertexShader: string }): void {
     gl_Position.z -= (1.0 - color.a) * 255.0 * 1.5e-6 * gl_Position.w;`);
 }
 
+/**
+ * Parts below the ground, in the order to draw them in, before all else: an opening in the floor, and what one sees through it. The hill of
+ * the map has no holes, so where one sees an opening, how near that hill is gets forgotten. What is drawn below the ground next shows there,
+ * and nowhere else.
+ */
+const BELOW: Record<string, number> = { opening: -3, pit: -1 };
+/** First it marks where nothing is in front of the opening, and then forgets what is behind it there. */
+const MARK = { colorWrite: false, side: THREE.DoubleSide, stencilWrite: true, stencilRef: 128, stencilWriteMask: 128, stencilFuncMask: 128 };
+const marking = () => new THREE.MeshBasicMaterial({ ...MARK, stencilZPass: THREE.ReplaceStencilOp, stencilZFail: THREE.ZeroStencilOp });
+const forgetting = () => new THREE.ShaderMaterial({
+  ...MARK, stencilFunc: THREE.EqualStencilFunc, stencilZPass: THREE.ZeroStencilOp, depthFunc: THREE.AlwaysDepth,
+  vertexShader: 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: 'void main() { gl_FragDepth = 1.0; }',
+});
+
 /** Parts to look through, and how much of them one sees: the roof of a station, and a net over a roundabout. */
 const SHEER: Record<string, number> = { glass: 0.38, net: 0.62 };
 /** Metres above the ground at which the net hangs from its ring, and how far its foot swings for each metre below that. */
@@ -79,6 +98,8 @@ function spread(mesh: Ribbon['mesh'], pts: [number, number][], half: number, up:
 export class Landmarks {
   /** The bridges whose line is among those shown. They have its colour. */
   lined = new Set<string>();
+  /** Somebody or something that moves by itself was in view when they were last drawn, so they should be drawn again at once. */
+  lively = false;
   private scene = new THREE.Scene();
   private all: Standing[];
   private ribbons: Ribbon[] = [];
@@ -93,6 +114,7 @@ export class Landmarks {
   private faint = false;
   /** Only leaves how far away things are, so that of a building to look through just the nearest walls are seen. */
   private depth = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+  private view = new View();
   /** The zoom they are as wide as they should be for. */
   private widened = NaN;
 
@@ -204,13 +226,26 @@ export class Landmarks {
         // Colours are stored as square roots, to keep the dark ones apart in a byte.
         const paint = o.geometry.getAttribute('color');
         for (let i = 0; i < paint.count; i++) paint.setXYZ(i, paint.getX(i) ** 2, paint.getY(i) ** 2, paint.getZ(i) ** 2);
-        o.material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
-        o.material.onBeforeCompile = byLayer;
+        o.renderOrder = BELOW[o.name] ?? 0;
+        o.material = o.name === 'opening' ? marking() : new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+        if (o.name !== 'opening') o.material.onBeforeCompile = byLayer;
         // What the wind moves is not where its file has it. All else need not be drawn out of view.
         o.frustumCulled = o.name !== 'net';
         const sheer = SHEER[o.name];
         if (sheer) Object.assign(o.material, { transparent: true, opacity: sheer, depthWrite: false });
       });
+      const opening = scene.getObjectByName('opening');
+      if (opening instanceof THREE.Mesh) {
+        const mesh = new THREE.Mesh(opening.geometry, forgetting());
+        mesh.renderOrder = BELOW.opening + 1;
+        opening.add(mesh);
+      }
+      const large: THREE.Mesh[] = [];
+      scene.traverse((o) => o instanceof THREE.Mesh && !/^(net|cabin|line-)/.test(o.name) && !(o.name in BELOW) && !o.children.length && large.push(o));
+      for (const mesh of large) {
+        const blocks = inBlocks(mesh);
+        if (blocks.length > 1) mesh.parent!.add(...blocks).remove(mesh);
+      }
       // glTF is Y-up.
       scene.rotation.x = Math.PI / 2;
       l.lines = { near: scene.getObjectByName('line-near'), far: scene.getObjectByName('line-far') };
@@ -245,6 +280,7 @@ export class Landmarks {
 
   /** `reach` is how many metres from `centre` things can still be seen. */
   draw(renderer: THREE.WebGLRenderer, camera: THREE.Camera, centre: MercatorCoordinate, unit: number, zoom: number, reach: number): void {
+    this.lively = false;
     // They rise from the ground together with the buildings.
     const grown = grownAt(zoom);
     risen.bridge = risen.ready ? grown : 0;
@@ -263,14 +299,18 @@ export class Landmarks {
       }
       any = true;
       if (!l.asked) void this.load(l);
+      l.body.scale.set(l.larger, l.larger, l.larger * grown);
+      const view = this.view.from(camera, l.body, pixelsPerMetre(zoom));
       if (l.name === PONTE) this.tourists?.wave(zoom, performance.now() / 1000);
-      if (l.name === 'casa-da-musica') this.skaters?.skate(zoom, performance.now() / 1000);
+      if (l.name === 'casa-da-musica') this.skaters?.skate(zoom, performance.now() / 1000, view);
       if (l.name === 'gaia' && !this.calm) this.gondolas?.move(performance.now() / 1000);
-      this.strollers.get(l.name)?.walk(zoom, performance.now() / 1000);
+      this.strollers.get(l.name)?.walk(zoom, performance.now() / 1000, view);
       if (l.net && !this.calm) this.sway(l.net, performance.now() / 1000);
+      this.lively ||= !!this.strollers.get(l.name)?.lively || (!this.calm && (
+        (l.name === PONTE && !!this.tourists?.group.visible && view.sees(0, 0, 60, 210)) || (l.name === 'casa-da-musica' && !!this.skaters?.group.visible)
+        || (l.name === 'gaia' && !!this.gondolas && zoom >= GONDOLAS_FROM && view.sees(0, 0, 30, l.wide!)) || (!!l.net && view.sees(0, 0, 15, 30))));
       if (l.lines.near) l.lines.near.visible = this.lined.has(l.name) && zoom >= LINE_NEAR;
       if (l.lines.far) l.lines.far.visible = this.lined.has(l.name) && zoom < LINE_NEAR;
-      l.body.scale.set(l.larger, l.larger, l.larger * grown);
     }
     const c = MercatorCoordinate.fromLngLat(BORES_FROM);
     this.bores.position.set((c.x - centre.x) / unit, (centre.y - c.y) / unit, 0);
@@ -284,11 +324,13 @@ export class Landmarks {
       const bores = this.bores.visible;
       this.bores.visible = false;
       this.scene.overrideMaterial = this.depth;
+      camera.layers.disable(PEOPLE);
       renderer.render(this.scene, camera);
       this.scene.overrideMaterial = null;
       this.bores.visible = bores;
       for (const l of solid) l.body.visible = true;
     }
+    camera.layers.enable(PEOPLE);
     renderer.render(this.scene, camera);
   }
 }

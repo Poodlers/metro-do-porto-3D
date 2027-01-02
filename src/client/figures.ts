@@ -100,6 +100,17 @@ export function barInto({ a, b, wide, deep, side }: Bar, into: THREE.Matrix4): T
 /** Makes a ball of 1 m into another. */
 export const ballInto = ({ at: p, size }: Ball, into: THREE.Matrix4): THREE.Matrix4 => into.makeScale(size, size, size).setPosition(p);
 
+/** Sends only the first copies to the graphics card, not all there is room for. */
+export function send(a: THREE.InstancedBufferAttribute, count: number): void {
+  if (!count) return;
+  a.clearUpdateRanges();
+  a.addUpdateRange(0, count * a.itemSize);
+  a.needsUpdate = true;
+}
+
+/** People have a layer of their own, as nobody looks through them: the camera leaves it out to find the nearest walls. */
+export const PEOPLE = 1;
+
 /** As many bars and balls as some figures have. */
 export function meshes(bars: number, balls: number): { bars: THREE.InstancedMesh; balls: THREE.InstancedMesh } {
   const both = {
@@ -107,5 +118,7 @@ export function meshes(bars: number, balls: number): { bars: THREE.InstancedMesh
     balls: new THREE.InstancedMesh(new THREE.SphereGeometry(1, 9, 7), new THREE.MeshLambertMaterial(), balls),
   };
   both.bars.frustumCulled = both.balls.frustumCulled = false;
+  both.bars.layers.set(PEOPLE);
+  both.balls.layers.set(PEOPLE);
   return both;
 }

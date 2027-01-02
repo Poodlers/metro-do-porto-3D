@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { at, ballInto, barInto, meshes, person, type Bar, type Figure, type Look, type Point } from './figures.ts';
+import { at, ballInto, barInto, meshes, person, send, type Bar, type Figure, type Look, type Point } from './figures.ts';
 import { AROUND, tuna } from './tuna.ts';
+import type { View } from './view.ts';
 
 /** From this zoom up they can be made out. */
 const FROM = 16.6;
@@ -357,11 +358,20 @@ export class Strollers {
   private music: ReturnType<typeof meshes> | null = null;
   private still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   private painted = false;
+  /** What everybody's parts are painted with, and who was drawn last, in their order. */
+  private paints: { bars: Float32Array; balls: Float32Array }[];
+  private shown: number[] = [];
 
   constructor(scene: Scene) {
     this.all = people(scene);
     const one = walker(this.all[0].who, { step: 0, pace: 0, snap: 0, wave: 0, point: 0, clap: null });
     this.crowd = meshes(this.all.length * one.bars.length, this.all.length * one.balls.length);
+    const colours = (parts: { color: string }[]) => Float32Array.from(parts.flatMap(({ color }) => paint.set(color).toArray()));
+    this.paints = this.all.map(({ who }) => {
+      const { bars, balls } = walker(who, { step: 0, pace: 0, snap: 0, wave: 0, point: 0, clap: null });
+      return { bars: colours(bars), balls: colours(balls) };
+    });
+    for (const mesh of [this.crowd.bars, this.crowd.balls]) mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(mesh.count * 3), 3);
     this.bands = scene.bands.map(({ at: [x, y], towards, tuna }) => ({ tuna, at: [x, y], facing: Math.atan2(towards[1] - y, towards[0] - x), z: scene.high(x, y) }));
     this.group.add(this.crowd.bars, this.crowd.balls);
     if (this.bands.length) {
@@ -389,27 +399,49 @@ export class Strollers {
     });
   }
 
-  /** `seconds` is any clock that runs. */
-  walk(zoom: number, seconds: number): void {
+  /** Was anybody drawn who moves? */
+  get lively(): boolean {
+    return this.group.visible && !this.still && (this.shown.length > 0 || !!this.music?.bars.visible);
+  }
+
+  /** `seconds` is any clock that runs. Only who is in `view` moves and is drawn. */
+  walk(zoom: number, seconds: number, view: View): void {
     this.group.visible = zoom >= FROM;
-    if (!this.group.visible || (this.still && this.painted)) return;
+    if (!this.group.visible) return;
     if (this.still) seconds = 40;
     const { bars, balls } = this.crowd;
+    const shown: number[] = [];
     let [b, c] = [0, 0];
-    for (const { who, now, high } of this.all) {
+    this.all.forEach(({ who, now, high }, i) => {
       const { at: [x, y], facing, doing } = now(seconds);
+      const z = high(x, y);
+      if (!view.sees(x, y, z + 1, 1.3)) return;
+      shown.push(i);
       const pose = posed(who, doing);
-      stand.makeRotationZ(facing).scale(grow).setPosition(x, y, high(x, y));
-      if (!this.painted) {
-        const figure = walker(who, doing);
-        figure.bars.forEach((bar, i) => bars.setColorAt(b + i, paint.set(bar.color)));
-        figure.balls.forEach((ball, i) => balls.setColorAt(c + i, paint.set(ball.color)));
-      }
+      stand.makeRotationZ(facing).scale(grow).setPosition(x, y, z);
       for (const m of pose.bars) bars.setMatrixAt(b++, place.multiplyMatrices(stand, m));
       for (const m of pose.balls) balls.setMatrixAt(c++, place.multiplyMatrices(stand, m));
+    });
+    bars.count = b;
+    balls.count = c;
+    bars.visible = balls.visible = b > 0;
+    send(bars.instanceMatrix, b);
+    send(balls.instanceMatrix, c);
+    // Everybody takes the colours along to their place in the row.
+    if (shown.length !== this.shown.length || shown.some((i, k) => i !== this.shown[k])) {
+      shown.forEach((i, k) => {
+        const own = this.paints[i];
+        (bars.instanceColor!.array as Float32Array).set(own.bars, k * own.bars.length);
+        (balls.instanceColor!.array as Float32Array).set(own.balls, k * own.balls.length);
+      });
+      send(bars.instanceColor!, b);
+      send(balls.instanceColor!, c);
+      this.shown = shown;
     }
-    bars.instanceMatrix.needsUpdate = balls.instanceMatrix.needsUpdate = true;
     if (this.music) {
+      const heard = this.bands.some(({ at: [x, y], z }) => view.sees(x, y, z + 1.5, 5));
+      this.music.bars.visible = this.music.balls.visible = heard;
+      if (!heard || (this.still && this.painted)) return;
       [b, c] = [0, 0];
       for (const { figure, stand: where } of this.playing(seconds)) {
         for (const bar of figure.bars) {
@@ -422,7 +454,7 @@ export class Strollers {
         }
       }
       this.music.bars.instanceMatrix.needsUpdate = this.music.balls.instanceMatrix.needsUpdate = true;
+      this.painted = true;
     }
-    this.painted = true;
   }
 }
