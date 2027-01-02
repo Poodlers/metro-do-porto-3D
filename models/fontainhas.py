@@ -19,17 +19,17 @@ from sculpt import rng  # noqa: E402
 
 terrain.use("hill-east.json")
 # As in models/hill_east.py, which cannot run in Blender: the edge of the high ground, and how high the ledge below it is.
-FONTAINHAS = [(625, 302), (638, 301), (674, 300), (718, 297.5), (731.5, 294.5), (737.5, 308), (776, 291), (860, 255), (881, 246), (1000, 194), (1052, 171), (1110, 150)]
-LEDGE = [(634, 56), (668, 47), (870, 47), (1100, 56)]
+FONTAINHAS = [(625, 302), (638, 301), (674, 300), (718, 297.5), (731.5, 294.5), (737.5, 308), (776, 291), (860, 255), (881, 246), (1000, 194), (1052, 171), (1122, 150)]
+LEDGE = [(634, 56), (668, 47), (1200, 47)]
 WALL, WALL2, WALL3, COPING, PALE, DARK = "#7d766a", "#8c8474", "#6c665c", "#a49b88", "#b3a78f", "#26282a"
-PAVING, GRASS, RAIL, RUST, STEEL, ROCK, ROCK2, MOSS, IVY = "#e6e2da", "#a9bd86", "#e8e9e6", "#8a5a41", "#6f7478", "#a3957f", "#8d8270", "#7f8a63", "#5f7d45"
+PAVING, GRASS, RAIL, RUST, STEEL, ROCK, ROCK2, MOSS, IVY = "#e6e2da", "#cfdfc0", "#e8e9e6", "#8a5a41", "#6f7478", "#a3957f", "#8d8270", "#7f8a63", "#5f7d45"
 PAINT = ["#4fb3b0", "#e9e6df", "#d8a63a", "#5577b8", "#c8565a"]
 # The street over the wall, and the middle of the mouth with the way out of it.
 TOP = 56.0
 MOUTH, OUT = Vector((734.5, 301.3)), Vector((math.cos(math.radians(-23.4)), math.sin(math.radians(-23.4))))
 SIDE = Vector((-OUT.y, OUT.x))
 # The wall that holds the ledge up, and lower ones where the gardens of the Escarpa were.
-SHELF = [(733, 296), (776, 277.5), (793, 270.5), (858, 241.5), (874, 236), (961, 198), (1004, 180), (1052, 158)]
+SHELF = [(733, 296), (776, 277.5), (793, 270.5), (858, 241.5), (874, 236), (961, 198), (1004, 180), (1052, 158), (1119, 135)]
 TERRACES = [[(700, 281), (725, 279), (752, 266), (770, 258)], [(648, 288), (689, 288), (712, 287)], [(686, 268), (712, 264), (746, 255)], [(790, 257), (812, 249), (845, 236)], [(880, 222), (905, 209), (932, 196)]]
 
 
@@ -82,8 +82,6 @@ def high_wall(s):
     line = [(737.5, 308), *line[1:]]
     at = 0
     for a, b in steps(line, 3.0):
-        if b.x > 1075:
-            break
         z = low((a.x + b.x) / 2)
         if TOP - z < 0.6:
             break
@@ -114,12 +112,11 @@ def high_wall(s):
 
 def terraces(s):
     """The street and the Alameda, over the slope that the ground makes behind the wall."""
-    line = [(625, 302), (638, 301), (674, 300), (718, 297.5), (731.5, 294.5), (737.5, 308), *[p for p in FONTAINHAS if 738 < p[0] < 1075]]
-    back = [(625, 320), (638, 319), (674, 318.5), (715, 318), (726, 316.5), (744, 323), (784, 308), (867.5, 272), (888, 263), (1007, 211), (1052, 190)]
+    line = [p for p in FONTAINHAS if p[0] != 731.5]
+    line.insert(4, (731.5, 294.5))
+    back = [(625, 329), (638, 328), (674, 327.5), (716, 327), (733, 330), (751, 333), (787, 317), (871, 281), (892, 272), (1011, 220), (1062, 197), (1130, 177)]
     for i in range(len(line) - 1):
         a, b, c, d = line[i], line[i + 1], back[i + 1], back[i]
-        if b[0] > 1052.5:
-            break
         s.hue = PAVING
         for f in range(4):
             p = lambda u, v, g: u + (v - u) * g
@@ -136,13 +133,14 @@ def terraces(s):
         block(s, a, b, 0.6, TOP, TOP + 1.05, WALL2, rng.uniform(0.95, 1.05), out=-0.3)
         block(s, a, b, 0.8, TOP + 1.05, TOP + 1.25, COPING, out=-0.3)
     # Plane trees, in rows under which the market of Vandoma was held.
-    for x, y in [(641, 312), (653, 309), (665, 312), (677, 309), (689, 311), (701, 308), (713, 310), (725, 306), (659, 321), (683, 322), (707, 320), *[(749 + 15 * i, 308.5 - 6.45 * i) for i in range(15)]]:
+    for x, y in [(641, 312), (653, 309), (665, 312), (677, 309), (689, 311), (701, 308), (713, 310), (725, 306), (659, 321), (683, 322), (707, 320), *[(749 + 15 * i, 308.5 - 6.45 * i) for i in range(25)]]:
         terrain.tree(s, x, y, rng.uniform(7.5, 10.5), floor=street(x, y), ground=lambda *_: TOP)
 
 
-def mouth(s):
+def mouth(s, MOUTH=MOUTH, OUT=OUT):
     """A round arch for two tracks, in a front of granite between heavy piers."""
-    z = low(735)
+    SIDE = Vector((-OUT.y, OUT.x))
+    z = low(MOUTH.x)
     at = lambda a, up, out=0.0: (*(MOUTH + SIDE * a + OUT * out), z + up)
     half, spring, top = 4.25, 3.1, TOP - z + 0.1
     left, right = -7.2, 7.2
@@ -175,12 +173,38 @@ def mouth(s):
         block(s, MOUTH + OUT * out + SIDE * (right + 0.2), MOUTH + OUT * out + SIDE * (left - 0.2), wide, p, q, COPING if wide > 0.7 else WALL2)
 
 
+def bank_top(x):
+    """How high the land is on the side of the river, which closes over the tracks at the next tunnel."""
+    return float(np.interp(x, [985, 1050], [47.9, TOP]))
+
+
+def seminario(s):
+    """The next tunnel, under the Monte do Seminário, and the land between it and the river."""
+    mouth(s, Vector((1119.5, 142.4)), Vector((-0.995, 0.1)))
+    near = [p for p in SHELF if p[0] >= 961]
+    near[0] = (985, 188)
+    out = Vector((-0.38, -0.925))
+    s.hue = GRASS
+    for a, b in steps(near, 8.0):
+        rows = [[(*(p + out * (37 * f)), (bank_top(p.x) + 0.05) * (1 - f) + (terrain.ground(*(p + out * 37)) + 0.05) * f if f > 0.5 else max(bank_top(p.x) + 0.05 - 0.02 * f, bank_top(p.x) * (1 - f) + terrain.ground(*(p + out * 37)) * f)) for f in (0, 0.25, 0.5, 0.75, 1)] for p in (a, b)]
+        for (p, q), (u, v) in zip(zip(rows[0], rows[0][1:]), zip(rows[1], rows[1][1:])):
+            s.face([p, q, v, u])
+    # Over the tunnel the land goes on.
+    edge = [Vector(p) for p in ((1119, 177), (1119, 150), (1119.5, 142), (1119, 135), (1105, 101))]
+    for a, b in zip(edge, edge[1:]):
+        c, d = b + Vector((42, 0)), a + Vector((42, 0))
+        s.face([(*a, TOP + 0.05), (*b, TOP + 0.05), (*c, terrain.ground(*c) + 0.05), (*d, terrain.ground(*d) + 0.05)])
+
+
 def shelf(s):
     for a, b in steps(SHELF, 3.0):
         x = (a.x + b.x) / 2
-        if TOP - low(x) < 1:
-            break
         m = (a + b) / 2
+        if x > 985:
+            # Here the land is higher than the tracks on this side too, and the wall holds that.
+            courses(s, b, a, low(x) - 0.6, bank_top(x), 0, (PALE, WALL2, PALE, COPING))
+            block(s, a, b, 0.55, bank_top(x) - 0.2, bank_top(x) + 0.85, PALE, rng.uniform(0.93, 1.05), out=0.25)
+            continue
         foot = min(terrain.ground(m.x - 2, m.y - 6), low(x) - 2.5) - 1
         courses(s, a, b, foot, low(x) + 0.5, 0, (PALE, WALL2, PALE, COPING))
         block(s, a, b, 0.55, low(x) - 0.5, low(x) + 0.85, PALE, rng.uniform(0.93, 1.05), out=-0.25)
@@ -190,7 +214,7 @@ def shelf(s):
             za, zb = terrain.ground(*a), terrain.ground(*b)
             block(s, a, b, 0.8, (za - 3, zb - 3), (za + up * 0.5, zb + up * 0.5), PALE, rng.uniform(0.9, 1.06))
     # Masts of the overhead line, on the side of the river.
-    for i in range(7):
+    for i in range(8):
         f = Vector((748, 295.5)) + OUT * (46 * i)
         z = low(f.x)
         rod(s, (*(f - SIDE * 4.2), z), (*(f - SIDE * 4.2), z + 7.2), 0.13, STEEL, 6)
@@ -240,6 +264,6 @@ def boulder(s, x, y, size, hue):
     s.loft(rings, 1, tones=0.10)
 
 
-model("fontainhas", {"walls": lambda s: (high_wall(s), shelf(s)), "mouth": mouth, "terraces": terraces, "bridge": viaduct, "bank": bank}, {
-    "mouth": ((790, 262, 60), (737, 303, 50), 55, (1000, 760)), "air": ((860, 130, 130), (790, 280, 48), 50, (1300, 860)), "along": ((722, 290, 62), (860, 240, 50), 62, (1100, 760)),
+model("fontainhas", {"walls": lambda s: (high_wall(s), shelf(s)), "mouth": lambda s: (mouth(s), seminario(s)), "terraces": terraces, "bridge": viaduct, "bank": bank}, {
+    "mouth": ((790, 262, 60), (737, 303, 50), 55, (1000, 760)), "air": ((860, 130, 130), (790, 280, 48), 50, (1300, 860)), "along": ((722, 290, 62), (860, 240, 50), 62, (1100, 760)), "east": ((1030, 120, 85), (1110, 148, 50), 60, (1000, 760)),
 }, soft=0.45)

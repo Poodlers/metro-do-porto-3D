@@ -45,9 +45,9 @@ ROADS = [
 ]
 
 # The edge of the high ground over the railway at Fontainhas: round the terrace of the Alameda, over the mouth of the tunnel, and along
-# Rua de Gomes Freire. Below it the tracks lie on a ledge in the cliff, which is as high as the second line says for metres east.
-FONTAINHAS = [(625, 302), (638, 301), (674, 300), (718, 297.5), (731.5, 294.5), (737.5, 308), (776, 291), (860, 255), (881, 246), (1000, 194), (1052, 171), (1110, 150)]
-LEDGE = [(634, 56), (668, 47), (870, 47), (1100, 56)]
+# Rua de Gomes Freire to the next tunnel. Below it the tracks lie on a ledge in the cliff, level all the way.
+FONTAINHAS = [(625, 302), (638, 301), (674, 300), (718, 297.5), (731.5, 294.5), (737.5, 308), (776, 291), (860, 255), (881, 246), (1000, 194), (1052, 171), (1122, 150)]
+LEDGE = 47
 
 
 def along(line, every=6.0):
@@ -85,8 +85,9 @@ def smoothed(high, x, y, line):
 
 
 def ledge(high, x, y):
-    """Cuts the ledge at Fontainhas into the bank."""
-    m, px, py = along(FONTAINHAS, 2.0)
+    """Cuts the ledge at Fontainhas into the bank. It is so wide that no corner of the grid beside the tracks is higher or lower than
+    they are; models/fontainhas.py covers what is too low behind its walls."""
+    _, px, py = along(FONTAINHAS, 2.0)
     way = np.stack([np.gradient(px), np.gradient(py)])
     d2, k = np.full(x.shape, 1e12), np.zeros(x.shape, int)
     for i, (a, b) in enumerate(zip(px, py)):
@@ -94,13 +95,10 @@ def ledge(high, x, y):
         k, d2 = np.where(q < d2, i, k), np.minimum(d2, q)
     far = np.sqrt(d2)
     north = way[0][k] * (y - py[k]) - way[1][k] * (x - px[k]) > 0
-    low = np.interp(px[k], *zip(*LEDGE))
-    ends = (k > 0) & (k < len(px) - 1) & (far < 45)
-    # The tracks lie level, and the cliff falls from there.
-    wide = np.interp(px[k], [726, 744], [4, 15])
-    below = np.where(far < wide, low, np.minimum(high, low - 0.5 * (far - wide)))
-    above = low + (high - low) * smooth(far / 14)
-    return np.where(ends, np.where(north, np.where(far < 14, np.minimum(high, above), high), np.where(x > 744, below, np.minimum(high, below))), high)
+    low = np.interp(px[k], [634, 668], [56, LEDGE])
+    # Under the terrace of the Alameda there is only the cliff.
+    wide = np.where(north, 15, np.interp(px[k], [726, 744], [4, 24]))
+    return np.where(k > 0, low + (high - low) * smooth((far - wide) / 11), high)
 
 
 def main():
