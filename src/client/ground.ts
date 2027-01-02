@@ -13,7 +13,7 @@ import UP_THE_RIVER from './spans.json';
 /** The map is flat, but for the hills at both ends of the bridges over the Douro. This is how high things stand, in metres. */
 
 /** How far have the hills and the bridges risen, from 0 to 1? And are their models there? Until then everything stays flat, as neither looks right without the other. */
-export const risen = { hill: 0, bridge: 0, ready: false };
+export const risen: { hill: number; bridge: number; ready: boolean; /** While a hall of Trindade is shown, how high its model stands, and with it all that is inside. */ hall: number | null } = { hill: 0, bridge: 0, ready: false, hall: null };
 
 const RAD = Math.PI / 180;
 const NORTH = 111_200;
@@ -168,6 +168,7 @@ export function boreAt(path: Path, m: number): number | null {
 
 /** How high a Vehicle stands at a place, `m` metres along its path. */
 export function standing(v: { network: Network; path?: Path }, p: LonLat, m?: number): number {
+  if (risen.hall !== null && v.network === 'metro') return risen.hall;
   const bore = risen.hill && v.path && m !== undefined ? boreAt(v.path, m) : null;
   if (bore !== null) return bore * risen.hill;
   const deck = deckUnder(v, p, m);

@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { risen, standing } from '../src/client/ground.ts';
 import { axles, standOn, type Vehicle } from '../src/client/fleet.ts';
 import { bearing, distance, Path } from '../src/shared/geo.ts';
 import type { LonLat } from '../src/shared/types.ts';
@@ -39,4 +40,12 @@ test('A bus at the kerb is moved to its right, as far as asked', () => {
   const [plain, kerb] = [0, 5].map((aside) => axles(v, 300, 4, aside));
   expect(distance(plain.front, kerb.front)).toBeCloseTo(5, 1);
   expect(bearing(plain.back, kerb.back)).toBeCloseTo(90, 0);
+});
+
+test('While the halls of Trindade are shown, the metro stands on their floor whatever the hill does', () => {
+  const metro = { network: 'metro' as const };
+  risen.hall = 4.6;
+  expect(standing(metro, [-8.6098, 41.1523], 0)).toBe(4.6);
+  risen.hall = null;
+  expect(standing(metro, [-8.6098, 41.1523], 0)).toBe(0);
 });

@@ -223,6 +223,7 @@ export class Playback {
     this.pace.end();
     this.star = null;
     this.traveller.footing = null;
+    risen.hall = null;
     this.raise(null);
     this.root.hidden = this.veil.hidden = true;
     this.ended();
@@ -825,6 +826,7 @@ export class Playback {
     const floor = footing?.station;
     if (this.jumped(moment) || (floor && this.floor && floor !== this.floor)) this.camera.cut();
     this.floor = floor;
+    risen.hall = this.hallAt(ride, footing, act, moment.part);
     this.traveller.base = this.baseOf(ride, footing, view, act);
     this.camera.look(view, moment.index + nth / 2, passed * Math.max(1, this.speed * 0.8), this.traveller.base);
     this.shown = moment.index;
@@ -858,8 +860,21 @@ export class Playback {
     return { eye, at };
   }
 
+  /** How high everything stands while a hall of Trindade is shown, or null elsewhere. A ride from or to there starts or ends at that height. */
+  private hallAt(ride: Ride | null, footing: Footing | null, act: Act, part: number): number | null {
+    const hall = ground(lonLat([0, 0]));
+    if (footing?.station) return hall;
+    if (!ride || isBus(ride.star.vehicle.network)) return null;
+    const { on, off, star: { vehicle: v } } = ride;
+    const near = act === 'sit' || act === 'gaze' ? (on.inside ? 1 : 0) : act === 'out' ? (on.inside ? 1 - ease(part) : 0) : act === 'ride' && off.inside ? ease(part, 0.86, 1) : 0;
+    if (!near) return null;
+    risen.hall = null;
+    return mix(standing(v, v.at, v.motion.m), hall, near);
+  }
+
   /** How high what is shown stands: he on his feet, or else the Vehicle, by the part of it that he is in. */
   private baseOf(ride: Ride | null, footing: Footing | null, view: View, act: Act): number {
+    if (risen.hall !== null) return risen.hall;
     const steps = act === 'board' || act === 'alight';
     if (footing && !footing.aboard && !(ride && steps)) return ground(footing.at);
     if (!ride) return ground(view.center);
