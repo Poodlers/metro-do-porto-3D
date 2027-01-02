@@ -12,6 +12,7 @@ import os
 import sys
 
 from mathutils import Vector
+from mathutils.geometry import tessellate_polygon
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from batalha import facing_up  # noqa: E402
@@ -43,11 +44,40 @@ def street(x, y):
 OUT = [(-283, 655), (-275, 649), (-265, 641), (-259, 634), (-252, 623), (-247, 602), (-245, 591), (-236, 531), (-230, 487), (-223, 446)]
 BACK = [(-277, 655), (-272, 651), (-262, 643), (-256, 636), (-249, 625), (-243, 598), (-234, 532), (-227, 487), (-220, 446)]
 SIDING = [(-275, 649), (-267, 639), (-265, 633), (-262, 622), (-258, 595), (-252, 558), (-247, 525)]
-PLATFORMS = [
-    [(-228, 505), (-219, 506), (-222, 526), (-230, 574), (-234, 574), (-237.5, 597), (-240, 597)],
-    [(-242, 525), (-239, 503), (-235.3, 503), (-248.6, 595), (-252.6, 595)],
-    [(-249.5, 524), (-254, 524), (-264.5, 594), (-260, 594)],
-]
+# Platform 1, and the one between 2 and 3, which is one floor with the hall by the square and goes round the end of the siding.
+ONE = [(-228.5, 504.6), (-219.5, 506.2), (-220.5, 512.3), (-214.4, 513.2), (-216.5, 527.7), (-222.8, 526.8), (-230, 574), (-234, 574), (-237.5, 597), (-240.6, 597)]
+ISLAND = [(-254.5, 501.2), (-234.3, 504), (-247.3, 595), (-256.6, 595), (-250.7, 558), (-245.8, 525), (-248.5, 524.5), (-260, 594), (-281.8, 590.6)]
+# How high they are.
+FLAT = LEVEL + 0.45
+
+
+def plan(x, y):
+    """From the plan in src/shared/trindade.ts, which counts from the middle of the station."""
+    return x - 242.9, y + 522.6
+
+
+# The stairs down to the hall below, as that plan has them: foot, top, half their width, and what lies side by side in them, each so far
+# left of the middle on the way up and so wide.
+STEPS, UPWARD, DOWNWARD = "steps", "up", "down"
+MAIN = (plan(-17.5, 9), plan(-14.4, -2.1), 2.95, [(STEPS, 1.65, 2.4), (DOWNWARD, -0.4, 1.0), (UPWARD, -2.1, 1.0)])
+MIDDLE = (plan(-1.7, 19.6), plan(-0.5, 10.1), 1.5, [(STEPS, 0, 2.7)])
+MIDDLE_NORTH = (plan(-1.5, 24.5), plan(-2.9, 34), 1.5, [(STEPS, 0, 2.7)])
+FIRST = (plan(13.5, 19.1), plan(14.9, 9.5), 1.7, [(DOWNWARD, 0.8, 1.0), (UPWARD, -0.8, 1.0)])
+FLIGHTS = [MAIN, MIDDLE, MIDDLE_NORTH, FIRST]
+DEEP = 5.4
+
+
+def on(flight, f, left=0.0):
+    """A place on a flight: `f` of the way up, and so far left of its middle."""
+    a, b = Vector(flight[0]), Vector(flight[1])
+    d = (b - a).normalized()
+    return a.lerp(b, f) + Vector((-d.y, d.x)) * left
+
+
+def opening(flight):
+    return [tuple(on(flight, f, left)) for f, left in ((0, flight[2]), (0, -flight[2]), (1, -flight[2]), (1, flight[2]))]
+
+
 # The wall under the Rua de Gonçalo Cristóvão, and the mouth in it: its middle, half its width, how high its sides stand and its arch rises.
 NORTH, WEST, EAST = 655.6, -289.0, -219.5
 MID, HALF, STAND, RISE = -280.2, 5.7, 1.5, 4.9
@@ -246,21 +276,21 @@ def hall(s):
             continue
         # The long front on the square. It runs from the north to the south.
         w.box(0, LEVEL + 3.3, long, 4.3, -0.3, 0, WHITE)
-        w.box(-8, LEVEL + 3.75, long - 22, 3.3, 0, 0.12, "#3f8fc4")
-        for k in range(7):
-            w.box(-long / 2 + 9 + k * 10.6, LEVEL + 3.75, 4 + 3 * (k % 2), 1.0 + 0.5 * (k % 3), 0.12, 0.14, ("#7db45a", "#94c46c", "#64a04c")[k % 3])
-        letters(s, "TRINDADE", 1.7, lambda x, y: w(x - 10, LEVEL + 4.7 + y, 0.16), WHITE)
-        emblem(s, w, long / 2 - 5.2, LEVEL + 5.4, 1.9)
+        w.box(-8.5, LEVEL + 3.5, long - 23, 3.9, 0, 0.12, "#5d4438")
+        for k in range(36):
+            w.box(-long / 2 + 3.9 + k * 2.0, LEVEL + 3.52, 0.05, 3.86, 0.12, 0.14, "#4b362c")
+        letters(s, "TRINDADE", 1.7, lambda x, y: w(x - 10, LEVEL + 4.6 + y, 0.17), "#f4efe4")
+        emblem(s, w, long / 2 - 10.5, LEVEL + 5.45, 2.08)
         n = 24
         for k in range(n):
             x = -long / 2 + long * (k + 0.5) / n
             if k in (19, 20, 21):  # the way in
                 continue
-            w.box(x, LEVEL + 0.1, long / n - 0.12, 3.1, -1.9, -1.85, PANE, rng.uniform(0.85, 1.05))
-            w.box(x - long / n / 2, LEVEL, 0.12, 3.3, -1.9, -1.78, DARK)
+            w.box(x, LEVEL + 0.1, long / n - 0.12, 3.1, -0.65, -0.6, PANE, rng.uniform(0.85, 1.05))
+            w.box(x - long / n / 2, LEVEL, 0.12, 3.3, -0.65, -0.55, DARK)
         for k in range(9):
-            p = w(-long / 2 + 3 + k * (long - 6) / 8, 0, -0.9)
-            rod(s, (p.x, p.y, LEVEL), (p.x, p.y, LEVEL + 3.4), 0.28, "#dcdad4", 10)
+            p = w(-long / 2 + 3 + k * (long - 6) / 8, 0, -0.26)
+            rod(s, (p.x, p.y, LEVEL), (p.x, p.y, LEVEL + 3.4), 0.26, "#dcdad4", 10)
     # The ways of the roof, over which its glass lies.
     for t in range(1, 16):
         a = Vector((-282.9, 591.4)).lerp(Vector((-255, 500.3)), t / 16)
@@ -268,43 +298,197 @@ def hall(s):
         mid = (a + b) / 2
         s.hue = "#d9d6ce"
         s.box((mid.x, mid.y, ROOF - 0.55), ((b - a).length - 0.6, 0.35, 0.5), math.atan2(b.y - a.y, b.x - a.x))
-    for r in PLATFORMS:
-        prism(s, r, LEVEL - 0.2, LEVEL + 0.45, "#c3c3c0")
-        # A yellow line along the edge.
-    for a, b in (((-240.4, 596), (-228.4, 506)), ((-248.3, 594), (-235.8, 505)), ((-252.3, 594), (-242.4, 527)), ((-259.9, 593), (-249.9, 526))):
+    for ring, flights in ((ONE, [FIRST]), (ISLAND, [MAIN, MIDDLE, MIDDLE_NORTH])):
+        s.hue = "#c3c3c0"
+        for a, b in zip(ring, ring[1:] + ring[:1]):
+            s.face([(*a, LEVEL - 0.2), (*b, LEVEL - 0.2), (*b, FLAT), (*a, FLAT)], 0.85)
+        since = len(s.faces)
+        rings = [ring] + [opening(f) for f in flights]
+        flat = [p for one in rings for p in one]
+        for tri in tessellate_polygon([[Vector((*p, 0)) for p in one] for one in rings]):
+            s.face([(*flat[k], FLAT) for k in tri])
+        facing_up(s, since)
+    # The map draws no rails where the tunnel to the south begins, which is in here.
+    since = len(s.faces)
+    for line in (OUT, BACK):
+        a, b = (Vector(line[k]) for k in (-3, -2))
+        d = (b - a).normalized()
+        a, b = b - d * 47, b - d * 14
+        o = Vector((-d.y, d.x))
+        for lo, hi, z, hue in ((-1.75, 1.75, 0.14, "#85868a"), (-0.8, -0.66, 0.24, "#b4b8bd"), (0.66, 0.8, 0.24, "#b4b8bd")):
+            s.hue = hue
+            s.face([(*p, LEVEL + z + (0.01 if line is OUT and hi > 1 else 0)) for p in (a + o * lo, b + o * lo, b + o * hi, a + o * hi)])
+    s.hue = PAVING
+    s.face([(x, y, LEVEL + 0.1) for x, y in ((-283.2, 590), (-255.2, 499.6), (-254, 501), (-281.4, 591))])
+    facing_up(s, since)
+    # A yellow line along each edge.
+    for a, b, way in (((-240.2, 596), (-228.7, 506), 1), ((-247.1, 594), (-234.6, 506), -1), ((-256.3, 594), (-250.5, 558), 1), ((-250.5, 558), (-245.6, 526), 1), ((-259.9, 593), (-249.1, 526), -1)):
         a, b = Vector(a), Vector(b)
         d = (b - a).normalized()
-        inward = Vector((-d.y, d.x)) * (0.7 if a.x in (-240.4, -252.3) else -0.7)
+        inward = Vector((-d.y, d.x)) * 0.45 * way
         since = len(s.faces)
         s.hue = "#f0c419"
-        s.face([(*p, LEVEL + 0.48) for p in (a + inward, b + inward, b + inward * 1.5, a + inward * 1.5)])
+        s.face([(*p, FLAT + 0.03) for p in (a + inward, b + inward, b + inward * 1.5, a + inward * 1.5)])
         facing_up(s, since)
-    for k in range(6):
-        p = Vector((-250.3, 590)).lerp(Vector((-240.2, 515)), k / 5)
-        rod(s, (*p, LEVEL + 0.4), (*p, ROOF - 0.3), 0.42, "#e4e2dc", 12)
-        p = Vector((-262.2, 590)).lerp(Vector((-252, 527)), k / 5)
-        s.hue = DARK
-        s.box((p.x - 0.6, p.y, LEVEL + 0.45), (0.5, 2.2, 0.5), 0.15)
-        s.hue = BLUE
-        s.box((p.x, p.y + 3, LEVEL + 3.2), (0.14, 2.6, 0.5), 0.15)
-        rod(s, (p.x, p.y + 3, LEVEL + 3.6), (p.x, p.y + 3, ROOF - 0.3), 0.04, STEEL, 4)
-    # The floor between the square and the platforms, with the stairs down to line D.
-    lay(s, [(-281, 590), (-264.6, 592.6), (-254.2, 524.5), (-238.5, 503.2), (-254.5, 501)][::-1], LEVEL + 0.12, "#a9a9a6")
-    for y in (575, 552, 529):
-        x = -271.5 + (575 - y) * 0.31
-        s.hue = "#22272b"
-        s.box((x, y, LEVEL + 0.1), (3.0, 9, 0.06), 0.15)
-        for k in range(8):
-            s.hue = "#8f9296"
-            s.box((x, y - 3.9 + k * 1.1, LEVEL + 0.17), (2.8, 0.35, 0.03), 0.15, 1 - k * 0.07)
+    # Round columns with screens on them, and rows of lamps over the platforms.
+    for x, y in ((-250.9, 591), (-248.8, 580.6), (-246.3, 564.6), (-242.8, 544.4), (-240.5, 514.6)):
+        rod(s, (x, y, FLAT - 0.05), (x, y, ROOF - 0.3), 0.42, "#e4e2dc", 14)
         for e in (-1, 1):
-            s.hue = STEEL
-            s.box((x + e * 1.6, y, LEVEL + 0.12), (0.12, 9, 1.0), 0.15)
+            s.hue = "#20262c"
+            s.box((x + 0.1 * e, y + 0.5 * e, LEVEL + 3.1), (1.5, 0.12, 0.85), 0.15)
+            s.hue = "#8fd0e8"
+            s.box((x + 0.1 * e, y + 0.57 * e, LEVEL + 3.17), (1.35, 0.03, 0.7), 0.15)
+    for a, b in (((-253.6, 591), (-242.6, 522)), ((-249.0, 591), (-237.6, 512)), ((-238.9, 591), (-228.2, 512))):
+        a, b = Vector(a), Vector(b)
+        for k in range(14):
+            p = a.lerp(b, (k + 0.5) / 14)
+            s.hue = "#fffdf4"
+            s.box((p.x, p.y, ROOF - 0.95), (0.22, 4.2, 0.1), math.atan2(b.x - a.x, a.y - b.y))
+    indoors(s)
+    for flight in FLIGHTS:
+        rails(s, flight)
+
+
+def railing(flight):
+    """The sides of an opening that have a railing of glass: all but the one where its top is."""
+    a, b, c, d = opening(flight)
+    return [(b, a), (c, b), (a, d)]
+
+
+def rails(s, flight):
+    for a, b in railing(flight):
+        if flight is FIRST and a == opening(flight)[2]:
+            # Here it is a wall with tiles.
+            a, b = Vector(a), Vector(b)
+            mid = (a + b) / 2
+            s.hue = "#cfe3db"
+            s.box((mid.x, mid.y, FLAT), ((b - a).length + 1.2, 0.18, 1.15), math.atan2(b.y - a.y, b.x - a.x))
+            continue
+        rod(s, (*a, FLAT + 1.08), (*b, FLAT + 1.08), 0.04, STEEL, 5)
+        for p in (a, b):
+            rod(s, (*p, FLAT), (*p, FLAT + 1.08), 0.045, STEEL, 5)
+    d = (Vector(flight[1]) - Vector(flight[0])).normalized()
+    turn = math.atan2(d.y, d.x)
+    for kind, left, wide in flight[3]:
+        top = on(flight, 1, left) + d * 0.12
+        if kind == STEPS:
+            s.hue = "#f0c419"
+            s.box((top.x, top.y, FLAT), (0.14, wide, 0.03), turn)
+            continue
+        # The plate one steps onto, and the black handrails that come round to it.
+        plate = top + d * 0.5
+        s.hue = "#8b9094"
+        s.box((plate.x, plate.y, FLAT), (1.1, wide, 0.03), turn)
+        for e in (-1, 1):
+            at = on(flight, 1, left + e * (wide / 2 + 0.07))
+            line = [at - d * 0.1 + d * x for x in (0, 0.95, 1.12, 0.95)]
+            tube(s, [(*p, FLAT + z) for p, z in zip(line, (0.93, 0.93, 0.6, 0.25))], 0.06, "#1b1d20", 5)
+            foot = at + d * 0.45
+            s.hue = "#9aa0a5"
+            s.box((foot.x, foot.y, FLAT), (1.0, 0.13, 0.26), turn)
+
+
+def indoors(s):
+    """What stands in the hall: the shop for tickets over the stairs, the wall behind platform 3, posts to hold one's card to, machines, and the end of the siding."""
+    shop = [plan(-21.3, 9.6), plan(-10.9, 9.6), plan(-10.9, 21), plan(-23.3, 21)]
+    prism(s, shop, FLAT, FLAT + 3.5, "#dfe2e2")
+    w, long = side_of(s, shop[0], shop[1])
+    w.box(0, FLAT + 0.8, long - 0.3, 2.5, 0, 0.06, "#1d4f93")
+    w.box(0, FLAT + 0.9, long - 0.8, 1.3, 0.06, 0.1, "#9cc3d6")
+    letters(s, "andante", 0.62, lambda x, y: w(x, FLAT + 2.42 + y, 0.12), WHITE)
+    w, long = side_of(s, shop[1], shop[2])
+    w.box(0, FLAT + 0.7, long - 1.5, 2.1, 0, 0.06, "#9cc3d6")
+    # Rooms between platform 3 and the square. Their wall has benches, and the name of the station.
+    rooms = [shop[2], plan(-13.6, 36), plan(-20, 69.2), (-280.6, 589.8), shop[3]]
+    prism(s, rooms, FLAT, FLAT + 3.4, "#d3d4d0")
+    for a, b in zip(rooms, rooms[1:3]):
+        w, long = side_of(s, a, b)
+        n = round(long / 8)
+        for k in range(n):
+            u = long * ((k + 0.5) / n - 0.5)
+            if k % 2:
+                w.box(u, FLAT + 2.1, 2.9, 0.55, 0, 0.08, "#17305e")
+                letters(s, "Trindade", 0.27, lambda x, y: w(x + u, FLAT + 2.24 + y, 0.1), WHITE)
+            else:
+                w.box(u, FLAT + 0.9, 3.4, 1.9, 0, 0.06, ("#b9c95a", "#d8743a", "#4f93b8")[k // 2 % 3])
+            s.hue = DARK
+            p = w(u, 0, 0.45)
+            s.box((p.x, p.y, FLAT), (2.4, 0.5, 0.48), math.atan2(w.along.y, w.along.x))
+    for k in range(5):
+        x = -9.2 + 2.8 * k
+        x, y = plan(x, -5.2 + (x + 9.2) * 0.12)
+        s.hue = "#8d9398"
+        s.box((x, y, FLAT), (0.18, 0.14, 1.1))
+        s.hue = "#f5c518"
+        s.box((x, y, FLAT + 0.95), (0.3, 0.26, 0.42))
+    for x in (-7.7, -5.5, -3.2, 0.2):
+        x, y = plan(x, -17.2 + (x + 7.7) * 0.15)
+        s.hue = "#1c2a6b"
+        s.box((x, y, FLAT), (0.95, 0.6, 1.9), 0.15)
+        s.hue = "#9fd8ff"
+        s.box((x - 0.05, y + 0.31, FLAT + 1.1), (0.5, 0.04, 0.4), 0.15)
+    x, y = plan(-4.1, 3.9)
+    s.hue = "#e8661b"
+    s.box((x, y, LEVEL), (2.0, 0.6, 1.25), 0.1)
+    # The sign over the stairs.
+    a, b = plan(-17.4, -4.2), plan(-10.8, -3.2)
+    w, long = side_of(s, a, b)
+    w.box(0, FLAT + 3.1, long, 0.68, -0.05, 0.05, "#eceeed")
+    for k, hue in enumerate(("#199fda", "#c63920", "#a3be31", "#ee731c")):
+        w.disc(-long / 2 + 0.5 + k * 1.5, FLAT + 3.61, 0.13, 0.05, 0.07, hue, 10)
+    for k, hue in enumerate(("#ebbc14", "#ebbc14", "#736eb0")):
+        w.disc(-long / 2 + 0.5 + k * 2.2, FLAT + 3.27, 0.13, 0.05, 0.07, hue, 10)
+
+
+def holes(s):
+    """Where one looks down the stairs. The map lets one see through its hill there: see src/client/landmarks.ts."""
+    since = len(s.faces)
+    for flight in FLIGHTS:
+        lay(s, opening(flight), FLAT + 0.005, WHITE)
+    facing_up(s, since)
+
+
+def pits(s):
+    """The stairs themselves, below the ground."""
+    low = FLAT - DEEP
+    n = 24
+    for flight in FLIGHTS:
+        half = flight[2]
+        a, b, c, d = opening(flight)
+        for p, q, hue in ((a, d, "#dcdfdc"), (c, b, "#d2d6d4"), (b, a, "#c9cdcb")):
+            for k in range(6):
+                s.hue = hue if k > 2 or p != b else "#5c6062"
+                s.face([(*p, low + DEEP * k / 6), (*q, low + DEEP * k / 6), (*q, low + DEEP * (k + 1) / 6), (*p, low + DEEP * (k + 1) / 6)], 0.62 + 0.4 * k / 6)
+        bar = lambda f, left, z: (*on(flight, f, left), low + DEEP * f + z)
+        s.hue = "#5d6164"
+        s.face([bar(0, half, -0.25), bar(0, -half, -0.25), bar(1, -half, -0.25), bar(1, half, -0.25)], 0.7)
+        for kind, left, wide in flight[3]:
+            l, r = left + wide / 2, left - wide / 2
+            for k in range(n):
+                f, g = k / n, (k + 1) / n
+                z = low + DEEP * g - (0 if k < n - 1 else 0.02)
+                light = 0.6 + 0.45 * g
+                s.hue = "#8a8e91" if kind == STEPS else "#50555a"
+                s.face([(*on(flight, f, l), z), (*on(flight, f, r), z), (*on(flight, g, r), z), (*on(flight, g, l), z)], light)
+                s.hue = "#6b6f72" if kind == STEPS else "#33373b"
+                s.face([(*on(flight, f, l), z - DEEP / n), (*on(flight, f, r), z - DEEP / n), (*on(flight, f, r), z), (*on(flight, f, l), z)], light)
+            for e in (-1, 1):
+                at = left + e * (wide / 2 + (0.07 if kind != STEPS else -0.06))
+                rod(s, bar(0, at, 0.93), bar(0.99, at, 0.93), 0.06 if kind != STEPS else 0.035, "#1b1d20" if kind != STEPS else STEEL, 5)
+                if kind != STEPS:
+                    s.hue = "#9aa0a5"
+                    s.face([bar(0, at, 0), bar(1, at, 0), bar(1, at, 0.35), bar(0, at, 0.35)])
 
 
 def glass(s):
     """The roof, to be looked through: the map shows the trains under it."""
     prism(s, RING, ROOF - 0.05, ROOF + 0.2, "#e9ecec")
+    # Around the stairs, too.
+    for flight in FLIGHTS:
+        for a, b in railing(flight):
+            if flight is not FIRST or a != opening(flight)[2]:
+                s.hue = "#a9d6d0"
+                s.face([(*a, FLAT + 0.05), (*b, FLAT + 0.05), (*b, FLAT + 1.05), (*a, FLAT + 1.05)])
 
 
 def cutting(s):
@@ -406,7 +590,8 @@ def viaduct(s):
 
 if __name__ == "__main__":
     put = lambda *builds: settled(lambda s: [b(s) for b in builds], *HERE)
-    model("trindade", {"walls": put(mouth, cutting), "hall": put(hall), "square": put(square, lawn), "viaduct": put(viaduct), "glass": put(glass)}, seen({
+    model("trindade", {"walls": put(mouth, cutting), "hall": put(hall), "square": put(square, lawn), "viaduct": put(viaduct), "opening": put(holes), "pit": put(pits), "glass": put(glass)}, seen({
         "mouth": ((-246, 606, 7), (-277, 655, 4), 66, (1200, 800)), "front": ((-287, 484, 4), (-262, 530, 4), 74, (1200, 750)), "cutting": ((-229.5, 496, 4), (-222, 446, 2), 62, (1000, 800)),
+        "stairs": ((-252, 503, 14), (-253, 532, 3), 66, (1200, 900)), "island": ((-236, 520, 15), (-243, 546, 3), 62, (1200, 900)),
         "air": ((-330, 470, 75), (-255, 575, 0), 62, (1200, 950)), "north": ((-225, 575, 45), (-272, 655, 0), 60, (1200, 800)), "south": ((-205, 415, 30), (-240, 510, 0), 62, (1200, 800)),
     }, *HERE), soft=0.42)

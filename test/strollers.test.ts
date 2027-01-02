@@ -8,6 +8,7 @@ import GAIA from '../src/client/gaia.json';
 import { hanging, ROUND } from '../src/client/gondolas.ts';
 import RIBEIRA from '../src/client/ribeira.json';
 import TRINDADE from '../src/client/trindade.json';
+import { FLIGHTS, type Flight } from '../src/shared/trindade.ts';
 import SQUARE from '../src/client/batalha.json';
 import STREET from '../src/client/catarina.json';
 import { hillAt } from '../src/client/ground.ts';
@@ -198,4 +199,19 @@ test('Feet stay on the ground and do not slide', () => {
   const parts = (d: Partial<Parameters<typeof walker>[1]>, who = {}) => walker({ ...nobody, ...who }, { step: 0, pace: 0, snap: 0, wave: 0, point: 0, clap: null, ...d }).bars.length;
   expect(new Set([parts({}), parts({ snap: 1 }), parts({ clap: 1 }), parts({ wave: 1 }, { cap: '#fff', longHair: true, pack: '#fff' })]).size).toBe(1);
   for (let t = 0; t < 6; t += 0.1) for (const f of [guitarist(t), singer(t)]) for (const { a, b } of f.bars) expect(Math.min(a.z, b.z)).toBeGreaterThanOrEqual(0);
+});
+
+test('People at Trindade walk round the stairs down to the hall', () => {
+  // From the middle of the plan of its floors to that of the model.
+  const holes = [FLIGHTS.main, FLIGHTS.south, FLIGHTS.north, FLIGHTS.one].map((f: Flight) => ({ f, long: Math.hypot(f.top[0] - f.foot[0], f.top[1] - f.foot[1]) }));
+  for (const one of people(SCENES.trindade())) for (let t = 0; t < 160; t += 0.9) {
+    const { at: [x, y] } = one.now(t);
+    const [e, n] = [x + TRINDADE.start[0] + 242.9, y + TRINDADE.start[1] - 522.6];
+    for (const { f, long } of holes) {
+      const [dx, dy] = [(f.top[0] - f.foot[0]) / long, (f.top[1] - f.foot[1]) / long];
+      const along = (e - f.foot[0]) * dx + (n - f.foot[1]) * dy;
+      const aside = Math.abs((e - f.foot[0]) * dy - (n - f.foot[1]) * dx);
+      expect(along > -0.2 && along < long + 0.1 && aside < f.half + 0.2, `${e} ${n}`).toBe(false);
+    }
+  }
 });

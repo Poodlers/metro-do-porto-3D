@@ -1,7 +1,7 @@
-import { inTunnel } from '../shared/geo.ts';
+import { inTunnel, Path } from '../shared/geo.ts';
 import { motionAt, timeAt } from '../shared/motion.ts';
 import { platformsApart } from '../shared/platforms.ts';
-import { doorBy, lasting, platformAt, wayAcross } from '../shared/trindade.ts';
+import { byEntrance, doorBy, lasting, platformAt, wayAcross, wayOut } from '../shared/trindade.ts';
 import { besideDriver, inStreet } from '../shared/types.ts';
 import type { Journey, RideLeg } from './journey.ts';
 
@@ -9,7 +9,7 @@ import type { Journey, RideLeg } from './journey.ts';
  * What is going on. After boarding, he sits down, gazes out of the window, and the view goes out to the Vehicle, which
  * then rides along its line without a break. To change at a stop he goes straight across to the next Vehicle.
  */
-export type Act = 'walk' | 'greet' | 'down' | 'wait' | 'arrive' | 'board' | 'sit' | 'gaze' | 'out' | 'ride' | 'alight' | 'cross' | 'up' | 'cheer';
+export type Act = 'walk' | 'greet' | 'down' | 'wait' | 'arrive' | 'board' | 'sit' | 'gaze' | 'out' | 'ride' | 'alight' | 'cross' | 'leave' | 'up' | 'cheer';
 
 export interface Beat {
   act: Act;
@@ -99,6 +99,12 @@ export function isUnder({ pattern, stops, shape, ...ends }: RideLeg, end: 'on' |
 export function changedFrom(j: Journey, leg: number): RideLeg | null {
   const before = j.legs[leg - 1]?.kind === 'wait' ? j.legs[leg - 2] : j.legs[leg - 1];
   return before?.kind === 'ride' ? before : null;
+}
+
+/** Where he leaves Trindade after a ride for the square with the buses: metres along the walk that follows, or null if he does not go that way. */
+export function leavingBy(j: Journey, leg: number): number | null {
+  const [l, next] = [j.legs[leg], j.legs[leg + 1]];
+  return l?.kind === 'ride' && next?.kind === 'walk' && platformAt(l, 'off') ? byEntrance(next.pts) : null;
 }
 
 /** Seconds it takes to walk from the platform of one ride to that of the next. Buses and trams come to where he is. */
@@ -217,7 +223,12 @@ function write(j: Journey): Beat[] {
   const add = (act: Act, leg: number, length: number, start: number, end = start) => beats.push({ act, leg, from: 0, length, start, end });
   let ridden = 0;
   j.legs.forEach((l, i) => {
-    if (l.kind === 'walk') add('walk', i, clamp(4 + l.metres / 70, 4.5, 12), l.start, l.end);
+    if (l.kind === 'walk') {
+      // The part of it inside Trindade has been seen.
+      const seen = leavingBy(j, i - 1);
+      const share = seen === null ? 0 : seen / new Path(l.pts).length;
+      add('walk', i, clamp(4 + (l.metres * (1 - share)) / 70, 4.5, 12), l.start + (l.end - l.start) * share, l.end);
+    }
     if (l.kind !== 'ride') return;
     const before = j.legs[i - 1];
     const start = before?.kind === 'wait' ? before.start : l.start;
@@ -259,8 +270,12 @@ function write(j: Journey): Beat[] {
     add('ride', i, moving + standing(at.length - 2) * (at.length - 2), clock, there);
     beats[beats.length - 1].way = { at, clock: (x, leaving) => timeAt(l.trip, l.pattern, x, leaving) + l.shift, stretches: paced(at, moving) };
     const on = j.legs[i + 1]?.kind === 'wait' ? j.legs[i + 2] : j.legs[i + 1];
-    add('alight', i, gettingOff(l, on), there, l.end);
-    if (isUnder(l, 'off') && on?.kind !== 'ride') add('up', i, TAKES.up, l.end);
+    const seen = leavingBy(j, i);
+    add('alight', i, seen === null ? gettingOff(l, on) : TAKES.out, there, l.end);
+    if (seen !== null && on?.kind === 'walk') {
+      const platform = platformAt(l, 'off')!;
+      add('leave', i, lasting(wayOut(platform, doorBy(platform))), on.start, on.start + ((on.end - on.start) * seen) / new Path(on.pts).length);
+    } else if (isUnder(l, 'off') && on?.kind !== 'ride') add('up', i, TAKES.up, l.end);
   });
   add('cheer', j.legs.length - 1, TAKES.cheer, j.end);
   return beats;
