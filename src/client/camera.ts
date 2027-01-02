@@ -74,6 +74,15 @@ export class Camera {
     return this.now?.zoom ?? null;
   }
 
+  /** Where it is, `up` above the sea. */
+  get eye(): Spot | null {
+    if (!this.now) return null;
+    const { center, up, bearing: turn, zoom } = this.now;
+    const pitch = Math.min(MOST, Math.max(0, this.now.pitch)) * RAD;
+    const metres = 2 ** (zoomAt(1, this.high) - zoom);
+    return { at: away(center, metres * Math.sin(pitch), turn + 180), up: up + metres * Math.cos(pitch) };
+  }
+
   get high(): number {
     return this.map.getContainer().clientHeight;
   }

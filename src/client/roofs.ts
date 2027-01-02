@@ -12,10 +12,11 @@ const SLICE = 4;
 
 type Ring = LonLat[];
 
-interface Part {
+export interface Part {
   type: 'Feature';
   id: number;
-  properties: { height: number; roof: boolean; landmark: string };
+  /** `of` is the feature of the map that it was part of. */
+  properties: { height: number; roof: boolean; landmark: string; of: number };
   geometry: { type: 'Polygon'; coordinates: Ring[] };
 }
 
@@ -37,6 +38,13 @@ function breather(): () => Promise<void> | null {
     performance.now() - since < SLICE ? null : rest().then(() => {
       since = performance.now();
     });
+}
+
+/** The squares of the map that some points, and all between them, are in. */
+function* cells(pts: LonLat[]): Iterable<string> {
+  const [xs, ys] = [pts.map((p) => p[0]), pts.map((p) => p[1])];
+  const [x1, y1] = [Math.max(...xs) / CELL, Math.max(...ys) / CELL];
+  for (let x = Math.floor(Math.min(...xs) / CELL); x <= x1; x++) for (let y = Math.floor(Math.min(...ys) / CELL); y <= y1; y++) yield `${x},${y}`;
 }
 
 /** Is a point inside a polygon with holes? */
@@ -64,6 +72,8 @@ export class Roofs {
   /** Features looked at already, by tile. Reading their outlines again would take most of the time. */
   private done = new Set<string>();
   private parts = new Map<number, Part[]>();
+  /** Parts that are no roofs, by the squares of the map they reach into. */
+  private near = new Map<string, Part[]>();
   /** Parts of features with a roof or landmark in them, not yet taken to be drawn. */
   private waiting: Part[] = [];
   /** Map features with at least one roof or landmark in them. */
@@ -134,10 +144,11 @@ export class Roofs {
         this.seen.add(key);
         const roof = this.crossed(rings);
         const landmark = landmarkOf(rings);
-        const part: Part = { type: 'Feature', id: this.seen.size, properties: { height: Number(f.properties.render_height) || 6, roof, landmark }, geometry: { type: 'Polygon', coordinates: rings } };
+        const part: Part = { type: 'Feature', id: this.seen.size, properties: { height: Number(f.properties.render_height) || 6, roof, landmark, of: f.id }, geometry: { type: 'Polygon', coordinates: rings } };
         const known = this.parts.get(f.id) ?? [];
         known.push(part);
         this.parts.set(f.id, known);
+        if (!roof && !landmark) this.note(part);
         if (this.ids.has(f.id)) this.waiting.push(part);
         else if (roof || landmark) {
           this.ids.add(f.id);
@@ -147,6 +158,27 @@ export class Roofs {
       if (place) this.done.add(place);
     }
     return this.waiting.length > 0;
+  }
+
+  private note(part: Part): void {
+    const [outline] = part.geometry.coordinates;
+    for (const key of cells(outline)) {
+      const list = this.near.get(key);
+      if (list) list.push(part);
+      else this.near.set(key, [part]);
+    }
+  }
+
+  /** Buildings that may stand between two places. */
+  *along(a: LonLat, b: LonLat): Iterable<Part> {
+    for (const key of cells([a, b])) yield* this.near.get(key) ?? [];
+  }
+
+  /** Has a feature drawn in its parts from now on, as if there were a roof among them. */
+  split(id: number): void {
+    if (this.ids.has(id)) return;
+    this.ids.add(id);
+    this.waiting = this.waiting.concat(this.parts.get(id) ?? []);
   }
 
   /** The buildings, marked as `roof` or not, of the features in `ids` that were not taken before. */

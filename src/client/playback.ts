@@ -14,7 +14,7 @@ import { clockText } from './clock.ts';
 import { CONSISTS, DOORS, lengthOf, OPENINGS } from './consist.ts';
 import { h, icon } from './dom.ts';
 import { axles, standOn, type Vehicle } from './fleet.ts';
-import { deckAt, dig, ground, risen } from './ground.ts';
+import { deckAt, dig, ground, risen, standing } from './ground.ts';
 import { t } from './i18n.ts';
 import { ASIDE, type Star } from './layer.ts';
 import { pixelRatio } from './map.ts';
@@ -23,9 +23,12 @@ import { nameOver } from './planmap.ts';
 import { heightOf } from './station.ts';
 import { Traveller, type Footing, type Platform } from './traveller.ts';
 import { metresText } from './ui.ts';
+import type { Look } from './veil.ts';
 
 /** Metres before the stop at which its Vehicle is first seen. */
 const COMING = 90;
+/** Nothing is taken out of the way for a Vehicle farther off than this, in metres, nor for more of it than this to either side of its middle. */
+const [FAR, SEEN] = [260, 36];
 /** Metres he keeps from a stop's sign, and from the side of a Vehicle he waits for. */
 const BESIDE = 1.5;
 const CLEAR = 1.5;
@@ -832,6 +835,27 @@ export class Playback {
     this.show(moment);
     this.cover(moment);
     this.map.triggerRepaint();
+  }
+
+  /** From where it looks and at what, so that nothing hides that. */
+  look(): Look | null {
+    const { eye } = this.camera;
+    if (!eye) return null;
+    const { footing, base, build } = this.traveller;
+    const at: Spot[] = [];
+    if (footing) for (const up of [0.4, build.eyes * footing.size * 0.9]) at.push({ at: footing.at, up: base + footing.up + up });
+    if (this.star) {
+      const { vehicle: v, aside } = this.star;
+      const { m } = v.motion;
+      const long = Math.min(SEEN, lengthOf(v.model) / 2);
+      const middle = isBus(v.network) ? undefined : m;
+      const along = (to: number) => standOn(v.path, m + to, middle);
+      if (distance(eye.at, along(0)) < FAR) for (let to = 1 - long; to < long; to += 6) {
+        const spot = away(along(to), aside, bearing(along(to - 1), along(to + 1)) + 90);
+        at.push({ at: spot, up: standing(v, spot, m + to) + 2.2 });
+      }
+    }
+    return { eye, at };
   }
 
   /** How high what is shown stands: he on his feet, or else the Vehicle, by the part of it that he is in. */

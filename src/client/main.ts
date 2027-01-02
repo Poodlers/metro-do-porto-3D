@@ -14,8 +14,9 @@ import { PONTE, RAILWAY } from './sights.ts';
 import { HereControl, type Whereabouts } from './here.ts';
 import { language, rememberedLanguage, setLanguage, t, type Language } from './i18n.ts';
 import { boredStripes, boresOf, NETWORKS } from './lines.ts';
-import { addLayers, createMap, pixelsPerMetre, raiseHill, seeThrough, showConstruction, showNetworks, showPickedStop, showRoofs, showRoute, showRoutes } from './map.ts';
+import { addLayers, createMap, pixelsPerMetre, raiseHill, showConstruction, showNetworks, showPickedStop, showRoofs, showRoute, showRoutes } from './map.ts';
 import { Roofs } from './roofs.ts';
+import { Veil } from './veil.ts';
 import { standsOf, type Stand } from '../shared/stands.ts';
 import { Overlay } from './overlay.ts';
 import { recall, remember, words } from './storage.ts';
@@ -76,6 +77,9 @@ let layer: VehicleLayer;
 let day: Day | null = null;
 let fleet: Fleet | null = null;
 let roofs: Roofs | null = null;
+let veil: Veil;
+/** When a Playback last drew a frame. */
+let played = 0;
 let fetching = '';
 let live: Live | null = null;
 let vehicles: Vehicle[] = [];
@@ -473,9 +477,13 @@ function frame(at: number): void {
     playback.tick(at);
     // Buildings must not hide what is being shown.
     if (!layer.clear) {
-      seeThrough(map, (layer.clear = true));
-      layer.landmarks.seeThrough(true);
+      layer.clear = true;
+      veil.begin();
     }
+    const look = playback.look();
+    veil.update(roofs, look, at, Math.min(0.1, (at - played) / 1000));
+    played = at;
+    layer.landmarks.look = look;
     layer.star = playback.star;
     vehicles = playback.star ? [playback.star.vehicle] : [];
     layer.vehicles = vehicles;
@@ -562,6 +570,7 @@ async function start(): Promise<void> {
   speak(rememberedLanguage());
   for (const b of document.querySelectorAll<HTMLButtonElement>('#language button')) b.addEventListener('click', () => speak(b.value as Language));
   map = await createMap();
+  veil = new Veil(map);
   // Added last, it stands above the zoom buttons.
   map.addControl(here, 'bottom-right');
   // On a phone these buttons stand above the menu.
@@ -593,8 +602,9 @@ async function start(): Promise<void> {
     document.body.classList.remove('playing');
     planner!.names(false);
     layer.star = null;
-    seeThrough(map, (layer.clear = false));
-    layer.landmarks.seeThrough(false);
+    layer.clear = false;
+    veil.end();
+    layer.landmarks.look = null;
     placed = 0;
     planner!.frame();
   });

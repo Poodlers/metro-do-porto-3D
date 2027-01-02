@@ -4,14 +4,17 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { Path } from '../shared/geo.ts';
 import type { LonLat } from '../shared/types.ts';
 import type { Bore } from './lines.ts';
+import type { Spot } from './camera.ts';
 import { Gondolas } from './gondolas.ts';
 import { ground, levelOf, onLowerDeck, onSpan, risen, SPANS } from './ground.ts';
 import { FAINT, grownAt, pixelsPerMetre } from './map.ts';
+import { inside } from './roofs.ts';
 import { SCENES } from './scenes.ts';
 import { Skaters } from './skaters.ts';
 import { Strollers } from './strollers.ts';
 import { Tourists } from './tourists.ts';
 import { PEOPLE } from './figures.ts';
+import { AGAIN, faded, hides, LINGER, type Look } from './veil.ts';
 import { inBlocks, View } from './view.ts';
 import { BRIDGES, LANDMARKS, PONTE, type Landmark } from './sights.ts';
 
@@ -46,6 +49,9 @@ interface Standing extends Landmark {
   body: THREE.Group;
   asked: boolean;
   there: boolean;
+  /** How see-through it is, from 0 to 1, and when it last stood in the way. */
+  faint: number;
+  hid: number;
   /** The colour of a line that crosses it: up close, and from afar. */
   lines: { near?: THREE.Object3D; far?: THREE.Object3D };
   /** What the wind moves. */
@@ -110,8 +116,11 @@ export class Landmarks {
   private gondolas: Gondolas | null = null;
   private strollers = new Map<string, Strollers>();
   private calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  /** Whether one can look through those that are buildings, as through the blocks of the map. */
-  private faint = false;
+  /** From where a Playback looks and at what, for which it looks through the buildings in between. */
+  look: Look | null = null;
+  private looked = 0;
+  private drawn = 0;
+  private ray = new THREE.Raycaster();
   /** Only leaves how far away things are, so that of a building to look through just the nearest walls are seen. */
   private depth = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
   private view = new View();
@@ -123,7 +132,7 @@ export class Landmarks {
     lights: THREE.Light[],
     private loaded: (name: string) => void,
   ) {
-    this.all = LANDMARKS.map((l) => ({ ...l, body: new THREE.Group(), asked: false, there: false, lines: {} }));
+    this.all = LANDMARKS.map((l) => ({ ...l, body: new THREE.Group(), asked: false, there: false, faint: 0, hid: -Infinity, lines: {} }));
     for (const { body, turned } of this.all) body.rotation.z = (turned * Math.PI) / 180;
     this.scene.add(...lights, ...this.all.map((l) => l.body), this.bores);
   }
@@ -194,17 +203,52 @@ export class Landmarks {
     }
   }
 
-  /** Lets one look through the buildings, or not. Bridges and hills stay as they are. */
-  seeThrough(yes: boolean): void {
-    this.faint = yes;
-    for (const l of this.all) if (l.ground && !BRIDGES.includes(l.name)) this.fade(l.body);
+  /** Lets one look through those that stand before what a Playback shows, a little more in every frame. Bridges and hills stay as they are. */
+  private veil(centre: MercatorCoordinate, unit: number): void {
+    const now = performance.now();
+    const passed = Math.min(0.1, (now - this.drawn) / 1000);
+    this.drawn = now;
+    if (this.look && now - this.looked >= AGAIN) {
+      this.looked = now;
+      const { eye, at } = this.look;
+      const here = ({ at: p, up }: Spot) => {
+        const c = MercatorCoordinate.fromLngLat(p);
+        return new THREE.Vector3((c.x - centre.x) / unit, (centre.y - c.y) / unit, up);
+      };
+      const from = here(eye);
+      for (const l of this.all) {
+        if (!l.there || !l.ground || !l.body.visible || BRIDGES.includes(l.name)) continue;
+        // Inside it stays as it is, or its pillars would have it flicker.
+        const within = l.ground.some((ring) => inside(at[0]?.at ?? eye.at, [ring]));
+        if (within && l.faint) l.hid = now;
+        else if (at.some((spot) => l.ground!.some((ring) => hides([ring], Infinity, eye, spot)) && this.blocked(l, from, here(spot)))) l.hid = now;
+      }
+    }
+    for (const l of this.all) {
+      const faint = this.look ? faded(l.faint, now - l.hid < LINGER, passed) : 0;
+      if (faint === l.faint) continue;
+      l.faint = faint;
+      this.fade(l);
+    }
   }
 
-  private fade(body: THREE.Group): void {
+  private blocked(l: Standing, from: THREE.Vector3, to: THREE.Vector3): boolean {
+    const way = to.clone().sub(from);
+    this.ray.set(from, way.clone().normalize());
+    // Not the floor he stands on.
+    this.ray.far = Math.max(0, way.length() - 0.6);
+    l.body.updateMatrixWorld();
+    return this.ray.intersectObject(l.body).some(({ object }) => !(object instanceof THREE.InstancedMesh));
+  }
+
+  private fade({ body, faint }: Standing): void {
     body.traverse((o) => {
       if (!(o instanceof THREE.Mesh) || o instanceof THREE.InstancedMesh) return;
       const sheer = SHEER[o.name] ?? 1;
-      Object.assign(o.material, { transparent: this.faint || sheer < 1, opacity: this.faint ? Math.min(sheer, FAINT) : sheer, depthWrite: !this.faint && sheer === 1, needsUpdate: true });
+      const transparent = faint > 0 || sheer < 1;
+      const m = o.material as THREE.Material;
+      if (m.transparent !== transparent) m.needsUpdate = true;
+      Object.assign(m, { transparent, opacity: Math.min(sheer, 1 - (1 - FAINT) * faint), depthWrite: !faint && sheer === 1 });
     });
   }
 
@@ -256,7 +300,7 @@ export class Landmarks {
         scene.add(l.net);
       }
       l.body.add(scene);
-      if (this.faint && l.ground && !BRIDGES.includes(l.name)) this.fade(l.body);
+      if (l.faint) this.fade(l);
       const cabin = scene.getObjectByName('cabin');
       if (cabin instanceof THREE.Mesh) {
         cabin.removeFromParent();
@@ -318,19 +362,26 @@ export class Landmarks {
     this.bores.visible = risen.ready && this.bores.children.length > 0;
     any ||= this.bores.visible;
     if (!any) return;
-    if (this.faint) {
-      const solid = this.all.filter((l) => l.body.visible && (!l.ground || BRIDGES.includes(l.name)));
-      for (const l of solid) l.body.visible = false;
+    this.veil(centre, unit);
+    const faint = this.all.filter((l) => l.body.visible && l.faint);
+    const solid = this.all.filter((l) => l.body.visible && !l.faint);
+    for (const l of faint) l.body.visible = false;
+    camera.layers.enable(PEOPLE);
+    renderer.render(this.scene, camera);
+    if (faint.length) {
+      // What is solid shows through, and of these themselves just the nearest walls.
       const bores = this.bores.visible;
       this.bores.visible = false;
+      for (const l of faint) l.body.visible = true;
+      for (const l of solid) l.body.visible = false;
       this.scene.overrideMaterial = this.depth;
       camera.layers.disable(PEOPLE);
       renderer.render(this.scene, camera);
       this.scene.overrideMaterial = null;
-      this.bores.visible = bores;
+      camera.layers.enable(PEOPLE);
+      renderer.render(this.scene, camera);
       for (const l of solid) l.body.visible = true;
+      this.bores.visible = bores;
     }
-    camera.layers.enable(PEOPLE);
-    renderer.render(this.scene, camera);
   }
 }

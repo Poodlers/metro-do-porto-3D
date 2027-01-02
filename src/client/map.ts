@@ -221,6 +221,8 @@ export function addLayers(map: MapLibre, vehicles: VehicleLayer): void {
   map.addLayer(vehicles);
   // The landmarks cover the names of streets, as they are not see-through.
   map.addLayer(vehicles.city, vehicles.id);
+  // After all that is solid, which shows through it.
+  add({ id: 'buildings-faint', type: 'fill-extrusion', source: 'apart', minzoom: BUILDINGS_FROM, filter: ['!', ['get', 'roof']], paint: { ...solid(['get', 'height']), 'fill-extrusion-opacity': 0 } }, vehicles.id);
   // Trains go over the buildings and the landmarks, which would hide most of them in the centre. Stations and rails belong on top of the stripes.
   addStripes(STRIPES.filter((s) => s.sharing || s.cp), vehicles.id);
   addRails('rails-trains', vehicles.id);
@@ -309,12 +311,21 @@ export async function showRoofs(map: MapLibre, roofs: Roofs): Promise<void> {
   if (drawn !== roofs) {
     drawn = roofs;
     map.setFilter('buildings', without([]));
+    map.removeFeatureState({ source: 'apart' });
+    map.removeFeatureState({ source: 'openmaptiles', sourceLayer: 'building' });
     await apart.updateData({ removeAll: true });
   }
   const parts = roofs.take();
   for (let i = 0; i < parts.length; i += BATCH) await apart.updateData({ add: parts.slice(i, i + BATCH) });
   // Only now, so that no building is ever missing.
   map.setFilter('buildings', without(roofs.ids));
+}
+
+/** Draws the buildings of some features one by one, without the wait for all of the map that `showRoofs` brings. */
+export async function splitOff(map: MapLibre, roofs: Roofs, ids: number[]): Promise<void> {
+  for (const id of ids) roofs.split(id);
+  await (map.getSource('apart') as GeoJSONSource).updateData({ add: roofs.take() });
+  if (drawn === roofs) for (const id of ids) map.setFeatureState({ source: 'openmaptiles', sourceLayer: 'building', id }, { apart: true });
 }
 
 /**
@@ -413,7 +424,7 @@ const replaced: string[] = [];
 /** Takes the plain blocks off the map that a landmark stands for, now that it can be seen. */
 export function hideBlocks(map: MapLibre, landmark: string): void {
   replaced.push(landmark);
-  map.setFilter('buildings-apart', ['all', ['!', ['get', 'roof']], ['!', ['in', ['get', 'landmark'], ['literal', replaced]]]]);
+  for (const id of ['buildings-apart', 'buildings-faint']) map.setFilter(id, ['all', ['!', ['get', 'roof']], ['!', ['in', ['get', 'landmark'], ['literal', replaced]]]]);
   map.setFilter('roofs', ['all', ['get', 'roof'], ['!', ['in', ['get', 'landmark'], ['literal', replaced]]]]);
 }
 
@@ -430,9 +441,13 @@ export function showRoute(map: MapLibre, pts: LonLat[] | null, color = ''): void
 /** How much one sees of a building that stands before a Playback. */
 export const FAINT = 0.32;
 
-/** Buildings one can look through, or solid ones. */
-export function seeThrough(map: MapLibre, yes: boolean): void {
-  for (const id of ['buildings', 'buildings-apart']) map.setPaintProperty(id, 'fill-extrusion-opacity', yes ? FAINT : 1);
+const VEIL: ExpressionSpecification = ['coalesce', ['feature-state', 'faint'], 0];
+
+/** Whether single buildings can be made see-through. Without, they are drawn in half the time. */
+export function veilBuildings(map: MapLibre, yes: boolean): void {
+  map.setPaintProperty('buildings', 'fill-extrusion-opacity', yes ? ['case', ['boolean', ['feature-state', 'apart'], false], 0, 1] : 1);
+  map.setPaintProperty('buildings-apart', 'fill-extrusion-opacity', yes ? ['case', ['>', VEIL, 0], 0, 1] : 1);
+  map.setPaintProperty('buildings-faint', 'fill-extrusion-opacity', yes ? ['case', ['>', VEIL, 0], ['-', 1, ['*', 1 - FAINT, VEIL]], 0] : 0);
   // Up close a canopy fills the view and takes longer to draw than everything else together. At 0 it is not drawn at all.
   map.setPaintProperty('roofs', 'fill-extrusion-opacity', yes ? 0 : 0.3);
 }
