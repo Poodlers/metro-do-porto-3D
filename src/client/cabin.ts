@@ -159,7 +159,8 @@ class Driver {
     const k = this.much;
     const wave = Math.sin(time * 11) * 0.35 * k;
     this.arm.rotation.set(-1.15 * k, -0.85 * (1 - k), 0);
-    this.fore.rotation.set(-1.75 * k + wave, -0.55 * (1 - k), 0);
+    // From side to side for whoever stands beside him, which is forwards and back for the driver.
+    this.fore.rotation.set(-1.75 * k, -0.55 * (1 - k) + wave, 0);
     // Towards whoever gets on, with a nod.
     this.head.rotation.set(0, 0.10 * k * (1 + Math.sin(time * 6)), -1.0 * k);
   }
@@ -244,7 +245,7 @@ export class Cabin {
           const x = a + ((b - a) * k) / n;
           // None in front of his nose.
           if (side === near && Math.abs(x - room.window) < WINDOW_WIDE / 2 - 0.03) continue;
-          box(group, [Math.max(a, x - 0.05), Math.min(b, x + 0.05)], y, [low, high], WALL);
+          box(group, [Math.max(a, x - 0.05), Math.min(b, x + 0.05)], y, [low + 0.03, high - 0.03], WALL);
         }
       }
       for (const d of doors) if (d !== room.door || side !== near) box(group, [d - doorWide / 2, d + doorWide / 2], y, [floor, low], DARK);
@@ -309,7 +310,7 @@ export class Cabin {
     box(group, [a - 0.02, a + 0.02], [y, wide], [floor, floor + 0.78], PANEL);
     for (const px of [a, b]) box(group, [px - 0.025, px + 0.025], [y - 0.03, y + 0.03], [floor, top - 0.25], DARK);
     for (const z of [floor + 0.79, top - 0.27]) {
-      box(group, [a, b], [y - 0.025, y + 0.025], [z - 0.02, z + 0.02], DARK);
+      box(group, [a, b], [y - 0.035, y + 0.035], [z - 0.02, z + 0.02], DARK);
       box(group, [a - 0.02, a + 0.02], [y, wide], [z - 0.02, z + 0.02], DARK);
     }
     // The dashboard, and where tickets are checked.

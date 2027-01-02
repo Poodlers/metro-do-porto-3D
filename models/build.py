@@ -12,8 +12,10 @@ import os
 import sys
 
 import bpy
+from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from layers import shared  # noqa: E402
 from traveller import build_alien, build_dragon, build_traveller  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -131,7 +133,31 @@ class Section:
                 quad = [neg(end[j]), end[j], end[j + 1], neg(end[j + 1])]
                 self.face(quad if sign > 0 else quad[::-1], mat, True)
 
+    def apart(self):
+        """Of faces that look the same way from the same place, a graphics card cannot tell which is in front, and flickers between them.
+        Those built later are moved out a little, so that they are seen."""
+        planes = {}
+        for face, mat in zip(self.faces, self.mats):
+            pts = [Vector(self.verts[i]) for i in face]
+            n = sum(((a - pts[0]).cross(b - pts[0]) for a, b in zip(pts[1:], pts[2:])), Vector())
+            if n.length < 1e-6:
+                continue
+            n.normalize()
+            main = max(range(3), key=lambda k: abs(n[k]))
+            flat = [tuple(c for k, c in enumerate(p) if k != main) for p in pts]
+            triangles = [(flat[0], b, c) for b, c in zip(flat[1:], flat[2:])]
+            own = planes.setdefault(tuple(round(c, 2) + 0.0 for c in n), [])
+            start = at = n.dot(pts[0])
+            under = [d for d, other, before in own if other != mat and abs(d - at) < 0.03 and sum(shared(a, b) for a in triangles for b in before) > 1e-4]
+            while any(abs(d - at) < 0.0015 for d in under):
+                at = max(d for d in under if abs(d - at) < 0.0015) + 0.002
+            if at > start:
+                for i in face:
+                    self.verts[i] = tuple(Vector(self.verts[i]) + n * (at - start))
+            own.append((at, mat, triangles))
+
     def finish(self):
+        self.apart()
         mesh = bpy.data.meshes.new(self.name + "_mesh")
         mesh.from_pydata(self.verts, [], self.faces)
         names = sorted(set(self.mats))
@@ -505,7 +531,7 @@ def cp3400():
         glazing(s, x0, x1, 1.532, (1.95, 2.95), 1.7, "silver", 0.22)
         for x in doors:
             s.both((x - 1.25, x + 1.25), (1.46, 1.549), (0.97, 3.30), "cpyellow")
-            s.both((x - 1.12, x - 0.80), (1.46, 1.555), (0.99, 2.9), "cpred")
+            s.both((x - 1.12, x - 0.80), (1.50, 1.555), (0.99, 2.9), "cpred")
             door(s, x + 0.1, 1.552, (0.99, 3.12), 1.4, frame="cpyellow")
 
     mid = Section("mid")
