@@ -118,8 +118,12 @@ def main():
     high = np.minimum(high, 70) * (1 - even((near - 130) / 720))
     # Towards the Ponte Luís I its own hills take over.
     high *= np.where(y > 60, smooth((x - 230) / 220), np.maximum(smooth((x - 300) / 180), 0))
-    high = onto(high, x, y, GAIA, down(56, 1000), 14, 120)
-    bent = lambda m, *_: np.interp(m, [0, 60, 200, 402, 600, 860, 960, 2000], [44, 42.5, 36, 25.7, 15.5, 2.8, 0, 0])
+    # Level at General Torres (627 m along), up to where the trains come out of the tunnel there.
+    slope = down(56, 1000)
+    stop = float(slope(np.array(627.0)))
+    high = onto(high, x, y, GAIA, lambda m, *_: np.where(m < 627, slope(m), stop * (1 - even((m - 685) / 330, 0.25))), 14, 120)
+    # Level at General Torres (340 m) and at Câmara de Gaia (830 m), as platforms are.
+    bent = lambda m, *_: np.interp(m, [0, 60, 180, 275, 288, 404, 420, 560, 700, 760, 776, 2000], [44, 42.5, 33.9, 26.6, 25.9, 25.7, 24.9, 15, 4.6, 0.6, 0, 0])
     high = onto(high, x, y, LINE_D, bent, 14, 90)
     high = onto(high, x, y, INFANTE, lambda m, *_: np.interp(m, [0, 250, 480, 620, 1060], [58, 57, 54, 50, 20]), 16, 70)
     for line in FREIXO:

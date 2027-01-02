@@ -34,6 +34,14 @@ test('The deck is level, and the hills take over at both ends', () => {
   for (let x = 292; x < 690; x += 10) expect(Math.abs(hillAt([rails(292)[0], rails(x)[1]]) - hillAt([rails(292)[0], rails(x + 10)[1]]))).toBeLessThan(2.5);
 });
 
+test('Trains stand level at General Torres and at Câmara de Gaia', () => {
+  // 35 m to either side of the middle of each platform, along the tracks.
+  for (const [lon, lat, east] of [[-8.60752, 41.13394, 0.32], [-8.60614, 41.12966, 0.32]]) {
+    const high = [-35, -20, 0, 20, 35].map((m) => hillAt([lon - (m * east) / 83_800, lat + m / 111_200]));
+    expect(Math.max(...high) - Math.min(...high)).toBeLessThan(0.3);
+  }
+});
+
 test('Line D rides down to São Bento without a jump, and Aliados and the quays are flat', () => {
   for (let x = BRIDGE.ends[0]; x > -545; x -= 5) {
     const step = hillAt(rails(x)) - hillAt(rails(x - 5));

@@ -168,7 +168,7 @@ export function boreAt(path: Path, m: number): number | null {
 
 /** How high a Vehicle stands at a place, `m` metres along its path. */
 export function standing(v: { network: Network; path?: Path }, p: LonLat, m?: number): number {
-  if (risen.hall !== null && v.network === 'metro') return risen.hall;
+  if (risen.hall !== null && (v.network === 'metro' || v.network === 'cp')) return risen.hall;
   const bore = risen.hill && v.path && m !== undefined ? boreAt(v.path, m) : null;
   if (bore !== null) return bore * risen.hill;
   const deck = deckUnder(v, p, m);
