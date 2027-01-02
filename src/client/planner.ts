@@ -159,6 +159,11 @@ export class TripPlanner {
     if (this.when === 'now' || (date === now.date && Math.abs(at - now.sec) < 2 * 3600)) this.plan(true);
   }
 
+  /** The day it is about. */
+  get date(): string {
+    return this.moment().date;
+  }
+
   /** Is it about today? */
   get today(): boolean {
     return this.moment().date === inPorto(Date.now()).date;

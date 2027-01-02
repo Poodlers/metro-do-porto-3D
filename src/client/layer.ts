@@ -116,8 +116,8 @@ export class VehicleLayer implements CustomLayerInterface {
     renderingMode: '3d',
     render: (_gl, args) => {
       if (!this.fleet) return;
-      // Nothing of the city is seen from the halls below Trindade.
-      if (risen.ready && this.traveller?.footing?.station === 'low') return;
+      // Nothing of the city is seen from the halls below Trindade, nor from any other station under the ground.
+      if (this.traveller?.footing?.halt || (risen.ready && this.traveller?.footing?.station === 'low')) return;
       const { centre, unit } = this.aim(args);
       this.renderer.resetState();
       this.landmarks.draw(this.renderer, this.camera, centre, unit, this.map.getZoom(), this.reach());
@@ -306,7 +306,8 @@ export class VehicleLayer implements CustomLayerInterface {
     this.cabin.show(this.star?.room ?? null);
     if (!this.star?.room) Cabin.cut(null, matrix);
     this.fade(this.star?.solid ?? 1);
-    if (zoom >= MODELS_FROM) for (const v of this.vehicles) this.place(v, zoom, local, reach);
+    const below = !!this.traveller?.footing?.halt;
+    if (zoom >= MODELS_FROM) for (const v of this.vehicles) if (!below || v === this.star?.vehicle) this.place(v, zoom, local, reach);
     for (const b of this.batches.values()) {
       for (const [list, count] of [[b.solid, b.solids], [b.ghost, b.ghosts]] as const)
         for (const m of list) {
@@ -324,6 +325,8 @@ export class VehicleLayer implements CustomLayerInterface {
     this.renderer.resetState();
     // The city is behind everything when `clear`.
     if (this.clear) this.renderer.clearDepth();
+    // Under the ground there is no street, only what is drawn from here on.
+    if (below) this.renderer.clear();
     // Nothing is hidden when `clear`, or before the buildings rise.
     const hiding = !this.clear && zoom >= BUILDINGS_FROM;
     for (const { solid, faded } of this.through) {
@@ -468,6 +471,7 @@ export class VehicleLayer implements CustomLayerInterface {
       mesh.position.set((at.x - centre.x) / unit, (centre.y - at.y) / unit, 0);
     }
     // Inside Trindade there are signs of its own, and this one would stand on the stairs.
+    if (this.traveller?.footing?.halt) for (const { mesh } of parts) mesh.visible = false;
     if (this.traveller?.footing?.station) for (const { mesh } of this.signs.metro) mesh.visible = false;
   }
 }

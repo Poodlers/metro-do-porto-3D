@@ -1,8 +1,9 @@
 import { expect, it } from 'vitest';
 import { motionAt } from '../src/shared/motion.ts';
 import type { Journey, Leg, RideLeg, Spot, WalkLeg } from '../src/planner/journey.ts';
-import { isUnder, scriptOf, type Act, type Script } from '../src/planner/script.ts';
-import { ENTRANCE, FLOOR, lonLat, metres, platformAt, inSight, progressOn, trailing, lasting as lastingOn, wayAcross, wayOut, type PlatformId } from '../src/shared/trindade.ts';
+import { isHalt, isUnder, minutesTo, scriptOf, type Act, type Script } from '../src/planner/script.ts';
+import { wayUp } from '../src/client/underground.ts';
+import { ENTRANCE, FLOOR, leavingFrom, lonLat, metres, platformAt, inSight, progressOn, trailing, lasting as lastingOn, wayAcross, wayOut, type PlatformId } from '../src/shared/trindade.ts';
 
 const spot = (name: string): Spot => ({ name, at: [-8.6, 41.15] });
 const walk = (start: number, end: number): Leg => ({ kind: 'walk', start, end, from: spot('a'), to: spot('b'), metres: (end - start) * 1.3, pts: [[-8.6, 41.15], [-8.59, 41.15]] });
@@ -39,7 +40,7 @@ it('goes down to an underground stop, and comes up from one', () => {
   const s = scriptOf(journey(walk(min(0), min(4)), wait(min(4), min(7)), ride(min(7), min(20), [[400, 600]]), walk(min(20), min(23))));
   expect(acts(s)).toEqual(['walk', 'greet', 'down', 'wait', 'arrive', 'board', 'sit', 'gaze', 'out', 'ride', 'alight', 'walk', 'cheer']);
   const both = scriptOf(journey(ride(min(7), min(20), [[2900, 3100]]), walk(min(20), min(23))));
-  expect(acts(both)).toEqual(['greet', 'arrive', 'board', 'sit', 'gaze', 'out', 'ride', 'alight', 'up', 'walk', 'cheer']);
+  expect(acts(both)).toEqual(['greet', 'arrive', 'board', 'sit', 'gaze', 'out', 'ride', 'alight', 'climb', 'up', 'walk', 'cheer']);
 });
 
 it('runs the clock from the start of the Journey to its end, never backwards', () => {
@@ -287,4 +288,38 @@ it('walks on as soon as he is out, without waiting for the doors', () => {
   const change = scriptOf(journey(ride(min(7), min(20)), wait(min(20), min(26)), ride(min(26), min(40))));
   expect(lasting(change, 'alight')).toBeLessThan(2.3);
   expect(lasting(change, 'alight', 1)).toBeGreaterThan(3);
+});
+
+it('shows the one station under the ground everywhere but at Trindade and in the open', () => {
+  const at = (name: string, tunnels: [number, number][]) => ({ ...calling(NINE, 2, 2, [name], 'D'), shape: { pts: [], tunnels } });
+  expect(isHalt(at('Bolhão', [[0, 900]]), 'on')).toBe(true);
+  expect(isHalt(at('Trindade', [[0, 900]]), 'on')).toBe(false);
+  expect(isHalt(at('Santo Ovídio', []), 'on')).toBe(false);
+});
+
+it('climbs the stairs of a station at either end, all the way up', () => {
+  for (const end of [1, -1] as const) {
+    const way = wayUp([4, 0], end);
+    const [, y, up] = way.at(way.length);
+    expect(up).toBeCloseTo(FLOOR);
+    expect(Math.sign(y)).toBe(end);
+  }
+});
+
+it('counts the minutes down to none as the metro comes in', () => {
+  expect([300, 200, 86, 85, 26, 25, 0, -9].map((left) => minutesTo(NINE, NINE - left))).toEqual([5, 3, 2, 1, 1, 0, 0, 0]);
+});
+
+it('knows when metros leave from each platform of Trindade', () => {
+  const pts = [lonLat([-31, -500]), lonLat([-31, 500])];
+  const pattern = (stops: string[], shape: number) => ({ ...ride(0, 1).pattern, line: 'D', shape, stops, at: [500, 900] });
+  const trip = (pattern: number, dep: number) => ({ id: `${dep}`, pattern, headsign: `to ${pattern}`, arr: [dep, dep + 60], dep: [dep, dep + 60] });
+  const stop = (name: string) => ({ id: name, name }) as never;
+  const found = leavingFrom({
+    stops: { t: stop('Trindade'), b: stop('Bolhão') }, shapes: [{ pts, tunnels: [] }, { pts: [...pts].reverse(), tunnels: [] }],
+    patterns: [pattern(['t', 'b'], 0), pattern(['t', 'b'], 1), pattern(['b', 't'], 0)], trips: [trip(0, 900), trip(0, 300), trip(1, 600), trip(2, 100)],
+  });
+  expect(found.D1).toEqual([{ at: 300, to: 'to 0' }, { at: 900, to: 'to 0' }]);
+  expect(found.D2).toEqual([{ at: 600, to: 'to 1' }]);
+  expect([found[1], found[2], found[3]]).toEqual([[], [], []]);
 });

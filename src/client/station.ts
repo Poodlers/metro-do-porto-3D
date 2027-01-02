@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CAFE, ENTRANCE, FLIGHTS, FLOOR, HALL, KIOSK, onFlight, TICKETS, VALIDATORS, type Flight, type Place } from '../shared/trindade.ts';
+import { Display, type Board } from './display.ts';
+import { CAFE, ENTRANCE, FLIGHTS, FLOOR, floorOf, HALL, KIOSK, onFlight, TICKETS, VALIDATORS, type Flight, type Place, type PlatformId } from '../shared/trindade.ts';
 import { inkOn } from './overlay.ts';
 
 type Flat = [x: number, y: number];
@@ -18,7 +19,7 @@ const [SOUTH, NORTH] = [-23, 69];
 /** The backs of its two platforms. */
 const [BACK1, BACK2] = [-26.1, -39.95];
 /** Metres from the middle of a track to the edge of its platform. */
-const EDGE = 1.42;
+export const EDGE = 1.42;
 
 /** Upstairs: the tracks of platforms 1, 2 and 3, where trains stand. */
 const TRACK1: Flat[] = [[13.5, -19], [9.7, 9], [3.6, 50], [0.2, 75]];
@@ -75,7 +76,7 @@ const SIGNS: Record<string, { front: string[][]; back: string[][] }> = {
 const COLORS: Record<string, string> = { A: '#199FDA', B: '#C63920', C: '#A3BE31', D: '#EBBC14', E: '#736EB0', F: '#EE731C' };
 
 /** Gathers shapes by what they are made of, so that all of it is drawn in a few goes. */
-class Builder {
+export class Builder {
   readonly group = new THREE.Group();
   private solids: THREE.BufferGeometry[] = [];
   private lights: THREE.BufferGeometry[] = [];
@@ -170,7 +171,7 @@ class Builder {
     this.group.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: texture, transparent: clear, depthWrite: !clear, side: clear ? THREE.DoubleSide : THREE.FrontSide })));
   }
 
-  done(): THREE.Group {
+  done(art?: THREE.Texture): THREE.Group {
     const add = (list: THREE.BufferGeometry[], m: THREE.Material) => {
       if (!list.length) return;
       for (const g of list) for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'color'].includes(k)) g.deleteAttribute(k);
@@ -180,14 +181,14 @@ class Builder {
       for (const g of list) g.dispose();
     };
     add(this.solids, new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0xffffff, emissiveIntensity: 0.03 }));
-    add(this.tiles, new THREE.MeshLambertMaterial({ vertexColors: true, map: tileArt() }));
+    add(this.tiles, new THREE.MeshLambertMaterial({ vertexColors: true, map: art ?? tileArt() }));
     add(this.lights, new THREE.MeshBasicMaterial({ vertexColors: true }));
     add(this.glass, new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.28, depthWrite: false }));
     return this.group;
   }
 }
 
-function drawing(w: number, h: number, draw: (c: CanvasRenderingContext2D) => void): THREE.CanvasTexture {
+export function drawing(w: number, h: number, draw: (c: CanvasRenderingContext2D) => void): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   [canvas.width, canvas.height] = [w, h];
   draw(canvas.getContext('2d')!);
@@ -359,8 +360,8 @@ const nameArt = () => drawing(512, 96, (c) => {
 
 const lift = (p: Place, by: number): Place => [p[0], p[1], p[2] + by];
 
-/** Steps and escalators side by side, between two walls. `roof` closes it above. */
-function flight(b: Builder, f: Flight, roof: boolean): void {
+/** Steps and escalators side by side, between two walls unless it stands free. `roof` closes it above. */
+export function flight(b: Builder, f: Flight, roof: boolean, walls = true): void {
   const { half, lanes } = f;
   const n = 32;
   const rise = FLOOR / n;
@@ -417,6 +418,7 @@ function flight(b: Builder, f: Flight, roof: boolean): void {
       b.box([lx, ly, (p ? f.top[2] : f.foot[2]) + 0.2], [0.12, 0.16, 0.07], (kind === 'up') === !p ? 0x29c46a : 0xe0263a, turn);
     }
   }
+  if (!walls) return;
   // Walls that follow the stairs, and a sloping ceiling with a light along it.
   const side = (left: number): [Place, Place] => [onFlight(f, 0, left), onFlight(f, 1, left)];
   const [l0, l1] = side(half);
@@ -454,7 +456,7 @@ function hang(b: Builder, { front: rows, back }: { front: string[][]; back: stri
   for (const s of [-0.38, 0.38]) b.box([x - fx * 0.05 + fy * wide * s, y - fy * 0.05 - fx * wide * s, up - BELOW], [0.04, 0.04, BELOW], STEEL);
 }
 
-function rails(b: Builder, line: Flat[], z: number): void {
+export function rails(b: Builder, line: Flat[], z: number): void {
   for (let i = 1; i < line.length; i++) {
     const [[ax, ay], [bx, by]] = [line[i - 1], line[i]];
     const turn = Math.atan2(by - ay, bx - ax);
@@ -479,8 +481,8 @@ const ARCH: Flat[] = [[VAULT.half, -DROP], [VAULT.half, 1.6], ...Array.from({ le
 /** Metres between its lamps. */
 const LAMPS = 12;
 
-/** A tunnel for both tracks, from its mouth at the end of the platforms to where it is too dark to see. */
-function tunnel(b: Builder, middle: Flat[]): void {
+/** A tunnel for both tracks, from its mouth at the end of the platforms to where it is too dark to see. `backs` are the walls of the station there, to the east and to the west. */
+export function tunnel(b: Builder, middle: Flat[], [east, west] = [BACK1, BACK2], box = BOX): void {
   // A ring every few metres, square to the way it goes.
   const cum = middle.map((_, i) => middle.slice(1, i + 1).reduce((sum, p, k) => sum + Math.hypot(p[0] - middle[k][0], p[1] - middle[k][1]), 0));
   const long = cum[cum.length - 1];
@@ -536,8 +538,8 @@ function tunnel(b: Builder, middle: Flat[]): void {
   const north = middle[1][1] > my;
   const outline = (by: number) => ARCH.map(([x, up]) => new THREE.Vector2(x === 0 ? 0 : x + Math.sign(x) * by, up + (up > VAULT.spring ? by : 0)));
   // Drawn facing south, and turned round for the other end.
-  const [left, right] = north ? [BACK2 - mx, BACK1 - mx] : [mx - BACK1, mx - BACK2];
-  const face = new THREE.Shape([[left, -DROP], [right, -DROP], [right, BOX], [left, BOX]].map(([x, y]) => new THREE.Vector2(x, y)));
+  const [left, right] = north ? [west - mx, east - mx] : [mx - east, mx - west];
+  const face = new THREE.Shape([[left, -DROP], [right, -DROP], [right, box], [left, box]].map(([x, y]) => new THREE.Vector2(x, y)));
   face.holes.push(new THREE.Path(outline(0)));
   const rim = new THREE.Shape([...outline(0.4), ...outline(0).reverse()]);
   const put = (shape: THREE.Shape, out: number, color: number) =>
@@ -547,7 +549,9 @@ function tunnel(b: Builder, middle: Flat[]): void {
 }
 
 /** Line D's platforms and the hall above them. */
-function downstairs(): THREE.Group {
+type Displays = Record<PlatformId, Display>;
+
+function downstairs(displays: Displays): THREE.Group {
   const b = new Builder();
   const [e1, e2] = [-31.2 + EDGE, -34.9 - EDGE];
   b.floor([[e2, SOUTH], [e1, SOUTH], [e1, NORTH], [e2, NORTH]], -DROP + 0.01, 0x54585b);
@@ -601,6 +605,11 @@ function downstairs(): THREE.Group {
     b.panel(nameArt(), 2.6, 0.5, [BACK2 + 0.03, y, 2.3], 90);
   }
   for (const y of [-12, 12, 46]) for (const x of [BACK1 - 0.35, BACK2 + 0.35]) b.box([x, y, 0.3], [0.5, 3.4, 0.14], 0xd4d7d8);
+
+  for (const y of [-6, 30, 46]) {
+    displays.D1.hang(b, 3.2, [-28, y, 2.7], 0, BOX);
+    displays.D2.hang(b, 3.2, [-38.1, y, 2.7], 0, BOX);
+  }
 
   // The hall: over the tracks it is a bridge with glass sides. Its outline runs anticlockwise; stairs come in where there is no wall.
   const z = FLOOR;
@@ -684,7 +693,7 @@ function downstairs(): THREE.Group {
 }
 
 /** Platforms 1, 2 and 3. */
-function upstairs(): THREE.Group {
+function upstairs(displays: Displays): THREE.Group {
   const b = new Builder();
   const z = TOP;
   const hole = (f: Flight): Flat[] => ([[0, f.half], [1, f.half], [1, -f.half], [0, -f.half]] as const).map(([p, left]) => onFlight(f, p, left).slice(0, 2) as unknown as Flat);
@@ -794,22 +803,26 @@ function upstairs(): THREE.Group {
   hang(b, { front: SIGNS.island.back, back: SIGNS.island.front }, 6.2, [0.6, 7.5, up], 180);
   hang(b, SIGNS.first, 5, [14.6, 6, up], 180);
   hang(b, SIGNS.out, 3.6, [-12.6, -10.4, up], 60);
+  // Across the platforms, which lean to the west.
+  for (const [id, x, y] of [['1', 14.6, -4], ['1', 11.3, 20], ['2', 4.9, -4], ['2', 1.9, 21.5], ['3', -4, 21.5]] as [PlatformId, number, number][]) displays[id].hang(b, 2.8, [x, y, z + 2.75], -8, up);
   return b.done();
 }
 
 /** The inside of Trindade, of which one floor or the other stands at the level of the street. */
 export class Trindade {
   readonly group = new THREE.Group();
+  private displays: Displays = { D1: new Display(), D2: new Display(), 1: new Display(), 2: new Display(), 3: new Display() };
   private floors: { low: THREE.Group; high: THREE.Group } | null = null;
 
-  /** `base` is how high the street is there. */
-  show(floor: 'low' | 'high' | null, base = 0): void {
+  /** `base` is how high the street is there, and `boards` what the displays over the platforms say. */
+  show(floor: 'low' | 'high' | null, base = 0, boards?: Record<PlatformId, Board>): void {
     this.group.visible = !!floor;
     if (!floor) return;
     if (!this.floors) {
-      this.floors = { low: downstairs(), high: upstairs() };
+      this.floors = { low: downstairs(this.displays), high: upstairs(this.displays) };
       this.group.add(this.floors.low, this.floors.high);
     }
+    if (boards) for (const id of Object.keys(boards) as PlatformId[]) if ((floorOf(id) === 0) === (floor === 'low')) this.displays[id].say(boards[id]);
     this.floors.low.visible = floor === 'low';
     this.floors.high.visible = floor === 'high';
     this.group.position.z = base + heightOf(floor, 0);

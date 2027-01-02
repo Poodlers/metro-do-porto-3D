@@ -13,6 +13,10 @@ const SOURCES = ['plan-walks', 'plan-rides', 'plan-stops', 'plan-names'] as cons
 const NAME_HERE = 'plan-name-here';
 const NOWHERE: FilterSpecification = ['==', ['get', 'id'], ''];
 export const nameOver = (map: MapLibre, stop: string | null) => void map.setFilter(NAME_HERE, stop ? ['==', ['get', 'id'], stop] : NOWHERE);
+/** Shows the names of the stops along a Journey, or hides them. */
+export function labels(map: MapLibre, shown: boolean): void {
+  for (const id of ['plan-names', NAME_HERE]) map.setLayoutProperty(id, 'visibility', shown ? 'visible' : 'none');
+}
 const empty = { type: 'FeatureCollection' as const, features: [] };
 
 export const PIN_COLORS: Record<End, string> = { from: '#1f9d5b', to: '#d4303b' };

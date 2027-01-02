@@ -1,6 +1,6 @@
 import type { RideLeg } from '../planner/journey.ts';
 import { Path } from './geo.ts';
-import type { LonLat } from './types.ts';
+import type { Day, LonLat, Pattern } from './types.ts';
 
 /**
  * The inside of Trindade, the one station where changing lines means changing floors: line D stops two floors down, the
@@ -182,10 +182,11 @@ const REACH = 1.6;
 /** Which platform one end of a ride is at, if that is in Trindade. */
 export function platformAt(leg: RideLeg, end: 'on' | 'off'): PlatformId | null {
   const { pattern, stops, shape } = leg;
-  const k = leg[end];
-  if (pattern.network !== 'metro' || stops[k]?.name !== 'Trindade' || shape.pts.length < 2) return null;
-  const path = new Path(shape.pts);
-  const m = pattern.at[k];
+  return stops[leg[end]]?.name === 'Trindade' ? platformOf(pattern, shape.pts, pattern.at[leg[end]]) : null;
+}
+function platformOf(pattern: Pattern, pts: LonLat[], m: number): PlatformId | null {
+  if (pattern.network !== 'metro' || pts.length < 2) return null;
+  const path = new Path(pts);
   const [, before] = metres(path.at(Math.max(0, m - 8)));
   const [, after] = metres(path.at(Math.min(path.length, m + 8)));
   const north = after > before;
@@ -193,6 +194,22 @@ export function platformAt(leg: RideLeg, end: 'on' | 'off'): PlatformId | null {
   const [x, y] = metres(path.at(m));
   // All three tracks lean to the west alike.
   return x + 0.15 * (y - 9) < 2 ? '3' : north ? '1' : '2';
+}
+
+/** When metros leave from each platform on a day, and where to, soonest first. */
+export function leavingFrom({ patterns, trips, stops, shapes }: Pick<Day, 'patterns' | 'trips' | 'stops' | 'shapes'>): Record<PlatformId, { at: number; to: string }[]> {
+  const out: Record<PlatformId, { at: number; to: string }[]> = { D1: [], D2: [], 1: [], 2: [], 3: [] };
+  const calls = patterns.map((p) => {
+    const k = p.network === 'metro' ? p.stops.findIndex((s) => stops[s]?.name === 'Trindade') : -1;
+    const from = k >= 0 && k < p.stops.length - 1 ? platformOf(p, shapes[p.shape].pts, p.at[k]) : null;
+    return from && { k, from };
+  });
+  for (const t of trips) {
+    const call = calls[t.pattern];
+    if (call) out[call.from].push({ at: t.dep[call.k], to: t.headsign });
+  }
+  for (const list of Object.values(out)) list.sort((a, b) => a.at - b.at);
+  return out;
 }
 
 export const floorOf = (p: PlatformId) => (p.startsWith('D') ? 0 : TOP);

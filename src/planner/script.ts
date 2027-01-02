@@ -9,7 +9,7 @@ import type { Journey, RideLeg } from './journey.ts';
  * What is going on. After boarding, he sits down, gazes out of the window, and the view goes out to the Vehicle, which
  * then rides along its line without a break. To change at a stop he goes straight across to the next Vehicle.
  */
-export type Act = 'walk' | 'greet' | 'down' | 'wait' | 'arrive' | 'board' | 'sit' | 'gaze' | 'out' | 'ride' | 'alight' | 'cross' | 'leave' | 'up' | 'cheer';
+export type Act = 'walk' | 'greet' | 'down' | 'wait' | 'arrive' | 'board' | 'sit' | 'gaze' | 'out' | 'ride' | 'alight' | 'climb' | 'cross' | 'leave' | 'up' | 'cheer';
 
 export interface Beat {
   act: Act;
@@ -59,12 +59,14 @@ export interface Script {
 }
 
 /** Seconds each thing takes. While he greets, boards and the like, the clock stands still. */
-const TAKES = { greet: 3, down: 2.2, arrive: 3, board: 4.2, hello: 1.4, alight: 3.6, off: 2.8, out: 1.9, cross: 2.2, over: 4.4, up: 2, cheer: 4 };
+const TAKES = { greet: 3, down: 2.2, arrive: 3, board: 4.2, hello: 1.4, alight: 3.6, climb: 4.2, off: 2.8, out: 1.9, cross: 2.2, over: 4.4, up: 2, cheer: 4 };
 /** Seconds inside, at the window and going out of it, on the first ride; and how much of that on the others. */
 const WINDOW = { sit: 1.5, gaze: 1.3, out: 1.4 };
 const AGAIN = 0.65;
 /** Seconds of the wait during which the Vehicle is seen to arrive. */
 const ARRIVING = 25;
+/** The minutes a display on the platform gives for one that leaves at `start`: none once it comes in. */
+export const minutesTo = (start: number, clock: number): number => Math.max(0, Math.ceil((start - clock - ARRIVING) / 60));
 /** How many times faster than life the Vehicle moves while he is seen inside. */
 const INSIDE = 1.3;
 /** Seconds a ride stands at each stop on the way, and at all of them together at most. */
@@ -95,6 +97,9 @@ export function isUnder({ pattern, stops, shape, ...ends }: RideLeg, end: 'on' |
   return known ? known(pattern.line) : inTunnel(shape.tunnels, pattern.at[k]);
 }
 
+/** Is it a station of the metro under the ground other than Trindade? They are all shown alike. */
+export const isHalt = (l: RideLeg, end: 'on' | 'off'): boolean => l.pattern.network === 'metro' && l.stops[l[end]]?.name !== 'Trindade' && isUnder(l, end);
+
 /** The ride before this one, if he changes from it at the same stop. */
 export function changedFrom(j: Journey, leg: number): RideLeg | null {
   const before = j.legs[leg - 1]?.kind === 'wait' ? j.legs[leg - 2] : j.legs[leg - 1];
@@ -117,7 +122,7 @@ function crossing(from: RideLeg, to: RideLeg): number {
 /** Seconds it takes to get off: until he is out, if he walks on at once, and otherwise until he is beside the sign. */
 function gettingOff(l: RideLeg, next: Journey['legs'][number] | undefined): number {
   if (next?.kind === 'ride' && crossing(l, next) && ((platformAt(l, 'off') && platformAt(next, 'on')) || isUnder(l, 'off') === isUnder(next, 'on'))) return TAKES.out;
-  if (next?.kind === 'walk' && !isUnder(l, 'off')) return TAKES.out;
+  if (isHalt(l, 'off') || (next?.kind === 'walk' && !isUnder(l, 'off'))) return TAKES.out;
   return inStreet(l.pattern.network) ? TAKES.off : TAKES.alight;
 }
 
@@ -238,7 +243,11 @@ function write(j: Journey): Beat[] {
     if (from) {
       const across = crossing(from, l);
       const indoors = platformAt(from, 'off') && platformAt(l, 'on');
-      if (!indoors && isUnder(from, 'off') && !isUnder(l, 'on')) add('up', i - (before === from ? 1 : 2), TAKES.up, start);
+      if (!indoors && isUnder(from, 'off') && !isUnder(l, 'on')) {
+        const k = i - (before === from ? 1 : 2);
+        if (isHalt(from, 'off')) add('climb', k, TAKES.climb, start);
+        add('up', k, TAKES.up, start);
+      }
       if (!indoors && !isUnder(from, 'off') && isUnder(l, 'on')) add('down', i, TAKES.down, start);
       else if (across) add('cross', i, across, start, (ready = Math.min(arriving, start + CROSSING)));
     } else {
@@ -275,7 +284,10 @@ function write(j: Journey): Beat[] {
     if (seen !== null && on?.kind === 'walk') {
       const platform = platformAt(l, 'off')!;
       add('leave', i, lasting(wayOut(platform, doorBy(platform))), on.start, on.start + ((on.end - on.start) * seen) / new Path(on.pts).length);
-    } else if (isUnder(l, 'off') && on?.kind !== 'ride') add('up', i, TAKES.up, l.end);
+    } else if (isUnder(l, 'off') && on?.kind !== 'ride') {
+      if (isHalt(l, 'off')) add('climb', i, TAKES.climb, l.end);
+      add('up', i, TAKES.up, l.end);
+    }
   });
   add('cheer', j.legs.length - 1, TAKES.cheer, j.end);
   return beats;

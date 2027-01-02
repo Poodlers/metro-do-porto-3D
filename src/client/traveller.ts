@@ -4,9 +4,11 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { LonLat } from '../shared/types.ts';
 import { AVATARS, type AvatarId } from './avatars.ts';
 import { turnTo } from './camera.ts';
-import { lonLat } from '../shared/trindade.ts';
+import { lonLat, type PlatformId } from '../shared/trindade.ts';
 import { ground as groundAt } from './ground.ts';
-import { Trindade } from './station.ts';
+import { DROP, Trindade } from './station.ts';
+import type { Board } from './display.ts';
+import { Underground, type Halt } from './underground.ts';
 
 export type Mood = 'stand' | 'walk' | 'look' | 'thumb' | 'tap' | 'watch' | 'glad' | 'cheer' | 'hello' | 'scan' | 'sit' | 'gaze';
 
@@ -33,6 +35,11 @@ export interface Footing {
   platform?: Platform;
   /** Inside Trindade: the floor that stands at the level of the street. */
   station?: 'low' | 'high';
+  /** Inside another station under the ground, and what its displays say. */
+  halt?: Halt;
+  board?: Board;
+  /** What those over the platforms of Trindade say. */
+  boards?: Record<PlatformId, Board>;
 }
 
 export interface Platform {
@@ -150,6 +157,7 @@ export class Traveller {
   private shadow: THREE.Mesh;
   private platform = new THREE.Group();
   private station = new Trindade();
+  private underground = new Underground();
   private slab = new THREE.MeshLambertMaterial({ color: 0xc9cdd0 });
   /** What is seen of him when something is in the way. */
   private behind = new THREE.MeshBasicMaterial({ color: 0xffb000, transparent: true, opacity: 0.38, depthFunc: THREE.GreaterDepth, depthWrite: false });
@@ -174,7 +182,7 @@ export class Traveller {
     const slab = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1, 1).translate(1.42, 0, 0.5), this.slab);
     const line = new THREE.Mesh(new THREE.PlaneGeometry(0.14, 1).translate(0.55, 0, 1.012), new THREE.MeshBasicMaterial({ color: 0xf5c518 }));
     this.platform.add(slab, line);
-    this.scene.add(sun, fill, sky, this.platform, this.station.group, this.stairs, this.shadow, this.body);
+    this.scene.add(sun, fill, sky, this.platform, this.station.group, this.underground.group, this.stairs, this.shadow, this.body);
   }
 
   /** Puts an Avatar on him, once it is there. He carries on with what he is doing. */
@@ -270,8 +278,11 @@ export class Traveller {
     };
     put(this.body, f.at, f.up, f.heading);
     this.body.scale.setScalar(f.size);
-    this.platform.visible = !!f.platform && !f.station;
-    this.station.show(f.station ?? null, groundAt(MIDDLE));
+    const indoors = !!f.station || !!f.halt;
+    this.platform.visible = !!f.platform && !indoors;
+    this.underground.show(f.halt ?? null, f.board);
+    if (f.halt) put(this.underground.group, f.halt.at, DROP, f.halt.heading);
+    this.station.show(f.station ?? null, groundAt(MIDDLE), f.boards);
     const middle = MercatorCoordinate.fromLngLat(MIDDLE);
     this.station.group.position.setX((middle.x - centre.x) / unit).setY((centre.y - middle.y) / unit);
     if (f.platform) {
@@ -283,23 +294,24 @@ export class Traveller {
         this.slab.needsUpdate = true;
       }
     }
-    put(this.shadow, f.at, (f.station ? f.up : Math.max(0, f.up)) + (f.stairs ? 0.07 : 0.02), 0);
+    put(this.shadow, f.at, (indoors ? f.up : Math.max(0, f.up)) + (f.stairs ? 0.07 : 0.02), 0);
     this.shadow.scale.setScalar(f.size * this.build.wide * (1 - clampHop(this.hop)));
-    const shaded = (f.up > -0.05 || !!f.station) && !f.aboard;
+    const shaded = (f.up > -0.05 || indoors) && !f.aboard;
     this.shadow.visible = shaded;
     this.stairs.visible = !!f.stairs;
     if (f.stairs) put(this.stairs, f.stairs.at, 0, f.stairs.heading);
     // The ground hides what is under it.
     ground.constant = -0.02 - this.base;
-    renderer.clippingPlanes = !f.station && (f.stairs || f.up < 0) ? [ground] : [];
+    renderer.clippingPlanes = !indoors && (f.stairs || f.up < 0) ? [ground] : [];
     if (!f.aboard) {
-      this.stairs.visible = this.shadow.visible = this.platform.visible = this.station.group.visible = false;
+      this.stairs.visible = this.shadow.visible = this.platform.visible = this.station.group.visible = this.underground.group.visible = false;
       this.scene.overrideMaterial = this.behind;
       renderer.render(this.scene, camera);
       this.scene.overrideMaterial = null;
       this.stairs.visible = !!f.stairs;
       this.shadow.visible = shaded;
-      this.platform.visible = !!f.platform && !f.station;
+      this.platform.visible = !!f.platform && !indoors;
+      this.underground.group.visible = !!f.halt;
       this.station.group.visible = !!f.station;
     }
     renderer.render(this.scene, camera);

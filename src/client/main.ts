@@ -591,7 +591,7 @@ async function start(): Promise<void> {
     play: (j) => {
       letGo();
       const known = clock.present && planner!.today ? running : [];
-      void playback!.start(j, (l) => predict(l.trip, l.pattern, known).model).then(() => { document.body.classList.add('playing'); planner!.names(true); }, (e: Error) => console.warn('No Playback', e));
+      void playback!.start(j, (l) => predict(l.trip, l.pattern, known).model, () => (day?.date === planner!.date ? Promise.resolve(day) : getDay(planner!.date))).then(() => { document.body.classList.add('playing'); planner!.names(true); }, (e: Error) => console.warn('No Playback', e));
     },
     signAt: (stop) => stands.get(stop)?.at,
     wear: (id) => playback!.wear(id),
