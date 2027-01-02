@@ -38,6 +38,8 @@ export interface Footing {
   /** Inside another station under the ground, and what its displays say. */
   halt?: Halt;
   board?: Board;
+  /** How far the station has been left behind: metres, and which way it goes. In its tunnels it gets darker, from 1 to 0. */
+  passing?: { by: number; heading: number; light: number };
   /** What those over the platforms of Trindade say. */
   boards?: Record<PlatformId, Board>;
 }
@@ -281,10 +283,17 @@ export class Traveller {
     const indoors = !!f.station || !!f.halt;
     this.platform.visible = !!f.platform && !indoors;
     this.underground.show(f.halt ?? null, f.board);
-    if (f.halt) put(this.underground.group, f.halt.at, DROP, f.halt.heading);
+    const { by, heading: goes, light } = f.passing ?? { by: 0, heading: 0, light: 1 };
+    const [east, north] = [Math.sin(goes * RAD) * by, Math.cos(goes * RAD) * by];
+    if (f.halt) {
+      put(this.underground.group, f.halt.at, DROP, f.halt.heading);
+      this.underground.group.position.x += east;
+      this.underground.group.position.y += north;
+    }
+    dim(f.halt ? this.underground.group : this.station.group, light);
     this.station.show(f.station ?? null, groundAt(MIDDLE), f.boards);
     const middle = MercatorCoordinate.fromLngLat(MIDDLE);
-    this.station.group.position.setX((middle.x - centre.x) / unit).setY((centre.y - middle.y) / unit);
+    this.station.group.position.setX((middle.x - centre.x) / unit + east).setY((centre.y - middle.y) / unit + north);
     if (f.platform) {
       put(this.platform, f.platform.at, 0, f.platform.heading);
       this.platform.scale.set(1, f.platform.long, f.platform.high);
@@ -317,6 +326,20 @@ export class Traveller {
     renderer.render(this.scene, camera);
     renderer.clippingPlanes = [];
   }
+}
+
+/** How much light there is in a station. */
+const lights = new WeakMap<THREE.Object3D, number>();
+function dim(group: THREE.Object3D, light: number): void {
+  if ((lights.get(group) ?? 1) === light) return;
+  lights.set(group, light);
+  group.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    const m = o.material as THREE.MeshLambertMaterial;
+    const { color, glow } = (m.userData.full ??= { color: m.color.clone(), glow: m.emissiveIntensity }) as { color: THREE.Color; glow: number };
+    m.color.copy(color).multiplyScalar(light);
+    if (glow !== undefined) m.emissiveIntensity = glow * light;
+  });
 }
 
 /** Where the plan of Trindade is measured from. */

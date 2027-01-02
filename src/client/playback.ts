@@ -14,7 +14,7 @@ import { clockText } from './clock.ts';
 import { CONSISTS, DOORS, lengthOf, OPENINGS } from './consist.ts';
 import { h, icon } from './dom.ts';
 import { axles, standOn, type Vehicle } from './fleet.ts';
-import { deckAt, dig, ground, risen, standing } from './ground.ts';
+import { boreAt, deckAt, dig, ground, risen, standing } from './ground.ts';
 import { t } from './i18n.ts';
 import { ASIDE, type Star } from './layer.ts';
 import { pixelRatio } from './map.ts';
@@ -276,7 +276,7 @@ export class Playback {
       const along = isBus(pattern.network) ? bearing(standOn(path, m - 6), standOn(path, m + 6)) : railsOn(path, m, 6);
       // At Trindade it matters where one gets off and on, to be on the right platform and near the stairs.
       const other = end === 'on' ? changedFrom(this.journey, index) : next?.kind === 'ride' ? next : null;
-      const inside = (other && platformAt(other, end === 'on' ? 'off' : 'on')) || (end === 'off' && leavingBy(this.journey, index) !== null) ? platformAt(leg, end) : null;
+      const inside = (other && platformAt(other, end === 'on' ? 'off' : 'on')) || (end === 'off' && leavingBy(this.journey, index) !== null) || (end === 'on' && pattern.line === 'D') ? platformAt(leg, end) : null;
       const bySign = isBus(pattern.network) || turnTo(along, bearing(on, sign)) >= 0;
       const right = pattern.network === 'metro' ? platformOnRight(leg, end) : bySign;
       const out = along + (right ? 90 : -90);
@@ -508,9 +508,9 @@ export class Playback {
         const front = on.look + 180;
         // First the two, then closer to him, for his thumb.
         const close: View = { center: on.spot, up: this.traveller.build.eyes * size * 0.72, bearing: on.look, pitch: 82, zoom: zoomAt(4.6 * this.back, high), top: 0.12 };
-        return { view: blend(beside(on), close, ease(part, 0.22, 0.62)), footing: here(on, part < 0.42 ? { mood: 'look', heading: sign + turnTo(sign, front) * 0.35, turn: turnTo(front, sign) * 0.4 } : { mood: 'thumb' }), pace: 0 };
+        return { view: blend(beside(on), close, ease(part, 0.22, 0.62)), footing: here(on, part < 0.42 ? { station: undefined, mood: 'look', heading: sign + turnTo(sign, front) * 0.35, turn: turnTo(front, sign) * 0.4 } : { station: undefined, mood: 'thumb' }), pace: 0 };
       }
-      case 'down': return { view: into(on), footing: stairs(on, ease(part, 0, 0.95)), pace: 10 };
+      case 'down': return { view: into(on), footing: { ...stairs(on, ease(part, 0, 0.95)), station: undefined }, pace: 10 };
       case 'wait':
       case 'arrive': {
         // From the sign to the platform first, unless he has come down to it.
@@ -617,6 +617,9 @@ export class Playback {
     const sits = act === 'gaze' || part > 0.3;
     const y = s * mix(AISLE, side - SEAT_IN - 0.03, over);
     const { at } = place(frame, [window, y, 0]);
+    // He comes along the aisle facing the way he walks, and turns round if that was to the rear.
+    const from = room.driver !== null && s > 0 ? room.driver + 0.2 : room.door;
+    const turned = act === 'sit' && window < from ? -s * 180 * (1 - ease(part, 0, 0.3)) : 0;
     // Through the opening beside him, and away from it.
     const through = act === 'sit' ? 0 : ease(part, 0, 0.62);
     const drift = act === 'sit' ? 0 : ease(part, 0.5, 1);
@@ -630,7 +633,7 @@ export class Playback {
     return {
       view: shot(place(frame, eye), aim, this.camera.high, mix(INDOORS, 42, through)),
       footing: {
-        at, up: floor, heading: frame.along - s * 8 * (sits ? 1 : 0) - (sits ? 0 : s * 60 * over), size, aboard: true, mirrored: s > 0,
+        at, up: floor, heading: frame.along + turned - s * (act === 'sit' ? mix(60 * over, 8, ease(part, 0.28, 0.5)) : 8), size, aboard: true, mirrored: s > 0,
         mood: !sits ? 'walk' : act === 'sit' ? 'sit' : 'gaze', ...(sits && { eyes: eyes - floor }), turn: act === 'gaze' ? -s * 52 : 0,
       },
       pace: 8,
@@ -871,15 +874,17 @@ export class Playback {
     const ride = this.rideAt(moment);
     this.star = this.leftBelow(moment) ? null : ride?.star ?? null;
     if (ride) {
-      ride.star.vehicle.path = this.railsOf(ride, moment)?.rails ?? ride.path;
+      ride.star.vehicle.path = (this.railsOf(ride, moment) ?? (this.pulling(moment)?.shown ? ride.on.halt : null))?.rails ?? ride.path;
       this.drive(ride, moment.clock, act === 'arrive' ? 1 - moment.part : 0);
       this.leave(ride, act);
       this.dress(ride, moment, passed);
     }
     const { view, footing, pace, shot: nth = 0 } = this.scene(moment);
+    const pulling = this.pulling(moment);
+    if (ride && footing && pulling?.shown) Object.assign(footing, { ...floorAt(ride.on), ...haltAt(ride.on), passing: { by: pulling.by, heading: pulling.heading, light: pulling.light } });
     if (footing?.halt) footing.board = this.boardOf(moment);
     if (footing?.station) footing.boards = this.boardsOf(moment);
-    this.label(!footing?.halt && footing?.station !== 'low');
+    this.label(!footing?.halt && footing?.station !== 'low' && !pulling?.deep);
     const floor = footing?.halt ?? footing?.station;
     if (this.jumped(moment) || (floor && this.floor && floor !== this.floor)) this.camera.cut();
     this.floor = floor;
@@ -917,6 +922,28 @@ export class Playback {
     return { eye, at };
   }
 
+  /**
+   * How a station goes by outside while he sits down, so that it does not vanish as the doors shut. Under the ground it
+   * is left behind much sooner than the clock has it, for his window to be in the dark of the tunnel before the view
+   * goes out through it; there the tunnel of the Vehicle itself takes over.
+   */
+  private pulling({ beat: { act, leg, length }, part, clock }: Moment): { shown: boolean; deep: boolean; by: number; heading: number; moved: number; light: number } | null {
+    const ride = act === 'sit' || act === 'gaze' ? this.rides.get(leg) : null;
+    if (!ride) return null;
+    const { on, leg: { trip, pattern, shift, on: first } } = ride;
+    if (!on.halt && !on.inside) return null;
+    const deep = !!on.halt || isDeep(on);
+    const other = this.script.beats.find((b) => b.leg === leg && b.act === (act === 'sit' ? 'gaze' : 'sit'))!.length;
+    const gone = (act === 'sit' ? part * length : other + part * length) / (length + other);
+    const heading = on.out + 90 * on.room.side + 180;
+    const moved = motionAt(trip, pattern, clock - shift).m - pattern.at[first];
+    const far = on.halt ? TO_TUNNEL.halt : TO_TUNNEL[on.inside as 'D1' | 'D2'];
+    return {
+      shown: !deep || gone < IN_TUNNEL, deep, heading, by: deep ? Math.max(0, far * (gone / IN_TUNNEL) ** 2.2 - moved) : 0, moved,
+      light: deep ? 1 - 0.78 * ease(gone, IN_TUNNEL - 0.2, IN_TUNNEL) : 1,
+    };
+  }
+
   /** The station under the ground whose rails the Vehicle is on, if it stands in one or comes into it. */
   private railsOf(ride: Ride, { beat: { act, leg } }: Moment): Call['halt'] {
     if (act === 'arrive' || act === 'board') return ride.on.halt;
@@ -940,7 +967,7 @@ export class Playback {
     const boards = { D1: next('D1'), D2: next('D2'), 1: next('1'), 2: next('2'), 3: next('3') };
     const ride = this.rides.get(moment.beat.leg);
     const { act } = moment.beat;
-    const his = act === 'alight' ? ride?.off.inside : act === 'cross' || act === 'wait' || act === 'arrive' || act === 'board' ? ride?.on.inside : null;
+    const his = act === 'alight' ? ride?.off.inside : act === 'cross' || act === 'wait' || act === 'arrive' || act === 'board' || act === 'sit' || act === 'gaze' ? ride?.on.inside : null;
     if (his) boards[his] = this.boardOf(moment);
     return boards;
   }
@@ -952,17 +979,17 @@ export class Playback {
     labels(this.map, shown);
   }
 
-  /** How high everything stands while a hall of Trindade or another station under the ground is shown, or null elsewhere. A ride from or to there starts or ends at that height. */
+  /** How high everything stands while a hall of Trindade or another station under the ground is shown, or null elsewhere. A ride from or to there starts or ends at that height. Trains stand level in a tunnel that slopes, too. */
   private hallAt(ride: Ride | null, footing: Footing | null, act: Act, part: number): number | null {
     if (footing?.halt) return ground(footing.halt.at);
-    const highs = ({ inside, halt }: Call) => (inside ? ground(lonLat([0, 0])) : halt ? ground(halt.at) : null);
     if (footing?.station) return ground(lonLat([0, 0]));
     if (!ride || isBus(ride.star.vehicle.network)) return null;
-    const { on, off, star: { vehicle: v } } = ride;
-    const near = act === 'sit' || act === 'gaze' ? 1 : act === 'out' ? 1 - ease(part) : act === 'ride' ? ease(part, 0.86, 1) : 0;
-    const hall = highs(act === 'ride' ? off : on);
-    if (!near || hall === null) return null;
+    const { on, off, leg, path, star: { vehicle: v } } = ride;
+    const highs = ({ inside, halt }: Call, m: number) => (inside ? ground(lonLat([0, 0])) : halt ? ground(halt.at) : v.network === 'cp' && boreAt(path, m) !== null ? standing(v, path.at(m), m) : null);
     risen.hall = null;
+    const near = act === 'arrive' || act === 'board' || act === 'alight' || act === 'sit' || act === 'gaze' ? 1 : act === 'out' ? 1 - ease(part) : act === 'ride' ? ease(part, 0.86, 1) : 0;
+    const hall = act === 'ride' || act === 'alight' ? highs(off, endOf(leg)) : highs(on, leg.pattern.at[leg.on]);
+    if (!near || hall === null) return null;
     return mix(standing(v, v.at, v.motion.m), hall, near);
   }
 
@@ -1015,7 +1042,8 @@ export class Playback {
   }
 
   /** Doors, driver and all that is seen of the inside. */
-  private dress({ leg, star, on, off, index }: Ride, { beat, part }: Moment, passed: number): void {
+  private dress({ leg, star, on, off, index }: Ride, moment: Moment, passed: number): void {
+    const { beat, part } = moment;
     const { act } = beat;
     const { m } = star.vehicle.motion;
     const seconds = part * beat.length;
@@ -1031,7 +1059,11 @@ export class Playback {
     const inside = act === 'board' || act === 'alight' || (since >= 0 && star.open > 0) || SEATED.has(act);
     const under = inTunnel(leg.shape.tunnels, m) && !(risen.bridge && deckAt(star.vehicle.at) !== null) ? 1 : 0;
     const soft = 1 - Math.exp(-passed * 5);
-    this.dark += (under - this.dark) * soft;
+    const pulling = this.pulling(moment);
+    if (pulling?.deep) this.dark = pulling.shown ? 0 : 1;
+    // Upstairs at Trindade the tunnel begins beyond the platforms.
+    else if (pulling) this.dark = under * ease(pulling.moved, 25, 50);
+    else this.dark += (under - this.dark) * soft;
     star.solid += ((under && !inside && act !== 'arrive' && act !== 'climb' && !(act === 'cross' && off.halt) ? 0.55 : 1) - star.solid) * soft;
     const { size, eyes, hips } = { ...this.traveller.build, size: this.sizeIn(on.room) };
     // Made while the Vehicle comes in, behind its closed doors, as that takes a moment.
@@ -1158,6 +1190,9 @@ const SWEEP = 1.3;
 const INDOORS = 56;
 /** Seconds into boarding at which he is in, and has greeted whom there is to greet. */
 const settledAt = ({ driver }: Room) => BOARD.step[1] + (driver === null ? 0 : BOARD.hello);
+/** How much of the time he sits down and looks out has gone when his window is in the tunnel, and metres from where he gets on to there. */
+const IN_TUNNEL = 0.72;
+const TO_TUNNEL = { halt: 50, D1: 80, D2: 60 };
 const SEATED = new Set<Act>(['sit', 'gaze', 'out']);
 
 /** Is this one of line D's platforms at Trindade, with its walls around? */
