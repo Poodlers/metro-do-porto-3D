@@ -35,14 +35,15 @@ export interface Flight {
 const steps = (wide: number, left = 0): Lane => ({ kind: 'steps', left, wide });
 const escalator = (kind: 'up' | 'down', left: number): Lane => ({ kind, left, wide: 1 });
 /**
- * Between line D and the hall: `D1north`, `D1south` and `D2`. Between the hall and the street: `main`, by the entrance from
+ * Between line D and the hall: `D1north`, `D1south`, `D2north` and `D2south`. Between the hall and the street: `main`, by the entrance from
  * the square, for line D and the way out; `south` and `north`, at either end of the hole between platforms 2 and 3; and
  * `one`, the escalators that are the only way to and from platform 1.
  */
 export const FLIGHTS = {
   D1north: { foot: [-24.1, 36.3, 0], top: [-24.1, 22.5, FLOOR], half: 2, lanes: [steps(3.7)] },
   D1south: { foot: [-24.1, -0.4, 0], top: [-24.1, 9, FLOOR], half: 2, lanes: [steps(2.5, 0.65), escalator('up', -1.35)] },
-  D2: { foot: [-42, 36.6, 0], top: [-42, 22.5, FLOOR], half: 2, lanes: [steps(3.7)] },
+  D2north: { foot: [-42, 36.6, 0], top: [-42, 22.5, FLOOR], half: 2, lanes: [steps(3.7)] },
+  D2south: { foot: [-42, 3.2, 0], top: [-42, 17.3, FLOOR], half: 2, lanes: [steps(3.7)] },
   main: { foot: [-17.5, 9, FLOOR], top: [-14.4, -2.1, TOP], half: 2.95, lanes: [steps(2.4, 1.65), escalator('down', -0.4), escalator('up', -2.1)] },
   south: { foot: [-1.7, 19.6, FLOOR], top: [-0.5, 10.1, TOP], half: 1.5, lanes: [steps(2.7)] },
   north: { foot: [-1.5, 24.5, FLOOR], top: [-2.9, 34, TOP], half: 1.5, lanes: [steps(2.7)] },
@@ -143,12 +144,20 @@ function round(a: Place, b: Place): Place[] {
   return way;
 }
 
+/** Can one see all of someone in the hall from another place there, past its corners? True anywhere else. */
+export function inSight(him: Place, from: Place): boolean {
+  if (him[2] !== FLOOR || from[2] !== FLOOR) return true;
+  const [dx, dy] = [him[0] - from[0], him[1] - from[1]];
+  const half = 0.5 / (Math.hypot(dx, dy) || 1);
+  return ![-half, 0, half].some((s) => BLOCKS[FLOOR].some((block) => through([from[0], from[1]], [him[0] - dy * s, him[1] + dx * s], block)));
+}
+
 /** From line D's platforms to the feet of their stairs, which are round a corner. */
-const ROUND_D: Partial<Record<FlightId, Place[]>> = { D1north: [[-27.7, 37.5, 0]], D1south: [[-27.7, -1.6, 0]], D2: [[-38.4, 37.8, 0]] };
+const ROUND_D: Partial<Record<FlightId, Place[]>> = { D1north: [[-27.7, 37.5, 0]], D1south: [[-27.7, -1.6, 0]], D2north: [[-38.4, 37.8, 0]], D2south: [[-38.4, 2, 0]] };
 /** The flights from each platform to the hall: for line D and the way out, and for platforms upstairs. */
 const DOWN: Record<PlatformId, { deep: FlightId[]; near: FlightId[] }> = {
   D1: { deep: ['D1north', 'D1south'], near: ['D1north', 'D1south'] },
-  D2: { deep: ['D2'], near: ['D2'] },
+  D2: { deep: ['D2north', 'D2south'], near: ['D2north', 'D2south'] },
   1: { deep: ['one'], near: ['one'] },
   2: { deep: ['main'], near: ['south', 'north'] },
   3: { deep: ['main'], near: ['south', 'north'] },
@@ -242,6 +251,19 @@ export class Way {
     const [a, b] = [this.pts[i], this.pts[i + 1]];
     return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
   }
+}
+
+/** Metres behind him, up to `usual`, from where the camera sees him past the corners he turns. It comes nearer and falls back bit by bit. */
+export function trailing(way: Way, m: number, usual: number): number {
+  let back = usual;
+  for (let k = Math.ceil((m - 4) * 4); k <= (m + 4) * 4; k++) {
+    const at = k / 4;
+    if (at < 0 || at > way.length) continue;
+    let free = usual;
+    while (free > 1.4 && !inSight(way.at(at), way.at(at - free))) free -= 0.1;
+    back = Math.min(back, free + Math.abs(at - m) * 0.8);
+  }
+  return back;
 }
 
 const shortest = (ways: Way[]) => ways.reduce((x, y) => (y.length < x.length ? y : x));

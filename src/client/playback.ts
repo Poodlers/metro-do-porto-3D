@@ -5,7 +5,7 @@ import { bearing, distance, inTunnel, Path } from '../shared/geo.ts';
 import { motionAt } from '../shared/motion.ts';
 import { away } from '../shared/stands.ts';
 import { platformOnRight } from '../shared/platforms.ts';
-import { doorBy, ENTRANCE, floorOf, lonLat, platformAt, FLOOR, progressOn, wayAcross, wayOut, type PlatformId, type Way } from '../shared/trindade.ts';
+import { doorBy, ENTRANCE, floorOf, lonLat, platformAt, FLOOR, progressOn, trailing, wayAcross, wayOut, type PlatformId, type Way } from '../shared/trindade.ts';
 import { besideDriver, inStreet, isBus, type LonLat, type Model } from '../shared/types.ts';
 import { AVATAR_IDS, pickedAvatar, type AvatarId } from './avatars.ts';
 import { around, SEAT_IN, type Room } from './cabin.ts';
@@ -725,9 +725,9 @@ export class Playback {
     const walks = !scanning && m > 0.02 && m < length - 0.02;
     const aim = { ...him, up: him.up + 1.05 * size };
     // From behind, wherever he has just been. Coming up onto a platform, he is seen from there, and then followed again.
-    // Any farther away, on a narrow screen too, and the walls at the corners would be in between.
+    // Nearer where he turns, or the walls at the corners would be in between.
     // In the hall it stays below the signs.
-    let eye = spot(m - 4.6, station === 'low' ? 2.1 : 2.35);
+    let eye = spot(m - trailing(way, m, 4.6), station === 'low' ? 2.1 : 2.35);
     // Not while that is still in the Vehicle he came with.
     const { door, out } = from.off;
     const clear = distance(door, eye.at) * Math.cos((turnTo(out, bearing(door, eye.at)) * Math.PI) / 180) > 0.5;

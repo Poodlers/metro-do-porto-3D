@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { motionAt } from '../src/shared/motion.ts';
 import type { Journey, Leg, RideLeg, Spot, WalkLeg } from '../src/planner/journey.ts';
 import { isUnder, scriptOf, type Act, type Script } from '../src/planner/script.ts';
-import { ENTRANCE, FLOOR, lonLat, metres, platformAt, progressOn, lasting as lastingOn, wayAcross, wayOut, type PlatformId } from '../src/shared/trindade.ts';
+import { ENTRANCE, FLOOR, lonLat, metres, platformAt, inSight, progressOn, trailing, lasting as lastingOn, wayAcross, wayOut, type PlatformId } from '../src/shared/trindade.ts';
 
 const spot = (name: string): Spot => ({ name, at: [-8.6, 41.15] });
 const walk = (start: number, end: number): Leg => ({ kind: 'walk', start, end, from: spot('a'), to: spot('b'), metres: (end - start) * 1.3, pts: [[-8.6, 41.15], [-8.59, 41.15]] });
@@ -216,6 +216,25 @@ it('climbs two flights at Trindade from line D to each other platform, past the 
   expect(wayAcross('2', lonLat([4, 7]), '2', lonLat([5, 2])).scan).toBeNull();
   // Nor between the two sides of the platform in the middle.
   expect(wayAcross('2', lonLat(ends[2]), '3', lonLat(ends[3])).length).toBeLessThan(8);
+});
+
+it('sees him past every corner of the hall at Trindade, without a jump', () => {
+  const ends: Record<PlatformId, number[]> = { D1: [-28, 5], D2: [-38, 8], 1: [11.3, 18], 2: [4, 7], 3: [-1.8, 7] };
+  const all = Object.keys(ends) as PlatformId[];
+  let [places, hidden] = [0, 0];
+  for (const a of all) for (const b of all) {
+    const way = wayAcross(a, lonLat(ends[a]), b, lonLat(ends[b]));
+    let last = trailing(way, 0, 4.6);
+    for (let m = 0; m <= way.length; m += 0.1) {
+      const back = trailing(way, m, 4.6);
+      places++;
+      if (!inSight(way.at(m), way.at(m - back))) hidden++;
+      expect(Math.abs(back - last)).toBeLessThan(0.1);
+      last = back;
+    }
+  }
+  // At the very edge of some stairs a shoulder is hidden.
+  expect(hidden / places).toBeLessThan(0.01);
 });
 
 /** The ends of the flights between the hall and the street on the way, by where their tops are. */

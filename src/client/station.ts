@@ -26,19 +26,51 @@ const TRACK2: Flat[] = [[10.5, -19], [6.8, 8.5], [0.6, 50], [-2.2, 69]];
 const TRACK3: Flat[] = [[-4, 3.2], [-4.6, 7.5], [-9, 36], [-14.3, 71]];
 const beside = (line: Flat[], by: number): Flat[] => line.map(([x, y]) => [x + by, y + by * 0.15]);
 
-/** What hangs from the ceiling: rows of arrows, of `@` and a line, of `+` and something in green, and of names. After `>` all is at the right. */
-const SIGNS = {
-  foot: [['↑', '@A', '@B', '@E', 'Estádio do Dragão', '@C', 'Campanhã', '@F', 'Fânzeres'], ['↑', 'Cais 2 · 3', '+↑', '+Saída Exit', '>', '@D', 'Hospital São João', '↘']],
-  west: [['+↑', '+Saída Exit', 'Largo Tito Fontes', '>', '↑', '@A', '@B', '@C', '@F', 'Cais 1'], ['←', '@A', '@B', 'Estádio do Dragão', '@C', 'Campanhã', '@E', 'Aeroporto', '@F', 'Fânzeres', '→']],
-  one: [['@A', 'Senhor de Matosinhos', '@B', 'Póvoa de Varzim', '@C', 'ISMAI', '@F', 'Senhora da Hora', '>', '↗'], ['>', 'Cais 1', '↗']],
-  line: [['←', '@D', 'Hospital São João', '>', '@D', "Vila d'Este", '↑']],
-  back: [['↑', '@D', "Vila d'Este", '>', '@D', 'Hospital São João', '→']],
-  north1: [['↓', 'Cais 1', '@D', 'Hospital São João']],
-  north2: [['↓', 'Cais 2', '@D', "Vila d'Este"]],
-  top: [['↓', '@A', 'Senhor de Matosinhos', '@B', 'Póvoa de Varzim', '@C', 'ISMAI', '@F', 'Senhora da Hora'], ['↓', '@D', 'Hospital São João', '@D', "Vila d'Este", '>', '@E', 'Aeroporto', '→']],
-  island: [['↙', '@A', '@B', 'Estádio do Dragão', '@C', 'Campanhã', '@F', 'Fânzeres', '>', '@E', 'Aeroporto', '↗']],
-  first: [['@A', 'Senhor de Matosinhos', '@B', 'Póvoa de Varzim', '@C', 'ISMAI', '@F', 'Senhora da Hora']],
-  out: [['+↑', '+Saída Exit', 'Rua da Trindade · STCP · UNIR']],
+/** What hangs from the ceiling: rows of arrows, of `@` and a line, of `+` and something in green, and of names. After `>`
+ * all is at the right, and after `<` in the middle. A sign says on its back what is right for who comes from there. */
+const SIGNS: Record<string, { front: string[][]; back: string[][] }> = {
+  foot: {
+    front: [['↑', '@A', '@B', '@E', 'Estádio do Dragão', '@C', 'Campanhã', '@F', 'Fânzeres'], ['↑', 'Cais 2 · 3', '+↑', '+Saída Exit', '>', '@D', 'Hospital São João', '↘']],
+    back: [['↙', '@D', 'Hospital São João', '>', '@A', '@B', '@C', '@F', 'Cais 1', '→'], ['↖', '@D', "Vila d'Este"]],
+  },
+  west: {
+    front: [['+↑', '+Saída Exit', 'Largo Tito Fontes', '>', '↑', '@A', '@B', '@C', '@F', 'Cais 1'], ['←', '@A', '@B', 'Estádio do Dragão', '@C', 'Campanhã', '@E', 'Aeroporto', '@F', 'Fânzeres', '→']],
+    back: [['<', '↑', '@D', 'Hospital São João', '@D', "Vila d'Este", '↑'], ['+↖', '+Saída Exit', 'Rua da Trindade · STCP · UNIR']],
+  },
+  one: {
+    front: [['@A', 'Senhor de Matosinhos', '@B', 'Póvoa de Varzim', '@C', 'ISMAI', '@F', 'Senhora da Hora', '>', '↗'], ['>', 'Cais 1', '↗']],
+    back: [['↑', '@D', 'Hospital São João', '@D', "Vila d'Este", '>', '+Saída Exit', '+↑'], ['↑', '@A', '@B', 'Estádio do Dragão', '@C', 'Campanhã', '@E', 'Aeroporto', '@F', 'Fânzeres', '↑']],
+  },
+  // Towards line D: the first stairs on either side are for the north, the second for the south.
+  line: {
+    front: [['<', '↑', '@D', "Vila d'Este", '↑'], ['↙', '@D', 'Hospital São João', '>', '@D', 'Hospital São João', '↘']],
+    back: [['<', '↑', '@A', '@B', '@C', '@E', '@F', 'Cais 1 · 2 · 3', '↑'], ['>', '+Saída Exit', '+→']],
+  },
+  second: {
+    front: [['↙', '@D', "Vila d'Este", '>', '@D', "Vila d'Este", '↘']],
+    back: [['+↑', '+Saída Exit', '@A', '@B', '@C', '@E', '@F', '>', '@D', 'Hospital São João', '↑']],
+  },
+  north1: { front: [['↓', 'Cais 1', '@D', 'Hospital São João']], back: [['+←', '+Saída Exit', '>', '@D', "Vila d'Este", '→']] },
+  north2: { front: [['↓', 'Cais 2', '@D', "Vila d'Este"]], back: [['+←', '+Saída Exit', '@D', 'Hospital São João']] },
+  south1: { front: [['↓', 'Cais 1', '@D', 'Hospital São João']], back: [['↖', '@D', "Vila d'Este", '>', '+Saída Exit', '+→']] },
+  south2: { front: [['↓', 'Cais 2', '@D', "Vila d'Este"]], back: [['>', '@D', 'Hospital São João', '+Saída Exit', '+→']] },
+  top: {
+    front: [['↓', '@A', 'Senhor de Matosinhos', '@B', 'Póvoa de Varzim', '@C', 'ISMAI', '@F', 'Senhora da Hora'], ['↓', '@D', 'Hospital São João', '@D', "Vila d'Este", '>', '@E', 'Aeroporto', '→']],
+    back: [['+↑', '+Saída Exit', 'Rua da Trindade · STCP · UNIR'], ['←', '@A', '@B', 'Estádio do Dragão', '@C', 'Campanhã', '@E', 'Aeroporto', '@F', 'Fânzeres']],
+  },
+  // Between platforms 2 and 3: on the way south platform 2 is on the left, and on the way north on the right.
+  island: {
+    front: [['↙', '@A', '@B', 'Estádio do Dragão', '@C', 'Campanhã', '@F', 'Fânzeres', '>', '@E', 'Aeroporto', '↗']],
+    back: [['↖', '@E', 'Aeroporto', '>', '@A', '@B', 'Estádio do Dragão', '@C', 'Campanhã', '@F', 'Fânzeres', '↘']],
+  },
+  first: {
+    front: [['@A', 'Senhor de Matosinhos', '@B', 'Póvoa de Varzim', '@C', 'ISMAI', '@F', 'Senhora da Hora']],
+    back: [['@A', 'Senhor de Matosinhos', '@B', 'Póvoa de Varzim', '@C', 'ISMAI', '@F', 'Senhora da Hora']],
+  },
+  out: {
+    front: [['+↑', '+Saída Exit', 'Rua da Trindade · STCP · UNIR']],
+    back: [['↑', '@D', '@A', '@B', '@C', '@E', '@F', 'Cais 1 · 2 · 3']],
+  },
 };
 const COLORS: Record<string, string> = { A: '#199FDA', B: '#C63920', C: '#A3BE31', D: '#EBBC14', E: '#736EB0', F: '#EE731C' };
 
@@ -227,6 +259,7 @@ const signArt = (rows: string[][], long: number) => drawing(1536, Math.round((15
       for (const w of words) x += write(w, x, 0, true) + gap;
       c.restore();
     };
+    if (left[0] === '<') return put(left.slice(1), (1536 - length(left.slice(1)) * fit) / 2);
     put(left, gap * 2);
     put(right, 1536 - gap - length(right) * fit);
   });
@@ -409,13 +442,14 @@ function validator(b: Builder, [x, y, z]: Place, facing: number): void {
 /** Metres from the ceiling to what hangs from it, which the camera must pass below. */
 const BELOW = 0.06;
 
-/** A bar that hangs from the ceiling at `up`, to be read from one side. */
-function hang(b: Builder, rows: string[][], wide: number, [x, y, up]: Place, facing: number): void {
+/** A bar that hangs from the ceiling at `up`, to be read from both sides. */
+function hang(b: Builder, { front: rows, back }: { front: string[][]; back: string[][] }, wide: number, [x, y, up]: Place, facing: number): void {
   const row = 0.34;
   const high = row * rows.length;
   b.panel(signArt(rows, wide / row), wide, high, [x, y, up - BELOW - high / 2], facing);
   const a = (facing * Math.PI) / 180;
   const [fx, fy] = [Math.sin(a), Math.cos(a)];
+  b.panel(signArt(back, wide / row), wide, high, [x - fx * 0.1, y - fy * 0.1, up - BELOW - high / 2], facing + 180);
   b.box([x - fx * 0.05, y - fy * 0.05, up - BELOW - 0.02 - high], [wide + 0.04, 0.07, high + 0.04], 0xb4b9bc, -a);
   for (const s of [-0.38, 0.38]) b.box([x - fx * 0.05 + fy * wide * s, y - fy * 0.05 - fx * wide * s, up - BELOW], [0.04, 0.04, BELOW], STEEL);
 }
@@ -539,12 +573,12 @@ function downstairs(): THREE.Group {
     }
     piece(y, NORTH, 0, BOX);
   };
-  const { D1north, D1south, D2 } = FLIGHTS;
+  const { D1north, D1south, D2north, D2south } = FLIGHTS;
   const LANDING = 3.2;
   back(BACK1, [[-0.4 - LANDING, -0.4], [HALL.south, HALL.north], [36.3, 36.3 + LANDING]], true);
-  back(BACK2, [[HALL.south, HALL.north], [36.6, 36.6 + LANDING]], false);
+  back(BACK2, [[3.2 - LANDING, 3.2], [HALL.south, HALL.north], [36.6, 36.6 + LANDING]], false);
   // Landings at the feet of the stairs.
-  for (const [f, way] of [[D1north, 1], [D1south, -1], [D2, 1]] as [Flight, number][]) {
+  for (const [f, way] of [[D1north, 1], [D1south, -1], [D2north, 1], [D2south, -1]] as [Flight, number][]) {
     const [x, y] = f.foot;
     const far = y + LANDING * way;
     const [s, n] = [Math.min(y, far), Math.max(y, far)];
@@ -579,7 +613,7 @@ function downstairs(): THREE.Group {
   b.floor(outline, z, GRANITE);
   b.lid(outline, z + ROOM);
   b.ceiling([BACK2, south], [BACK1, north], z - 0.35);
-  const open: [Flat, Flat][] = [[FLIGHTS.D1south.top, 2], [FLIGHTS.south.foot, 1.5], [FLIGHTS.north.foot, 1.5], [FLIGHTS.one.foot, 1.7], [D2.top, 2], [D1north.top, 2]].map(([p, half]) => {
+  const open: [Flat, Flat][] = [[FLIGHTS.D1south.top, 2], [FLIGHTS.south.foot, 1.5], [FLIGHTS.north.foot, 1.5], [FLIGHTS.one.foot, 1.7], [D2north.top, 2], [D2south.top, 2], [D1north.top, 2]].map(([p, half]) => {
     const [x, y] = p as Place;
     return [[x - (half as number), y], [x + (half as number), y]];
   });
@@ -641,9 +675,11 @@ function downstairs(): THREE.Group {
   hang(b, SIGNS.west, 6.6, [-6.6, 22.05, z + ROOM], 270);
   hang(b, SIGNS.one, 6.4, [9.4, 22.5, z + ROOM], 270);
   hang(b, SIGNS.line, 4.6, [-19.2, 20.6, z + ROOM], 90);
-  hang(b, SIGNS.back, 4.4, [-39, 19.9, z + ROOM], 90);
+  hang(b, SIGNS.second, 4.4, [-37.6, 19.9, z + ROOM], 90);
   hang(b, SIGNS.north1, 3.2, [-24.1, north - 0.3, z + ROOM], 180);
   hang(b, SIGNS.north2, 3.2, [-42, north - 0.3, z + ROOM], 180);
+  hang(b, SIGNS.south1, 3.2, [-24.1, inmost + 0.3, z + ROOM], 0);
+  hang(b, SIGNS.south2, 3.2, [-42, south + 0.3, z + ROOM], 0);
   return b.done();
 }
 
@@ -755,7 +791,7 @@ function upstairs(): THREE.Group {
   const up = z + 4.2;
   hang(b, SIGNS.top, 6.6, [-14, -3.6, up], 180);
   hang(b, SIGNS.island, 6.2, [-3.6, 37, up], 8);
-  hang(b, SIGNS.island, 6.2, [0.6, 7.5, up], 180);
+  hang(b, { front: SIGNS.island.back, back: SIGNS.island.front }, 6.2, [0.6, 7.5, up], 180);
   hang(b, SIGNS.first, 5, [14.6, 6, up], 180);
   hang(b, SIGNS.out, 3.6, [-12.6, -10.4, up], 60);
   return b.done();
