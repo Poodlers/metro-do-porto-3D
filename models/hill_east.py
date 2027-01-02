@@ -44,6 +44,11 @@ ROADS = [
     [(2475, 604), (2312, 547), (2221, 574), (2090, 734), (1874, 823), (1791, 940)], [(2361, 840), (2402, 783), (2514, 688), (2475, 604)], [(2424, 809), (2340, 905), (2394, 1036), (2581, 1115)],
 ]
 
+# The edge of the high ground over the railway at Fontainhas: round the terrace of the Alameda, over the mouth of the tunnel, and along
+# Rua de Gomes Freire. Below it the tracks lie on a ledge in the cliff, which is as high as the second line says for metres east.
+FONTAINHAS = [(625, 302), (638, 301), (674, 300), (718, 297.5), (731.5, 294.5), (737.5, 308), (776, 291), (860, 255), (881, 246), (1000, 194), (1052, 171), (1110, 150)]
+LEDGE = [(634, 56), (668, 47), (870, 47), (1100, 56)]
+
 
 def along(line, every=6.0):
     """Places along a line, and how many metres along it they are."""
@@ -77,6 +82,25 @@ def smoothed(high, x, y, line):
         # Where it starts and ends it is the land as it was.
         return z + (soft - z) * smooth(np.minimum(m, m[-1] - m) / 15)
     return onto(high, x, y, line, level, 12, 30)
+
+
+def ledge(high, x, y):
+    """Cuts the ledge at Fontainhas into the bank."""
+    m, px, py = along(FONTAINHAS, 2.0)
+    way = np.stack([np.gradient(px), np.gradient(py)])
+    d2, k = np.full(x.shape, 1e12), np.zeros(x.shape, int)
+    for i, (a, b) in enumerate(zip(px, py)):
+        q = (x - a) ** 2 + (y - b) ** 2
+        k, d2 = np.where(q < d2, i, k), np.minimum(d2, q)
+    far = np.sqrt(d2)
+    north = way[0][k] * (y - py[k]) - way[1][k] * (x - px[k]) > 0
+    low = np.interp(px[k], *zip(*LEDGE))
+    ends = (k > 0) & (k < len(px) - 1) & (far < 45)
+    # The tracks lie level, and the cliff falls from there.
+    wide = np.interp(px[k], [726, 744], [4, 15])
+    below = np.where(far < wide, low, np.minimum(high, low - 0.5 * (far - wide)))
+    above = low + (high - low) * smooth(far / 14)
+    return np.where(ends, np.where(north, np.where(far < 14, np.minimum(high, above), high), np.where(x > 744, below, np.minimum(high, below))), high)
 
 
 def main():
@@ -126,6 +150,7 @@ def main():
         flat = (1 - smooth((np.abs(v) - half - 6) / 30)) * smooth((end + 20) / 6) * (1 - smooth((end - 12) / 40))
         high = high * (1 - flat) + level * flat
         high = np.where(end < -20, np.minimum(high, level - 9 + np.maximum(0, np.abs(v) - half - 4) * 0.6), high)
+    high = ledge(high, x, y)
     high *= smooth(np.minimum.reduce([x - x.min(), x.max() - x, y - y.min(), y.max() - y]) / 60)
     grid = np.round(high * 10).astype(int)
     with open(os.path.join(ROOT, "src", "client", "hill-east.json"), "w", encoding="utf8") as f:

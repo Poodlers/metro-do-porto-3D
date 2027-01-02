@@ -72,6 +72,10 @@ export const LANDMARKS: Landmark[] = [
     name: 'encostas', at: BRIDGE.at as LonLat, turned: 0, larger: 1, wide: 2000, hilly: true,
   },
   {
+    // The railway on its ledge below Rua de Gomes Freire, and the mouth of the tunnel to São Bento.
+    name: 'fontainhas', at: BRIDGE.at as LonLat, turned: 0, larger: 1, wide: 1100, hilly: true,
+  },
+  {
     // Its upper deck carries line D from the hill of the Sé to that of Gaia.
     name: PONTE, at: BRIDGE.at as LonLat, turned: BRIDGE.turned, larger: 1, wide: 560,
     // Its last pier in Porto, which the map has as a building that stands up through the rails.
