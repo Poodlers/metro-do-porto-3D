@@ -5,6 +5,8 @@ import { LANDMARKS } from './sights.ts';
 
 const CELL = 0.001;
 const STEP = 5;
+/** From this zoom up the map data has every building. Below it, whole streets are one, which are no roof even where a bus goes through. */
+const EACH = 14;
 /** Milliseconds to work before letting the map draw. */
 const SLICE = 4;
 
@@ -119,6 +121,7 @@ export class Roofs {
       if (typeof f.id !== 'number') continue;
       // MapLibre notes the tile on each feature, though its types do not say so.
       const { tile } = f as { tile?: { z: number; x: number; y: number } };
+      if (tile && tile.z < EACH) continue;
       const place = tile && `${tile.z}/${tile.x}/${tile.y}:${f.id}`;
       if (place && this.done.has(place)) continue;
       const g = f.geometry;

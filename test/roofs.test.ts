@@ -67,3 +67,12 @@ it('takes away the strip that the edge of a tile cuts off the palace beside the 
   expect(roofs.take().map((b) => b.properties.landmark)).toEqual(['se', 'se']);
   expect([...roofs.ids]).toEqual([1, 2]);
 });
+
+it('leaves out the blocks of whole streets that the map data has for views from afar', async () => {
+  const pts: LonLat[] = [[-8.61, 41.15], [-8.6, 41.15]];
+  const roofs = new Roofs({ shapes: [{ pts, tunnels: [] }] } as unknown as Day, [new Path(pts)]);
+  await roofs.prepare();
+  const inTile = (z: number) => ({ ...building(1, -8.609), tile: { z, x: 1, y: 0 } });
+  expect(await roofs.scan({ querySourceFeatures: () => [inTile(13)] } as never)).toBe(false);
+  expect(await roofs.scan({ querySourceFeatures: () => [inTile(14)] } as never)).toBe(true);
+});
